@@ -15,9 +15,9 @@ import {
 } from 'lucide-react';
 import { State } from 'ts-fsrs';
 import type {
-  BioGeoSubject,
   DrillQuestion,
   KnowledgePoint,
+  KnowledgeSubject,
   KnowledgeTier,
   OcclusionQuestion,
   QuestionLevel,
@@ -37,9 +37,20 @@ export interface KnowledgeHubProps {
     paperTip: string;
     queue: DrillQuestion[];
   }) => void;
-  initialSubject?: BioGeoSubject;
+  initialSubject?: KnowledgeSubject;
   practiceNotice?: string | null;
 }
+
+const KH_SUBJECTS: Array<{
+  key: KnowledgeSubject;
+  label: string;
+  shortName: string;
+}> = [
+  { key: 'bio', label: '八上生物', shortName: '八上生物' },
+  { key: 'geo', label: '八上地理', shortName: '八上地理' },
+  { key: 'history', label: '八上历史（开卷）', shortName: '八上历史' },
+  { key: 'physics', label: '八上物理', shortName: '八上物理' },
+];
 
 type LevelFilter = 'ALL' | QuestionLevel;
 type TierFilter = 'ALL' | KnowledgeTier;
@@ -71,10 +82,17 @@ function isMasteredRecord(rec: StoredCardRecord | undefined, now: Date): boolean
   return c.state === State.Review && c.reps >= 1 && c.scheduled_days >= 2;
 }
 
-function getPaperTip(subject: BioGeoSubject): string {
-  return subject === 'bio'
-    ? '专名写错会考判 0 分！遇到易错专名先在草稿纸手写一遍偏旁再提交。'
-    : '先盯准指向标、比例尺与等高线数值，拿不准的区域先在草稿纸画简图定位！';
+function getPaperTip(subject: KnowledgeSubject): string {
+  if (subject === 'bio') {
+    return '专名写错会考判 0 分！遇到易错专名先在草稿纸手写一遍偏旁再提交。';
+  }
+  if (subject === 'geo') {
+    return '先盯准指向标、比例尺与等高线数值，拿不准的区域先在草稿纸画简图定位！';
+  }
+  if (subject === 'history') {
+    return '天津历史为开卷考！先记单元目录书签坐标，落笔抄写盯紧“香港岛”“君主专制”“戊戌”等 1 字红线！';
+  }
+  return '先看清图像纵轴与单位阶梯（1 m/s = 3.6 km/h、1 g/cm³ = 1000 kg/m³），防把响度音调、熔化融化写混！';
 }
 
 /**
@@ -95,9 +113,9 @@ function buildPracticeQueue(
       ? pool
       : pool.filter((q) => {
           if (q.level) return q.level === levelFilter;
-          // Legacy fallback when level is absent: occlusion -> L2, fill -> L1, multi_mc -> L3, mc -> L2
+          // Legacy fallback when level is absent: occlusion -> L2, fill/history_hunt -> L1, multi_mc -> L3, mc -> L2
           if (q.kind === 'occlusion') return levelFilter === 'L2';
-          if (q.kind === 'fill') return levelFilter === 'L1';
+          if (q.kind === 'fill' || q.kind === 'history_hunt') return levelFilter === 'L1';
           if (q.kind === 'multi_mc') return levelFilter === 'L3';
           return levelFilter === 'L2';
         });
@@ -172,6 +190,8 @@ function matchesSearch(kp: KnowledgePoint, query: string): boolean {
   ) {
     return true;
   }
+  if (kp.openBookCoord && kp.openBookCoord.toLowerCase().includes(q)) return true;
+  if (kp.formulaCard && kp.formulaCard.toLowerCase().includes(q)) return true;
   if (kp.corePoints.some((p) => p.toLowerCase().includes(q))) return true;
   if (kp.examTags?.some((t) => t.toLowerCase().includes(q))) return true;
   if (
@@ -207,7 +227,7 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
   initialSubject = 'bio',
   practiceNotice,
 }) => {
-  const [subject, setSubject] = useState<BioGeoSubject>(initialSubject);
+  const [subject, setSubject] = useState<KnowledgeSubject>(initialSubject);
   const [tierFilter, setTierFilter] = useState<TierFilter>('ALL');
   const [levelFilter, setLevelFilter] = useState<LevelFilter>('ALL');
   const [searchText, setSearchText] = useState('');
@@ -222,7 +242,7 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
 
   // Subject totals for top switcher
   const subjectStats = useMemo(() => {
-    const calc = (subj: BioGeoSubject) => {
+    const calc = (subj: KnowledgeSubject) => {
       const kps = knowledgePoints.filter((k) => k.subject === subj);
       const qs = allQuestions.filter((q) => q.subject === subj);
       const mastered = qs.filter((q) => isMasteredRecord(fsrsCards[q.id], now)).length;
@@ -234,10 +254,16 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
         dueIds,
       };
     };
-    return { bio: calc('bio'), geo: calc('geo') };
+    return {
+      bio: calc('bio'),
+      geo: calc('geo'),
+      history: calc('history'),
+      physics: calc('physics'),
+    };
   }, [knowledgePoints, allQuestions, fsrsCards, now]);
 
   const currentStats = subjectStats[subject];
+  const currentSubjectMeta = KH_SUBJECTS.find((s) => s.key === subject) ?? KH_SUBJECTS[0]!;
 
   // Index questions by kpId, section, chapter for O(1) lookups
   const subjectQuestions = useMemo(
@@ -355,7 +381,7 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
     if (duePool.length === 0) return;
     const queue = buildPracticeQueue(duePool, fsrsCards, 'ALL', now, 15);
     onStartPractice({
-      title: `${subject === 'bio' ? '八上生物' : '八上地理'} · 到期错题清零（${queue.length} 题）`,
+      title: `${currentSubjectMeta.shortName} · 到期错题清零（${queue.length} 题）`,
       paperTip: getPaperTip(subject),
       queue,
     });
@@ -391,42 +417,36 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
             <div className="kh-eyebrow">
               <BookOpen size={17} /> 2025/2026 新版人教八上 · 脱课本精讲 ＋ 标图预览 ＋ 分节阶梯专测
             </div>
-            <h2 style={{ margin: '4px 0 4px' }}>地生会考知识点库</h2>
+            <h2 style={{ margin: '4px 0 4px' }}>四科核心知识点库</h2>
             <div style={{ fontSize: '0.86em', color: 'var(--ink-sub)' }}>
-              先看白话破冰、口诀与红绿灯对比，再按章/按节精准专测；全部作答自动同步 FSRS 记忆曲线，不干扰 6 小时任务板打卡。
+              覆盖八上生物、地理、历史（开卷目录锚点）与物理（新版 28 节公式阶梯）；全部作答自动同步 FSRS 记忆曲线。
             </div>
           </div>
 
-          <div className="kh-subject-tabs" role="tablist" aria-label="地生学科切换">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subject === 'bio'}
-              className={`btn ${subject === 'bio' ? 'btn-primary' : 'btn-ghost'}`}
-              data-testid="kh-tab-bio"
-              onClick={() => setSubject('bio')}
-            >
-              八上生物（{subjectStats.bio.kpCount}点 · {subjectStats.bio.qCount}题）
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subject === 'geo'}
-              className={`btn ${subject === 'geo' ? 'btn-primary' : 'btn-ghost'}`}
-              data-testid="kh-tab-geo"
-              onClick={() => setSubject('geo')}
-            >
-              八上地理（{subjectStats.geo.kpCount}点 · {subjectStats.geo.qCount}题）
-            </button>
+          <div className="kh-subject-tabs" role="tablist" aria-label="四科学科切换">
+            {KH_SUBJECTS.map((item) => {
+              const st = subjectStats[item.key];
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={subject === item.key}
+                  className={`btn ${subject === item.key ? 'btn-primary' : 'btn-ghost'}`}
+                  data-testid={`kh-tab-${item.key}`}
+                  onClick={() => setSubject(item.key)}
+                >
+                  {item.label}（{st.kpCount}点 · {st.qCount}题）
+                </button>
+              );
+            })}
           </div>
         </div>
 
         <div className="kh-mastery-row">
           <div style={{ flex: '1 1 280px', minWidth: 0 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.86em', fontWeight: 700, marginBottom: 6 }}>
-              <span>
-                {subject === 'bio' ? '八上生物' : '八上地理'} FSRS 稳定掌握度
-              </span>
+              <span>{currentSubjectMeta.label} FSRS 稳定掌握度</span>
               <span style={{ color: 'var(--emerald)' }}>
                 {currentStats.mastered} / {currentStats.qCount} 题（{masteryPct}%）
               </span>
@@ -457,9 +477,9 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
             type="text"
             className="text-input kh-search-input"
             value={searchText}
-            placeholder="搜知识点、口诀、专名或章节（如：晶状体、七里海、等高线、南水北调）"
+            placeholder="搜知识点、口诀、坐标、公式或章节（如：晶状体、等高线、南京条约、凸透镜、密度）"
             onChange={(e) => setSearchText(e.target.value)}
-            aria-label="搜索地生知识点"
+            aria-label="搜索四科知识点"
           />
           {searchText && (
             <button
@@ -742,6 +762,33 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
 
                                 <h4 className="kh-kp-title">{kp.title}</h4>
 
+                                {/* History Open-Book Textbook Anchor */}
+                                {kp.openBookCoord && (
+                                  <div
+                                    className="open-book-coord-card"
+                                    data-testid={`kp-coord-${kp.id}`}
+                                  >
+                                    <div className="open-book-coord-head">
+                                      <span>📖 开卷速查坐标</span>
+                                      <span className="open-book-coord-tip">记目录书签、不背整段课文</span>
+                                    </div>
+                                    <div className="open-book-coord-body">{kp.openBookCoord}</div>
+                                  </div>
+                                )}
+
+                                {/* Physics Formula & Zero-Vertical Unit Ladder */}
+                                {kp.formulaCard && (
+                                  <div
+                                    className="physics-formula-card"
+                                    data-testid={`kp-formula-${kp.id}`}
+                                  >
+                                    <div className="physics-formula-head">
+                                      <span>📐 公式与零竖式单位阶梯</span>
+                                    </div>
+                                    <div className="physics-formula-body">{kp.formulaCard}</div>
+                                  </div>
+                                )}
+
                                 {/* Plain-language intuition */}
                                 <div className="kh-kp-intuition">
                                   <Lightbulb size={18} className="kh-inline-ico" />
@@ -796,7 +843,7 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
                                   <div className="kh-typo-block">
                                     <div className="kh-sub-label" style={{ color: '#991b1b' }}>
                                       <AlertTriangle size={15} style={{ verticalAlign: 'text-bottom', marginRight: 5 }} />
-                                      会考专名错别字 0 分红线
+                                      考试专名错别字 0 分红线
                                     </div>
                                     <div className="kh-typo-list">
                                       {kp.typoRedlines.map((tr, idx) => (

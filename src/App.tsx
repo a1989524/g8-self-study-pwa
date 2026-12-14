@@ -2,9 +2,9 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import { Lock, Map as MapIcon, Trophy, WifiOff } from 'lucide-react';
 import type {
   AppStateV1,
-  BioGeoSubject,
   BlockSessionResult,
   DrillQuestion,
+  KnowledgeSubject,
   LevelNode,
   MilestoneChest,
   QuestSubjectTab,
@@ -68,10 +68,11 @@ interface PracticeSession {
 const SUBJECT_NAMES: Record<QuestSubjectTab, string> = {
   bio: '八上生物',
   geo: '八上地理',
+  history: '八上历史',
+  physics: '八上物理',
   english: '八上英语',
   chinese: '八上语文',
   math: '八上数学',
-  hist_phys: '历史与物理',
 };
 
 function findNextLevelAfter(current: LevelNode, state: AppStateV1): LevelNode | null {
@@ -110,7 +111,7 @@ export const App: React.FC = () => {
   const [parentNotice, setParentNotice] = useState<string | null>(null);
   const [starHouseNotice, setStarHouseNotice] = useState<string | null>(null);
 
-  const [twinBlitzSubject, setTwinBlitzSubject] = useState<BioGeoSubject | null>(null);
+  const [twinBlitzSubject, setTwinBlitzSubject] = useState<KnowledgeSubject | null>(null);
   const [practiceSession, setPracticeSession] = useState<PracticeSession | null>(null);
   const [practiceNotice, setPracticeNotice] = useState<string | null>(null);
 

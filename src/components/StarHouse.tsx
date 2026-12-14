@@ -34,10 +34,11 @@ const SUBJECT_RING_META: Array<{
 }> = [
   { key: 'bio', emoji: '🌿', label: '生物', color: '#0F766E' },
   { key: 'geo', emoji: '🌏', label: '地理', color: '#0284C7' },
+  { key: 'history', emoji: '📜', label: '历史', color: '#9A3412' },
+  { key: 'physics', emoji: '⚡', label: '物理', color: '#1E40AF' },
   { key: 'english', emoji: '🔤', label: '英语', color: '#7C3AED' },
-  { key: 'chinese', emoji: '📜', label: '语文', color: '#D97706' },
+  { key: 'chinese', emoji: '📖', label: '语文', color: '#D97706' },
   { key: 'math', emoji: '📐', label: '数学', color: '#1D4ED8' },
-  { key: 'hist_phys', emoji: '🧭', label: '史物', color: '#0369A1' },
 ];
 
 const RING_RADIUS = 36;
@@ -241,11 +242,11 @@ export const StarHouse: React.FC<StarHouseProps> = ({
         </div>
       </section>
 
-      {/* 6-Subject 4-Tier Mastery Star Rings */}
+      {/* 7-Subject 4-Tier Mastery Star Rings */}
       <section className="card">
         <div className="star-section-head">
           <h3 className="star-section-title">
-            <Star size={19} color="#d97706" fill="#f59e0b" /> 6 科四阶熟练度星环
+            <Star size={19} color="#d97706" fill="#f59e0b" /> 7 科四阶熟练度星环
           </h3>
           <span className="star-section-meta">探索中 → 熟悉 → 稳固</span>
         </div>

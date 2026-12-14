@@ -1389,9 +1389,9 @@ textarea {
 
 .quest-subject-strip {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
-  max-width: 780px;
+  max-width: 880px;
   width: 100%;
   margin: 0 auto;
 }
@@ -3277,6 +3277,218 @@ textarea {
   line-height: 1.55;
 }
 
+/* History Open-Book Locator Card, Physics Formula Card, PhET Lab Play Card & Challenge Stopwatch */
+.open-book-coord-card {
+  margin: 0 0 14px;
+  padding: 12px 15px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fef6e4 0%, #fffbeb 100%);
+  border: 1.5px solid #f59e0b;
+  border-left: 5px solid #9a3412;
+  color: #7c2d12;
+}
+
+.open-book-coord-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.88em;
+  font-weight: 800;
+  color: #9a3412;
+  margin-bottom: 5px;
+}
+
+.open-book-coord-tip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(154, 52, 18, 0.1);
+  color: #7c2d12;
+  font-size: 0.86em;
+  font-weight: 700;
+}
+
+.open-book-coord-body {
+  font-size: 0.95em;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #451a03;
+  word-break: break-word;
+}
+
+.open-book-reveal-card {
+  margin-top: 12px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: #fffbeb;
+  border: 1.5px solid #fcd34d;
+  border-left: 5px solid #b45309;
+  color: var(--ink-main);
+  font-size: 0.94em;
+  line-height: 1.55;
+}
+
+.physics-formula-card {
+  margin: 0 0 14px;
+  padding: 12px 15px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%);
+  border: 1.5px solid #93c5fd;
+  border-left: 5px solid #1e40af;
+  color: #1e3a8a;
+}
+
+.physics-formula-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.88em;
+  font-weight: 800;
+  color: #1e40af;
+  margin-bottom: 5px;
+}
+
+.physics-phet-hint {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 0.86em;
+  font-weight: 700;
+}
+
+.physics-formula-body {
+  font-size: 0.95em;
+  font-weight: 700;
+  line-height: 1.55;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+.phet-play-card {
+  border-color: #93c5fd;
+  background: linear-gradient(180deg, #f8fbff 0%, #ffffff 35%);
+}
+
+.phet-play-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.phet-offline-note {
+  font-size: 0.88em;
+  color: var(--ink-sub);
+  margin-bottom: 12px;
+}
+
+.phet-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.phet-poe-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-paper);
+  border: 1.5px solid var(--border-soft);
+}
+
+.phet-poe-label {
+  font-size: 0.88em;
+  font-weight: 800;
+  color: #1e40af;
+}
+
+.phet-poe-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1.5px solid var(--border-soft);
+}
+
+.phet-poe-q {
+  font-weight: 700;
+  font-size: 0.94em;
+  color: var(--ink-main);
+  margin-bottom: 8px;
+}
+
+.phet-poe-expected {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  color: #0f766e;
+  font-weight: 700;
+  font-size: 0.92em;
+  margin-bottom: 8px;
+}
+
+.hist-challenge-timer {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fef7e6 0%, #fffdf9 100%);
+  border: 1.5px solid #fcd34d;
+  margin-bottom: 14px;
+}
+
+.hist-timer-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hist-timer-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.92em;
+  font-weight: 700;
+  color: #7c2d12;
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-timer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hist-timer-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  color: #166534;
+  font-size: 0.84em;
+  font-weight: 800;
+}
+
+.hist-timer-clue {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #fcd34d;
+  font-size: 0.9em;
+  color: #78350f;
+  line-height: 1.5;
+}
+
 .syllable-stage {
   display: flex;
   flex-wrap: wrap;
@@ -3380,6 +3592,21 @@ textarea {
    Responsive Guarantees (iPad Portrait 768x1024 & Mobile <= 640px, 0 overflow)
    ========================================================================== */
 
+@media (max-width: 840px) {
+  .quest-subject-strip {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    max-width: 680px;
+  }
+
+  .quest-subject-strip .subject-pill {
+    flex: 0 1 calc((100% - 24px) / 4);
+    min-width: 104px;
+  }
+}
+
 @media (max-width: 820px) {
   .mastery-grid,
   .badge-wall {
@@ -3392,10 +3619,6 @@ textarea {
 }
 
 @media (max-width: 680px) {
-  .quest-subject-strip {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .twin-deck-grid,
   .twin-buckets,
   .bug-choice-grid {
@@ -3430,6 +3653,11 @@ textarea {
 }
 
 @media (max-width: 520px) {
+  .quest-subject-strip .subject-pill {
+    flex: 0 1 calc((100% - 16px) / 3);
+    min-width: 92px;
+  }
+
   .mastery-grid,
   .badge-wall {
     grid-template-columns: 1fr;

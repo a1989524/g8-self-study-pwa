@@ -179,7 +179,7 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
       );
     });
 
-    const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="搜索地生知识点"]')!;
+    const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="搜索四科知识点"]')!;
     const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
 
     // Search DL-K10 -> must render BOTH geo_mountain_grid and geo_mountains_basins
@@ -203,6 +203,101 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
     expect(pillTexts).toContain('② 400mm');
     expect(pillTexts).toContain('③ 200mm');
     expect(pillTexts.some((t) => t.includes('2.400mm') || t.includes('3.200mm'))).toBe(false);
+
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('KnowledgeHub 支持生/地/史/物四科切换，展示历史 openBookCoord 与物理 formulaCard，搜索“南京条约”/“凸透镜”命中并发起定向专测', () => {
+    const onStartPractice = vi.fn();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    act(() => {
+      root.render(
+        React.createElement(KnowledgeHub, {
+          knowledgePoints: ALL_KNOWLEDGE_POINTS,
+          allQuestions: ALL_QUESTIONS,
+          occlusionsByDiagram: OCCLUSION_BY_DIAGRAM_ID,
+          svgByDiagram: OCCLUSION_SVGS,
+          fsrsCards: {},
+          onStartPractice,
+        })
+      );
+    });
+
+    // Verify all 4 subject tabs exist with accurate counts
+    expect(container.querySelector('[data-testid="kh-tab-bio"]')?.textContent).toContain('30点 · 200题');
+    expect(container.querySelector('[data-testid="kh-tab-geo"]')?.textContent).toContain('36点 · 186题');
+    expect(container.querySelector('[data-testid="kh-tab-history"]')?.textContent).toContain('23点 · 122题');
+    expect(container.querySelector('[data-testid="kh-tab-physics"]')?.textContent).toContain('28点 · 125题');
+
+    const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="搜索四科知识点"]')!;
+    const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+
+    // Switch to History -> verify openBookCoord & search "南京条约" -> launch targeted drill
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="kh-tab-history"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="kp-card-LS-K01"]')).not.toBeNull();
+    const histCoord = container.querySelector('[data-testid="kp-coord-LS-K01"]');
+    expect(histCoord).not.toBeNull();
+    expect(histCoord?.textContent).toContain('第1课《鸦片战争》');
+
+    act(() => {
+      valueSetter.call(searchInput, '南京条约');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const lsK01Card = container.querySelector('[data-testid="kp-card-LS-K01"]');
+    expect(lsK01Card).not.toBeNull();
+    expect(lsK01Card?.querySelector('[data-testid="diagram-preview-hist_treaties_ladder"]')).not.toBeNull();
+    const histDrillBtn = Array.from(lsK01Card!.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('只练本点')
+    );
+    expect(histDrillBtn).toBeDefined();
+    act(() => {
+      histDrillBtn!.click();
+    });
+    expect(onStartPractice).toHaveBeenCalledTimes(1);
+    const histCall = onStartPractice.mock.calls[0]?.[0];
+    expect(histCall.queue.length).toBe(6);
+    expect(histCall.queue.every((q: { subject: string }) => q.subject === 'history')).toBe(true);
+
+    // Switch to Physics -> clear search -> verify formulaCard -> search "凸透镜" -> launch targeted drill
+    act(() => {
+      valueSetter.call(searchInput, '');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="kh-tab-physics"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="kp-card-WL-K01"]')).not.toBeNull();
+    const physFormula = container.querySelector('[data-testid="kp-formula-WL-K01"]');
+    expect(physFormula).not.toBeNull();
+    expect(physFormula?.textContent).toContain('1 km = 1000 m');
+
+    act(() => {
+      valueSetter.call(searchInput, '凸透镜');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const wlK22Card = container.querySelector('[data-testid="kp-card-WL-K22"]');
+    expect(wlK22Card).not.toBeNull();
+    expect(wlK22Card?.querySelector('[data-testid="kp-formula-WL-K22"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="diagram-preview-phys_convex_lens_zones"]')).not.toBeNull();
+    const physDrillBtn = Array.from(wlK22Card!.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('只练本点')
+    );
+    expect(physDrillBtn).toBeDefined();
+    act(() => {
+      physDrillBtn!.click();
+    });
+    expect(onStartPractice).toHaveBeenCalledTimes(2);
+    const physCall = onStartPractice.mock.calls[1]?.[0];
+    expect(physCall.queue.length).toBeGreaterThan(0);
+    expect(physCall.queue.every((q: { subject: string }) => q.subject === 'physics')).toBe(true);
 
     act(() => {
       root.unmount();

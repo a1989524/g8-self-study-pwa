@@ -61,7 +61,6 @@ import { ENGLISH_220_WORDS } from '../data/english220';
 import { getBlockIdForSubject, LEVEL_BY_ID } from '../data/levelMap';
 import {
   getChineseGuideForLevel,
-  getHistoryTimelineForLevel,
   getMathTipForQuestions,
 } from '../data/microLessonsExtra';
 import { DiagramPreview } from './DiagramPreview';
@@ -248,6 +247,72 @@ const HISTORY_TRAP_CHECKS: Record<string, HistoryTrapCheck> = {
     wrongText: '淮海战役（随后辽沈战役解放南京）。',
     why: '三大战役：辽沈（东北）、淮海（华东中原）、平津（华北含天津、北平）！',
   },
+  'LS-HUNT-13': {
+    prompt: '开卷防抄错：太平天国两份纲领文献《天朝田亩制度》与《资政新篇》的分工是？',
+    rightText: '《天朝田亩制度》主张绝对平均分地；《资政新篇》首次提出向西方学习、改革内政。',
+    wrongText: '《天朝田亩制度》首次提出向西方学习资本主义，且两份文献均在全国顺利实行。',
+    why: '核心区分：《天朝田亩制度》＝绝对平均分地，《资政新篇》＝向西方学资本主义，且均未真正实行！',
+  },
+  'LS-HUNT-14': {
+    prompt: '1 字防抄错：兴中会与中国同盟会的组织性质区分正确的是？',
+    rightText: '1894 年兴中会是第一个革命“团体”；1905 年中国同盟会是第一个全国规模革命“政党”。',
+    wrongText: '1894 年兴中会是第一个全国规模的统一资产阶级革命政党，旧三民主义已明确反帝。',
+    why: '牢记 1 字之差：兴中会＝团体，中国同盟会＝政党；旧三民主义（民族、民权、民生）不含明确反帝主张。',
+  },
+  'LS-HUNT-15': {
+    prompt: '按时间轴排雷：1913 年“二次革命”与 1915 年“护国战争”的直接起因分别是？',
+    rightText: '1913 年“二次革命”因宋教仁案反袁独裁；1915 年“护国战争”因袁世凯复辟称帝。',
+    wrongText: '1913 年“二次革命”是为了反对袁世凯称帝，1915 年“护国战争”由宋教仁遇刺引发。',
+    why: '先独裁（1913 二次革命），后称帝（1915 蔡锷等云南护国战争），时间先后绝不能颠倒！',
+  },
+  'LS-HUNT-16': {
+    prompt: '大会分工防混：中共一大与中共二大的核心成果配对正确的是？',
+    rightText: '中共一大选陈独秀为中央局书记、确立共产主义目标；中共二大首次提出明确反帝反封建民主革命纲领。',
+    wrongText: '中共一大选毛泽东为中央局书记，并在一大上首次提出了彻底反帝反封建的民主革命纲领。',
+    why: '一大（1921 上海→嘉兴南湖）选陈独秀任中央局书记；二大（1922）才首次提出反帝反封建民主革命纲领！',
+  },
+  'LS-HUNT-17': {
+    prompt: '开卷精准定位：标志着第一次国共合作正式建立的事件是？',
+    rightText: '1924 年 1 月国民党一大召开（确立联俄、联共、扶助农工三大政策），同年创办广州黄埔军校。',
+    wrongText: '1923 年中共三大召开标志国共合作正式建立，同年在上海黄浦江畔创办黄浦军校。',
+    why: '中共三大是中共单方决定合作，1924 年国民党一大才标志正式建立；“黄埔”带土字旁，非上海“黄浦”！',
+  },
+  'LS-HUNT-18': {
+    prompt: '军史红线区分：南昌起义、三湾改编与古田会议的历史作用分别是？',
+    rightText: '南昌起义打响武装反抗第一枪；三湾改编确立党对军队领导；古田会议确立“思想建党、政治建军”。',
+    wrongText: '秋收起义打响武装反抗第一枪；古田会议在组织上首次把党支部建在连上。',
+    why: '1927.8.1 南昌起义＝第一枪（建军开端）；三湾改编＝组织确立党领军；1929 古田会议＝思想建党、政治建军！',
+  },
+  'LS-HUNT-19': {
+    prompt: '抗战两大节点防混：“全民族抗战开始”与“抗日民族统一战线正式建立”分别是？',
+    rightText: '1937 年 7 月七七事变标志全民族抗战开始；1937 年 9 月国共合作宣言发表标志统一战线正式建立。',
+    wrongText: '1936 年西安事变和平解决标志抗日民族统一战线正式建立，淞沪会战是全民族抗战起点。',
+    why: '西安事变和平解决＝初步形成；七七事变＝全民族抗战开始；1937 年 9 月公开发表国共合作宣言＝正式建立！',
+  },
+  'LS-HUNT-20': {
+    prompt: '双战场名战精准配对：哪一组对应完全无错字、无串场？',
+    rightText: '平型关大捷＝八路军主动对日首胜；台儿庄战役＝李宗仁正面战场最大胜仗；百团大战＝彭德怀敌后破袭。',
+    wrongText: '台儿庄战役是敌后战场最大胜仗；平型关大捷打破日本三个月灭亡中国的迷梦并使抗战进入相持。',
+    why: '平型关（土字底“型”）属敌后八路军首胜，台儿庄（非“抬”）属正面战场最大胜仗，武汉会战使抗战转入相持！',
+  },
+  'LS-HUNT-21': {
+    prompt: '1945 年中共七大的核心历史功绩是哪一项？',
+    rightText: '把毛泽东思想确立为党的指导思想并写入党章，为争取抗战最后胜利准备了条件。',
+    wrongText: '在长征途中挽救了党和红军，标志着抗日民族统一战线正式建立。',
+    why: '牢记区分：1935 遵义会议＝生死攸关转折点；1945 延安中共七大＝毛泽东思想写入党章；“中流砥柱”是石字旁“砥”！',
+  },
+  'LS-HUNT-22': {
+    prompt: '1 字定胜负：1947 年夏刘邓大军千里跃进大别山揭开了什么序幕？',
+    rightText: '揭开了人民解放军“战略进攻”的序幕（1948 年三大战役才是“战略决战”）。',
+    wrongText: '揭开了人民解放军“战略决战”的序幕，并直接占领南京宣告国民党反动统治覆灭。',
+    why: '一字之差绝不能混：挺进大别山＝战略进攻序幕；三大战役＝战略决战；渡江占南京＝反动统治覆灭！',
+  },
+  'LS-HUNT-23': {
+    prompt: '年代与专名双排雷：清政府废除科举制的准确年份与天津制碱名家分别是？',
+    rightText: '1905 年清政府废除存在约 1300 年的科举制；天津永利碱厂科学家侯德榜发明“侯氏制碱法”。',
+    wrongText: '1898 年戊戌变法彻底废除了科举制；民族工业“短暂的春天”出现在甲午战后。',
+    why: '废除科举制在 1905 年（戊戌只废八股）；民族工业“短暂的春天”在一战期间（1914—1918）；“侯德榜”无竖！',
+  },
 };
 
 function hashSeed(input: string): number {
@@ -395,8 +460,9 @@ function getHistoryTrapForQuestion(q: HistoryHuntQuestion): HistoryTrapCheck {
   };
 }
 
-type BioGeoPlayStep =
+type KpPlayStep =
   | { kind: 'diagram'; diagramId: string; occlusion: OcclusionQuestion; svgMarkup: string }
+  | { kind: 'phet'; task: PhysicsObservationTask }
   | { kind: 'bug'; statement: string; isTrap: boolean; rightText: string; why: string }
   | { kind: 'typo'; correct: string; wrongExample: string; tip: string };
 
@@ -464,14 +530,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     [level.kpId]
   );
 
+  const isKnowledgeSubject =
+    level.subject === 'bio' ||
+    level.subject === 'geo' ||
+    level.subject === 'history' ||
+    level.subject === 'physics';
+  const isStandalonePhysicsTask = Boolean(physicsTask && questions.length === 0);
+
   const mathTips: MathFormulaTip[] = useMemo(
     () => (level.subject === 'math' ? getMathTipForQuestions(questions).slice(0, 2) : []),
     [level.subject, questions]
-  );
-
-  const historyTimeline = useMemo(
-    () => (level.subject === 'hist_phys' && !physicsTask ? getHistoryTimelineForLevel(level.id) : undefined),
-    [level.subject, level.id, physicsTask]
   );
 
   const chineseGuide = useMemo(
@@ -488,26 +556,19 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     [isDirectChallenge, level.subject, questions]
   );
 
-  const isHistoryLesson = useMemo(
-    () =>
-      !isDirectChallenge &&
-      level.subject === 'hist_phys' &&
-      !physicsTask &&
-      questions.length > 0 &&
-      questions[0]?.kind === 'history_hunt',
-    [isDirectChallenge, level.subject, physicsTask, questions]
-  );
-
-  // Build deterministic Bio/Geo Play steps (Diagram explore -> 1s Red/Green Bug -> Typo Picker)
-  const bioGeoPlaySteps: BioGeoPlayStep[] = useMemo(() => {
-    if (isDirectChallenge || (level.subject !== 'bio' && level.subject !== 'geo')) return [];
-    const steps: BioGeoPlayStep[] = [];
+  // Build deterministic Knowledge Play steps (Diagram explore -> Optional PhET lab -> 1s Red/Green Bug -> Typo Picker)
+  const kpPlaySteps: KpPlayStep[] = useMemo(() => {
+    if (isDirectChallenge || !isKnowledgeSubject) return [];
+    const steps: KpPlayStep[] = [];
     for (const diagId of level.diagramIds ?? []) {
       const occ = OCCLUSION_BY_DIAGRAM_ID[diagId];
       const svg = OCCLUSION_SVGS[diagId];
       if (occ && svg) {
         steps.push({ kind: 'diagram', diagramId: diagId, occlusion: occ, svgMarkup: svg });
       }
+    }
+    if (level.subject === 'physics' && physicsTask && questions.length > 0) {
+      steps.push({ kind: 'phet', task: physicsTask });
     }
     if (levelKp) {
       const pairs = levelKp.redGreenPairs.slice(0, 2);
@@ -533,7 +594,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       }
     }
     return steps;
-  }, [isDirectChallenge, level.subject, level.diagramIds, level.id, levelKp]);
+  }, [
+    isDirectChallenge,
+    isKnowledgeSubject,
+    level.subject,
+    level.diagramIds,
+    level.id,
+    physicsTask,
+    questions.length,
+    levelKp,
+  ]);
 
   // Build deterministic English Play steps (Listening 4-choice -> Missing letter tiles)
   const englishPlaySteps: EnglishPlayStep[] = useMemo(() => {
@@ -716,7 +786,6 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
   // History challenge states
   const [histCheckPicked, setHistCheckPicked] = useState<number | null>(null);
-  const [histShowRef, setHistShowRef] = useState(false);
 
   // Speech synthesis availability notice
   const [speechNotice, setSpeechNotice] = useState(false);
@@ -744,7 +813,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     setPoetryFlipped(false);
     setPoetryWrongChars([]);
     setHistCheckPicked(null);
-    setHistShowRef(false);
+    setHistRunning(false);
+    setHistElapsedSec(0);
+    setHistFound(false);
   }, [isFirstPassLevel]);
 
   const resetPlayItem = useCallback(() => {
@@ -1126,11 +1197,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   const enterPlayPhase = useCallback(() => {
     playTap(soundEnabled);
     const hasPlay =
-      ((level.subject === 'bio' || level.subject === 'geo') && bioGeoPlaySteps.length > 0) ||
+      (isKnowledgeSubject && kpPlaySteps.length > 0) ||
       (level.subject === 'english' && englishPlaySteps.length > 0) ||
       (isPoetryLesson && poetryPlaySteps.length > 0) ||
-      (level.subject === 'chinese' && !isPoetryLesson && Boolean(CHINESE_OBJ_WARMUPS[level.id])) ||
-      isHistoryLesson;
+      (level.subject === 'chinese' && !isPoetryLesson && Boolean(CHINESE_OBJ_WARMUPS[level.id]));
 
     if (hasPlay) {
       setPhase('play');
@@ -1141,13 +1211,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     }
   }, [
     soundEnabled,
+    isKnowledgeSubject,
     level.subject,
     level.id,
-    bioGeoPlaySteps.length,
+    kpPlaySteps.length,
     englishPlaySteps.length,
     isPoetryLesson,
     poetryPlaySteps.length,
-    isHistoryLesson,
   ]);
 
   const enterChallengePhase = useCallback(() => {
@@ -1402,21 +1472,19 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
   // === Play Phase Step Advance ===
   const totalPlaySteps = useMemo(() => {
-    if (level.subject === 'bio' || level.subject === 'geo') return bioGeoPlaySteps.length;
+    if (isKnowledgeSubject) return kpPlaySteps.length;
     if (level.subject === 'english') return englishPlaySteps.length;
     if (isPoetryLesson) return poetryPlaySteps.length;
     if (level.subject === 'chinese') return CHINESE_OBJ_WARMUPS[level.id] ? 1 : 0;
-    if (isHistoryLesson) return questions.length;
     return 0;
   }, [
+    isKnowledgeSubject,
     level.subject,
     level.id,
-    bioGeoPlaySteps.length,
+    kpPlaySteps.length,
     englishPlaySteps.length,
     isPoetryLesson,
     poetryPlaySteps.length,
-    isHistoryLesson,
-    questions.length,
   ]);
 
   const handleAdvancePlay = useCallback(() => {
@@ -1442,9 +1510,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     return { ...trap, options };
   }, [phase, currentChallengeQ]);
 
-  const currentBioGeoTypoOpts = useMemo(() => {
-    if (phase !== 'play' || (level.subject !== 'bio' && level.subject !== 'geo')) return null;
-    const step = bioGeoPlaySteps[stepIndex];
+  const currentKpTypoOpts = useMemo(() => {
+    if (phase !== 'play' || !isKnowledgeSubject) return null;
+    const step = kpPlaySteps[stepIndex];
     if (!step || step.kind !== 'typo') return null;
     return deterministicShuffle(
       [
@@ -1453,7 +1521,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       ],
       `${level.id}-typo-${stepIndex}`
     );
-  }, [phase, level.subject, level.id, bioGeoPlaySteps, stepIndex]);
+  }, [phase, isKnowledgeSubject, level.id, kpPlaySteps, stepIndex]);
 
   // === Global Keyboard Handler ===
   useEffect(() => {
@@ -1585,7 +1653,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       // Numeric keys 1-4 for options
       if (['1', '2', '3', '4'].includes(e.key)) {
         const idx = Number(e.key) - 1;
-        if (phase === 'learn' && (level.subject === 'bio' || level.subject === 'geo') && stepIndex === 0) {
+        if (phase === 'learn' && isKnowledgeSubject && stepIndex === 0) {
           if (learnGuessChoice === null && bioGeoGuessOptions && idx < bioGeoGuessOptions.options.length) {
             e.preventDefault();
             setLearnGuessChoice(idx);
@@ -1597,8 +1665,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         }
 
         if (phase === 'play') {
-          if ((level.subject === 'bio' || level.subject === 'geo') && playPickedIdx === null) {
-            const step = bioGeoPlaySteps[stepIndex];
+          if (isKnowledgeSubject && playPickedIdx === null) {
+            const step = kpPlaySteps[stepIndex];
             if (step?.kind === 'bug' && (idx === 0 || idx === 1)) {
               e.preventDefault();
               const choseTrap = idx === 0;
@@ -1609,9 +1677,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               else playGentleWrong(soundEnabled);
               return;
             }
-            if (step?.kind === 'typo' && currentBioGeoTypoOpts && idx < currentBioGeoTypoOpts.length) {
+            if (step?.kind === 'typo' && currentKpTypoOpts && idx < currentKpTypoOpts.length) {
               e.preventDefault();
-              const ok = Boolean(currentBioGeoTypoOpts[idx]?.isCorrect);
+              const ok = Boolean(currentKpTypoOpts[idx]?.isCorrect);
               setPlayPickedIdx(idx);
               setPlayAnswerOk(ok);
               if (ok) playCorrect(soundEnabled, 2);
@@ -1683,6 +1751,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           if (currentChallengeQ.kind === 'history_hunt' && currentHistoryTrap && histCheckPicked === null) {
             if (idx < currentHistoryTrap.options.length) {
               e.preventDefault();
+              setHistRunning(false);
               const ok = Boolean(currentHistoryTrap.options[idx]?.isCorrect);
               setHistCheckPicked(idx);
               recordChallengeOutcome(currentChallengeQ, ok);
@@ -1697,7 +1766,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       if ((e.key === 'Enter' || e.code === 'Space') && !isUtilityControl) {
         if (phase === 'learn') {
           e.preventDefault();
-          if (level.subject === 'bio' || level.subject === 'geo') {
+          if (isKnowledgeSubject) {
             if (stepIndex === 0) {
               if (!bioGeoGuessOptions || learnGuessChoice !== null) {
                 playTap(soundEnabled);
@@ -1751,21 +1820,21 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             }
             return;
           }
-          if (isHistoryLesson) {
-            enterPlayPhase();
-            return;
-          }
-          if (physicsTask) {
+          if (isStandalonePhysicsTask) {
             enterChallengePhase();
             return;
           }
         }
 
         if (phase === 'play') {
-          if (level.subject === 'bio' || level.subject === 'geo') {
-            const step = bioGeoPlaySteps[stepIndex];
+          if (isKnowledgeSubject) {
+            const step = kpPlaySteps[stepIndex];
             if (step?.kind === 'diagram' && exploreAllDone) {
               e.preventDefault();
+              handleAdvancePlay();
+            } else if (step?.kind === 'phet') {
+              e.preventDefault();
+              onPhysicsTaskDone?.(step.task.id);
               handleAdvancePlay();
             } else if ((step?.kind === 'bug' || step?.kind === 'typo') && playPickedIdx !== null) {
               e.preventDefault();
@@ -1785,11 +1854,6 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             return;
           }
           if ((isPoetryLesson || level.subject === 'chinese') && playPickedIdx !== null) {
-            e.preventDefault();
-            handleAdvancePlay();
-            return;
-          }
-          if (isHistoryLesson && histFound) {
             e.preventDefault();
             handleAdvancePlay();
             return;
@@ -1828,6 +1892,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     completed,
     phase,
     stepIndex,
+    isKnowledgeSubject,
+    isStandalonePhysicsTask,
     level.subject,
     level.id,
     questions,
@@ -1835,21 +1901,18 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     chineseGuide,
     mathTips.length,
     isPoetryLesson,
-    isHistoryLesson,
-    physicsTask,
     bioGeoGuessOptions,
     learnGuessChoice,
     unlockedPointCount,
-    bioGeoPlaySteps,
+    kpPlaySteps,
     englishPlaySteps,
     poetryPlaySteps,
-    currentBioGeoTypoOpts,
+    currentKpTypoOpts,
     exploreAllDone,
     playPickedIdx,
     letterFillSolved,
     letterFillSlots,
     letterFillUsedTiles,
-    histFound,
     currentChallengeQ,
     challengeSubmitted,
     selectedOpts.length,
@@ -1858,6 +1921,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     histCheckPicked,
     soundEnabled,
     nextLevel,
+    onPhysicsTaskDone,
     onStartNextLevel,
     onExitToMap,
     handlePauseAndExit,
@@ -1877,7 +1941,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
   const learnPct = useMemo(() => {
     if (isCelebrateView || phase !== 'learn') return 100;
-    if (level.subject === 'bio' || level.subject === 'geo') return stepIndex === 0 ? 45 : 85;
+    if (isKnowledgeSubject) return stepIndex === 0 ? 45 : 85;
     if (level.subject === 'english') {
       return Math.round(((stepIndex + 1) / Math.max(1, questions.length)) * 100);
     }
@@ -1886,7 +1950,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       return Math.round(((stepIndex + 1) / Math.max(1, mathTips.length)) * 100);
     }
     return 75;
-  }, [isCelebrateView, phase, level.subject, stepIndex, questions.length, isPoetryLesson, mathTips.length]);
+  }, [
+    isCelebrateView,
+    phase,
+    isKnowledgeSubject,
+    level.subject,
+    stepIndex,
+    questions.length,
+    isPoetryLesson,
+    mathTips.length,
+  ]);
 
   const playPct = useMemo(() => {
     if (isCelebrateView || phase === 'challenge') return 100;
@@ -1897,7 +1970,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   const challengePct = useMemo(() => {
     if (isCelebrateView) return 100;
     if (phase !== 'challenge') return 0;
-    if (physicsTask) {
+    if (isStandalonePhysicsTask && physicsTask) {
       const done = Object.values(physDoneQs).filter(Boolean).length;
       return Math.round((done / Math.max(1, physicsTask.questions.length)) * 100);
     }
@@ -1906,6 +1979,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   }, [
     isCelebrateView,
     phase,
+    isStandalonePhysicsTask,
     physicsTask,
     physDoneQs,
     activeChallengeList.length,
@@ -2027,8 +2101,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   // CELEBRATE SCREEN
   // =========================================================================
   if (completed && completionOutcome) {
-    const totalQ = physicsTask ? physicsTask.questions.length : questions.length;
-    const firstOk = physicsTask
+    const totalQ =
+      isStandalonePhysicsTask && physicsTask ? physicsTask.questions.length : questions.length;
+    const firstOk = isStandalonePhysicsTask
       ? totalQ
       : questions.filter((q) => answersSoFar[q.id] === true).length;
     const accuracyPct = totalQ > 0 ? Math.round((firstOk / totalQ) * 100) : 100;
@@ -2223,8 +2298,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   // STEP 1 · LEARN PHASE
   // =========================================================================
   const renderLearnPhase = () => {
-    // 1A. Bio & Geo Learn (Slide 0: warm-up guess + intuition; Slide 1: tap-to-unlock corePoints + mnemonic)
-    if (level.subject === 'bio' || level.subject === 'geo') {
+    // 1A. Knowledge Subjects Learn (Bio / Geo / History / Physics)
+    // Slide 0: warm-up guess + intuition (+ History open-book coord card);
+    // Slide 1: tap-to-unlock corePoints + mnemonic (+ History open-book coord / Physics formula card)
+    if (isKnowledgeSubject) {
       if (!levelKp) {
         return (
           <div className="lesson-slide-card card">
@@ -2237,6 +2314,17 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         );
       }
 
+      const openBookCoordBanner =
+        level.subject === 'history' && levelKp.openBookCoord ? (
+          <div className="open-book-coord-card" data-testid="open-book-coord-card">
+            <div className="open-book-coord-head">
+              <span>📖 开卷速查坐标卡</span>
+              <span className="open-book-coord-tip">开卷考记目录书签、不背整段课文</span>
+            </div>
+            <div className="open-book-coord-body">{levelKp.openBookCoord}</div>
+          </div>
+        ) : null;
+
       if (stepIndex === 0) {
         return (
           <div className="lesson-slide-card card" data-testid="learn-slide-0">
@@ -2245,6 +2333,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>{levelKp.section}</span>
             </div>
             <h2 style={{ margin: '4px 0 14px', fontSize: '1.3em' }}>{levelKp.title}</h2>
+
+            {openBookCoordBanner}
 
             {bioGeoGuessOptions ? (
               <>
@@ -2363,7 +2453,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         );
       }
 
-      // Slide 1: tap-to-unlock corePoints + mnemonic
+      // Slide 1: tap-to-unlock corePoints + mnemonic (+ History openBookCoord / Physics formulaCard)
       const totalPts = levelKp.corePoints.length;
       const allPtsLit = unlockedPointCount >= totalPts;
       return (
@@ -2375,6 +2465,20 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             </span>
           </div>
           <h2 style={{ margin: '4px 0 12px', fontSize: '1.24em' }}>{levelKp.title}</h2>
+
+          {openBookCoordBanner}
+
+          {level.subject === 'physics' && levelKp.formulaCard && (
+            <div className="physics-formula-card" data-testid="physics-formula-card">
+              <div className="physics-formula-head">
+                <span>📐 公式与零竖式单位阶梯卡</span>
+                {physicsTask && (
+                  <span className="physics-phet-hint">🧪 下一步可动手点开 PhET 仿真实验</span>
+                )}
+              </div>
+              <div className="physics-formula-body">{levelKp.formulaCard}</div>
+            </div>
+          )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 14 }}>
             {levelKp.corePoints.map((pt, idx) => {
@@ -2884,61 +2988,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       );
     }
 
-    // 1F. History Learn: 15-second Chronological Timeline Positioning Card
-    if (isHistoryLesson && historyTimeline) {
-      return (
-        <div className="lesson-slide-card card" data-testid="history-learn-card">
-          <span className="badge badge-main">① 15 秒时间轴目录定位</span>
-          <h2 style={{ margin: '10px 0 14px', fontSize: '1.22em' }}>{historyTimeline.title}</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 18 }}>
-            {historyTimeline.events.map((ev, idx) => (
-              <div
-                key={idx}
-                style={{
-                  display: 'flex',
-                  gap: 12,
-                  padding: '12px 14px',
-                  borderRadius: 14,
-                  background: '#f0f9ff',
-                  border: '1.5px solid #bae6fd',
-                }}
-              >
-                <div
-                  style={{
-                    minWidth: 112,
-                    fontWeight: 800,
-                    color: '#0369a1',
-                    fontSize: '0.92em',
-                    flexShrink: 0,
-                  }}
-                >
-                  {ev.year}
-                </div>
-                <div>
-                  <div style={{ fontWeight: 800, color: 'var(--ink-main)' }}>{ev.event}</div>
-                  <div style={{ fontSize: '0.9em', color: 'var(--ink-sub)', marginTop: 2 }}>
-                    {ev.takeaway}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button
-              type="button"
-              className="btn btn-primary quest-btn-3d primary"
-              data-testid="btn-learn-done"
-              onClick={enterPlayPhase}
-            >
-              拿起课本，去计时寻宝 <ArrowRight size={18} />
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    // 1G. Physics PhET Learn: Experiment Overview & Steps Checklist
-    if (physicsTask) {
+    // 1F. Standalone Physics PhET Learn (ONLY when level has no challenge questions)
+    if (isStandalonePhysicsTask && physicsTask) {
       return (
         <div className="lesson-slide-card card" data-testid="physics-learn-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
@@ -3022,9 +3073,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   // STEP 2 · INTERACTIVE PLAY PHASE
   // =========================================================================
   const renderPlayPhase = () => {
-    // 2A. Bio & Geo Play (Diagram Explore -> 1s Red/Green Bug -> Typo Picker)
-    if (level.subject === 'bio' || level.subject === 'geo') {
-      const step = bioGeoPlaySteps[stepIndex];
+    // 2A. Knowledge Subjects Play (Diagram Explore -> Optional PhET Lab -> 1s Red/Green Bug -> Typo Picker)
+    if (isKnowledgeSubject) {
+      const step = kpPlaySteps[stepIndex];
       if (!step) {
         return (
           <div className="lesson-slide-card card">
@@ -3036,11 +3087,24 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       }
 
       if (step.kind === 'diagram') {
-        const hasMorePlay = stepIndex + 1 < bioGeoPlaySteps.length;
+        const hasMorePlay = stepIndex + 1 < kpPlaySteps.length;
+        const nextPlayStep = kpPlaySteps[stepIndex + 1];
+        const skipLabel =
+          nextPlayStep?.kind === 'phet'
+            ? '跳过探秘去 PhET 实验 →'
+            : hasMorePlay
+              ? '跳过探秘直接玩抓虫 →'
+              : '跳过探秘直接闯关 →';
+        const doneLabel =
+          nextPlayStep?.kind === 'phet'
+            ? '太棒了！去 PhET 动手实验'
+            : hasMorePlay
+              ? '太棒了！去玩抓虫'
+              : '探秘完毕！进入小闯关';
         return (
           <div className="lesson-slide-card card" data-testid="play-diagram-explore">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span className="badge badge-bonus">② 互动玩 · 点图探秘（{stepIndex + 1}/{bioGeoPlaySteps.length}）</span>
+              <span className="badge badge-bonus">② 互动玩 · 点图探秘（{stepIndex + 1}/{kpPlaySteps.length}）</span>
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -3049,7 +3113,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 onClick={handleAdvancePlay}
                 style={{ minHeight: 36, padding: '4px 12px', fontSize: '0.82em' }}
               >
-                {hasMorePlay ? '跳过探秘直接玩抓虫 →' : '跳过探秘直接闯关 →'}
+                {skipLabel}
               </button>
             </div>
             <DiagramPreview
@@ -3067,7 +3131,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   data-testid="btn-play-next"
                   onClick={handleAdvancePlay}
                 >
-                  {hasMorePlay ? '太棒了！去玩抓虫' : '探秘完毕！进入小闯关'} <ArrowRight size={18} />
+                  {doneLabel} <ArrowRight size={18} />
                 </button>
               </div>
             )}
@@ -3075,14 +3139,123 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         );
       }
 
+      if (step.kind === 'phet') {
+        const task = step.task;
+        const isLast = stepIndex + 1 >= kpPlaySteps.length;
+        return (
+          <div className="lesson-slide-card card phet-play-card" data-testid="play-phet-lab">
+            <div className="phet-play-head">
+              <span className="badge badge-bonus">
+                ② 互动玩 · 🧪 PhET 仿真实验（{stepIndex + 1}/{kpPlaySteps.length}）
+              </span>
+              <a
+                href={task.simUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-primary"
+                data-allow-native-key="true"
+                style={{ textDecoration: 'none', minHeight: 42, padding: '6px 14px', fontSize: '0.86em' }}
+              >
+                <FlaskConical size={16} /> 打开 {task.simName} <ExternalLink size={15} />
+              </a>
+            </div>
+
+            <h2 style={{ margin: '10px 0 6px', fontSize: '1.2em' }}>{task.title}</h2>
+            <div className="phet-offline-note">
+              先动手拖一拖或直接做下面 POE 预测（离线也能展开观察结论，绝不卡关）。
+            </div>
+
+            <div className="phet-steps-list">
+              {task.steps.map((s, idx) => {
+                const checked = physicsCheckedSteps.includes(idx);
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`step-unlock-item ${checked ? 'unlocked' : ''}`}
+                    data-allow-native-key="true"
+                    onClick={() => {
+                      playTap(soundEnabled);
+                      setPhysicsCheckedSteps((prev) =>
+                        prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]
+                      );
+                    }}
+                  >
+                    <CheckCircle2
+                      size={20}
+                      color={checked ? '#16a34a' : '#94a3b8'}
+                      style={{ flexShrink: 0 }}
+                    />
+                    <span>
+                      <strong>步骤 {idx + 1}：</strong>
+                      {s}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="phet-poe-list">
+              <div className="phet-poe-label">🔍 POE 现象预测与观察揭示</div>
+              {task.questions.map((item, idx) => {
+                const shown = Boolean(physRevealed[idx]);
+                return (
+                  <div key={idx} className="phet-poe-item">
+                    <div className="phet-poe-q">{item.q}</div>
+                    {shown && (
+                      <div className="phet-poe-expected" data-testid={`phet-poe-reveal-${idx}`}>
+                        ✨ 观察结论：{item.expected}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      data-allow-native-key="true"
+                      onClick={() => {
+                        playTap(soundEnabled);
+                        setPhysRevealed((p) => ({ ...p, [idx]: !p[idx] }));
+                      }}
+                      style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.84em' }}
+                    >
+                      <Eye size={15} /> {shown ? '收起观察结论' : '预测完了，揭开观察结论'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+              <button
+                type="button"
+                className="btn btn-primary quest-btn-3d primary"
+                data-testid="btn-phet-play-continue"
+                onClick={() => {
+                  onPhysicsTaskDone?.(task.id);
+                  handleAdvancePlay();
+                }}
+              >
+                {isLast ? '我已完成实验观察，进入小闯关' : '我已完成实验观察，继续'}{' '}
+                <ArrowRight size={18} />
+              </button>
+            </div>
+          </div>
+        );
+      }
+
       if (step.kind === 'bug') {
-        const isLast = stepIndex + 1 >= bioGeoPlaySteps.length;
+        const isLast = stepIndex + 1 >= kpPlaySteps.length;
+        const bugBadge =
+          level.subject === 'history'
+            ? '② 互动玩 · 🚦 1 秒抓抄书陷阱'
+            : level.subject === 'physics'
+              ? '② 互动玩 · 🚦 1 秒破物理迷思'
+              : '② 互动玩 · 🚦 1 秒红绿灯抓虫';
         return (
           <div className="lesson-slide-card card" data-testid="play-bug-hunter">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <span className="badge badge-bonus">② 互动玩 · 🚦 1 秒红绿灯抓虫</span>
+              <span className="badge badge-bonus">{bugBadge}</span>
               <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>
-                {stepIndex + 1} / {bioGeoPlaySteps.length}
+                {stepIndex + 1} / {kpPlaySteps.length}
               </span>
             </div>
             <div
@@ -3176,8 +3349,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       }
 
       // Typo picker
-      const isLast = stepIndex + 1 >= bioGeoPlaySteps.length;
-      const opts = currentBioGeoTypoOpts ?? [
+      const isLast = stepIndex + 1 >= kpPlaySteps.length;
+      const opts = currentKpTypoOpts ?? [
         { text: step.correct, isCorrect: true },
         { text: step.wrongExample, isCorrect: false },
       ];
@@ -3186,10 +3359,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <span className="badge badge-bonus">② 互动玩 · 👀 火眼金睛选对字</span>
             <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>
-              {stepIndex + 1} / {bioGeoPlaySteps.length}
+              {stepIndex + 1} / {kpPlaySteps.length}
             </span>
           </div>
-          <div className="prompt-box">下面哪一个才是会考规范专名？（防错别字）</div>
+          <div className="prompt-box">下面哪一个才是考试规范专名？（防错别字）</div>
           <div
             style={{
               display: 'grid',
@@ -3691,127 +3864,6 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       );
     }
 
-    // 2E. History Play: Positive Record-Breaking Stopwatch Open-Book Hunt
-    if (isHistoryLesson) {
-      const hq = questions[stepIndex] as HistoryHuntQuestion | undefined;
-      if (!hq) {
-        return (
-          <div className="lesson-slide-card card">
-            <button type="button" className="btn btn-primary quest-btn-3d" onClick={enterChallengePhase}>
-              进入防坑速验 <ArrowRight size={18} />
-            </button>
-          </div>
-        );
-      }
-      const isLast = stepIndex + 1 >= questions.length;
-      const beatTarget = histElapsedSec <= hq.targetSeconds;
-      return (
-        <div className="lesson-slide-card card" data-testid="play-history-stopwatch">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span className="badge badge-bonus">② 互动玩 · 正向破纪录翻书寻宝</span>
-            <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>
-              {stepIndex + 1} / {questions.length}
-            </span>
-          </div>
-
-          <div className="prompt-box">
-            {hq.prompt.replace(/^【45秒开卷寻宝】/, '')}
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 10,
-              padding: '14px 18px',
-              borderRadius: 14,
-              background: histFound && beatTarget ? '#fefce8' : '#f0f9ff',
-              border: `1.5px solid ${histFound && beatTarget ? '#fde047' : '#bae6fd'}`,
-              marginBottom: 14,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              {histFound && beatTarget ? (
-                <Trophy size={26} color="#d97706" />
-              ) : (
-                <Timer size={26} color="#0284c7" />
-              )}
-              <span style={{ fontSize: '1.35em', fontWeight: 800, color: 'var(--ink-main)' }}>
-                用时 {histElapsedSec} 秒
-              </span>
-            </div>
-            <span style={{ fontSize: '0.86em', fontWeight: 700, color: beatTarget ? '#0369a1' : '#0f766e' }}>
-              {histFound
-                ? beatTarget
-                  ? '🏆 45 秒内破纪录金杯！'
-                  : '🌿 稳稳翻到就是完成奖！'
-                : '🏆 45 秒内亮金杯 · 超时也有完成奖'}
-            </span>
-          </div>
-
-          {!histRunning && !histFound && (
-            <button
-              type="button"
-              className="btn btn-primary quest-btn-3d primary"
-              data-testid="btn-hist-start"
-              onClick={() => {
-                playTap(soundEnabled);
-                setHistRunning(true);
-              }}
-            >
-              <Compass size={18} /> 拿起八上课本，开始计时寻宝！
-            </button>
-          )}
-
-          {histRunning && !histFound && (
-            <button
-              type="button"
-              className="btn btn-amber quest-btn-3d"
-              data-testid="btn-hist-found"
-              onClick={() => {
-                setHistRunning(false);
-                setHistFound(true);
-                playCorrect(soundEnabled, beatTarget ? 3 : 1);
-              }}
-            >
-              🎉 我翻到啦！停表核对课本
-            </button>
-          )}
-
-          {histFound && (
-            <>
-              <div className="feedback-banner ok">
-                <div>
-                  <strong>📖 目录定位：</strong>
-                  {hq.unitLesson}（{hq.yearOrPeriod}）
-                </div>
-                <div style={{ marginTop: 6 }}>
-                  <strong>核心史实：</strong>
-                  {hq.keyFact}
-                </div>
-                <div style={{ marginTop: 6, color: '#92400e' }}>
-                  <strong>💡 顺手记住防坑点：</strong>
-                  {hq.trapNote}
-                </div>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary quest-btn-3d primary"
-                  data-testid={isLast ? 'btn-enter-challenge' : 'btn-play-next'}
-                  onClick={handleAdvancePlay}
-                >
-                  {isLast ? '核对完毕！去防坑 2 选 1 速验' : '下一处课本寻宝'} <ArrowRight size={18} />
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      );
-    }
-
     return (
       <div className="lesson-slide-card card">
         <button type="button" className="btn btn-primary quest-btn-3d" onClick={enterChallengePhase}>
@@ -4028,7 +4080,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   };
 
   const renderChallengePhase = () => {
-    if (physicsTask) return renderPhysicsChallenge(physicsTask);
+    if (isStandalonePhysicsTask && physicsTask) return renderPhysicsChallenge(physicsTask);
     const q = currentChallengeQ;
     if (!q) {
       return (
@@ -4714,11 +4766,71 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           );
         })()}
 
-        {/* === 6. HISTORY ANTI-TRAP 2-CHOICE VERIFICATION === */}
+        {/* === 6. HISTORY OPEN-BOOK STOPWATCH + ANTI-TRAP 2-CHOICE VERIFICATION === */}
         {q.kind === 'history_hunt' && currentHistoryTrap && (() => {
           const hq = q as HistoryHuntQuestion;
+          const beatTarget = histElapsedSec <= hq.targetSeconds;
           return (
             <div data-testid="challenge-history-trap">
+              <div className="hist-challenge-timer" data-testid="hist-challenge-timer">
+                <div className="hist-timer-top">
+                  <div className="hist-timer-clock">
+                    {histFound && beatTarget ? (
+                      <Trophy size={20} color="#d97706" />
+                    ) : (
+                      <Timer size={20} color="#9a3412" />
+                    )}
+                    <span>
+                      开卷翻书计时：<strong>{histElapsedSec} 秒</strong>（目标 ≤ {hq.targetSeconds} 秒）
+                    </span>
+                  </div>
+
+                  {!challengeSubmitted && (
+                    <div className="hist-timer-actions">
+                      {!histRunning && !histFound && (
+                        <button
+                          type="button"
+                          className="btn btn-amber"
+                          data-testid="btn-hist-start"
+                          data-allow-native-key="true"
+                          style={{ minHeight: 40, padding: '4px 14px', fontSize: '0.86em' }}
+                          onClick={() => {
+                            playTap(soundEnabled);
+                            setHistRunning(true);
+                          }}
+                        >
+                          <Compass size={16} /> 开始翻书计时
+                        </button>
+                      )}
+                      {histRunning && !histFound && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          data-testid="btn-hist-found"
+                          data-allow-native-key="true"
+                          style={{ minHeight: 40, padding: '4px 14px', fontSize: '0.86em' }}
+                          onClick={() => {
+                            setHistRunning(false);
+                            setHistFound(true);
+                            playCorrect(soundEnabled, beatTarget ? 3 : 1);
+                          }}
+                        >
+                          🎉 我找到了！
+                        </button>
+                      )}
+                      {histFound && (
+                        <span className="hist-timer-badge">
+                          {beatTarget
+                            ? `🏆 ${hq.targetSeconds} 秒内翻到！`
+                            : '🌿 稳稳翻到课本定位！'}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className="hist-timer-clue">{hq.prompt}</div>
+              </div>
+
               <div className="prompt-box">{currentHistoryTrap.prompt}</div>
               <div className="option-list">
                 {currentHistoryTrap.options.map((opt, idx) => {
@@ -4737,6 +4849,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                       className={`option-btn ${cls}`}
                       disabled={challengeSubmitted}
                       onClick={() => {
+                        setHistRunning(false);
                         setHistCheckPicked(idx);
                         recordChallengeOutcome(hq, opt.isCorrect);
                       }}
@@ -4748,24 +4861,19 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 })}
               </div>
               {challengeSubmitted && (
-                <div style={{ marginTop: 10 }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    data-allow-native-key="true"
-                    onClick={() => setHistShowRef((v) => !v)}
-                    style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.84em' }}
-                  >
-                    {histShowRef ? '收起课本原文定位' : '📖 查看课本定位与核心史实'}
-                  </button>
-                  {histShowRef && (
-                    <div className="feedback-banner info" style={{ marginTop: 8 }}>
-                      <div>
-                        <strong>{hq.unitLesson}</strong>（{hq.yearOrPeriod}）
-                      </div>
-                      <div style={{ marginTop: 4 }}>{hq.keyFact}</div>
-                    </div>
-                  )}
+                <div className="open-book-reveal-card" data-testid="hist-hunt-reveal">
+                  <div>
+                    <strong>📖 课本标准定位：</strong>
+                    {hq.unitLesson}（{hq.yearOrPeriod}）
+                  </div>
+                  <div style={{ marginTop: 6 }}>
+                    <strong>核心史实：</strong>
+                    {hq.keyFact}
+                  </div>
+                  <div style={{ marginTop: 6, color: '#92400e' }}>
+                    <strong>💡 开卷防坑提示：</strong>
+                    {hq.trapNote}
+                  </div>
                 </div>
               )}
             </div>

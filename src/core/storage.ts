@@ -18,10 +18,11 @@ const PARENT_PIN_SALT_B = '::G8-QUEST-LOCK-B-2026';
 const VALID_QUEST_SUBJECTS = new Set<QuestSubjectTab>([
   'bio',
   'geo',
+  'history',
+  'physics',
   'english',
   'chinese',
   'math',
-  'hist_phys',
 ]);
 
 const VALID_SESSION_PHASES = new Set<SavedQuestSession['phase']>([
@@ -326,12 +327,14 @@ function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
       ? Math.floor(mergedSettings.dailyLevelTarget)
       : defaults.settings.dailyLevelTarget;
 
-  const rawLastSubject = parsed.lastActiveSubject;
+  const rawLastSubject = parsed.lastActiveSubject as unknown;
   const lastActiveSubject: QuestSubjectTab =
-    typeof rawLastSubject === 'string' &&
-    VALID_QUEST_SUBJECTS.has(rawLastSubject as QuestSubjectTab)
-      ? (rawLastSubject as QuestSubjectTab)
-      : 'bio';
+    rawLastSubject === 'hist_phys'
+      ? 'history'
+      : typeof rawLastSubject === 'string' &&
+          VALID_QUEST_SUBJECTS.has(rawLastSubject as QuestSubjectTab)
+        ? (rawLastSubject as QuestSubjectTab)
+        : 'bio';
 
   const parentPinHash =
     typeof parsed.parentPinHash === 'string' && parsed.parentPinHash.trim().length > 0

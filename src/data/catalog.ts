@@ -1,7 +1,7 @@
 import type {
-  BioGeoSubject,
   DrillQuestion,
   KnowledgePoint,
+  KnowledgeSubject,
   OcclusionQuestion,
   QuestionLevel,
   StoredCardRecord,
@@ -17,12 +17,35 @@ import { CHINESE8A_POETRY_CARDS, CHINESE8A_OBJECTIVES } from './chinese8a';
 import { ENGLISH_220_WORDS } from './english220';
 import { MATH_V1_V10_OBJECTIVES, MATH_PAPERS_META } from './mathV1to10';
 import { HISTORY8A_HUNTS, PHYSICS8A_PHET_TASKS } from './histPhys8a';
+import { HISTORY8A_KNOWLEDGE } from './history8aKnowledge';
+import { PHYSICS8A_KNOWLEDGE } from './physics8aKnowledge';
+import {
+  HISTORY8A_ALL_HUNTS,
+  HISTORY8A_EXTRA_HUNTS,
+  HISTORY8A_OBJECTIVES,
+  HISTORY8A_OCCLUSIONS,
+} from './history8a';
+import { PHYSICS8A_OBJECTIVES, PHYSICS8A_OCCLUSIONS } from './physics8a';
 
-export { MATH_PAPERS_META, PHYSICS8A_PHET_TASKS, BIO8A_KNOWLEDGE, GEO8A_KNOWLEDGE };
+export {
+  MATH_PAPERS_META,
+  PHYSICS8A_PHET_TASKS,
+  BIO8A_KNOWLEDGE,
+  GEO8A_KNOWLEDGE,
+  HISTORY8A_KNOWLEDGE,
+  PHYSICS8A_KNOWLEDGE,
+  HISTORY8A_ALL_HUNTS,
+  HISTORY8A_OCCLUSIONS,
+  HISTORY8A_OBJECTIVES,
+  PHYSICS8A_OCCLUSIONS,
+  PHYSICS8A_OBJECTIVES,
+};
 
 export const ALL_KNOWLEDGE_POINTS: KnowledgePoint[] = [
   ...BIO8A_KNOWLEDGE,
   ...GEO8A_KNOWLEDGE,
+  ...HISTORY8A_KNOWLEDGE,
+  ...PHYSICS8A_KNOWLEDGE,
 ];
 
 export const KNOWLEDGE_BY_ID: Record<string, KnowledgePoint> = Object.fromEntries(
@@ -30,7 +53,12 @@ export const KNOWLEDGE_BY_ID: Record<string, KnowledgePoint> = Object.fromEntrie
 );
 
 export const OCCLUSION_BY_DIAGRAM_ID: Record<string, OcclusionQuestion> = Object.fromEntries(
-  [...BIO8A_OCCLUSIONS, ...GEO8A_OCCLUSIONS].map((q) => [q.diagramId, q])
+  [
+    ...BIO8A_OCCLUSIONS,
+    ...GEO8A_OCCLUSIONS,
+    ...HISTORY8A_OCCLUSIONS,
+    ...PHYSICS8A_OCCLUSIONS,
+  ].map((q) => [q.diagramId, q])
 );
 
 export const ALL_QUESTIONS: DrillQuestion[] = [
@@ -43,6 +71,11 @@ export const ALL_QUESTIONS: DrillQuestion[] = [
   ...MATH_V1_V10_OBJECTIVES,
   ...ENGLISH_220_WORDS,
   ...HISTORY8A_HUNTS,
+  ...HISTORY8A_EXTRA_HUNTS,
+  ...HISTORY8A_OCCLUSIONS,
+  ...HISTORY8A_OBJECTIVES,
+  ...PHYSICS8A_OCCLUSIONS,
+  ...PHYSICS8A_OBJECTIVES,
 ];
 
 export const QUESTION_BY_ID: Record<string, DrillQuestion> = Object.fromEntries(
@@ -244,9 +277,20 @@ export function buildBlockQueue(params: {
       const overnightDue = countOvernightDueCards(params.fsrsCards, now, otherMode);
       return { queue: [...pickedOccs, ...pickedObjs], isT1ReviewBonus: overnightDue >= 2 };
     }
-    const picked = selectAdaptiveQueue(HISTORY8A_HUNTS, params.fsrsCards, 6, now, 3);
+    if (params.rotateMode === 'physics') {
+      const pickedOccs = selectAdaptiveQueue(PHYSICS8A_OCCLUSIONS, params.fsrsCards, 1, now);
+      const pickedObjs = selectAdaptiveQueue(PHYSICS8A_OBJECTIVES, params.fsrsCards, 7, now);
+      const overnightDue = countOvernightDueCards(params.fsrsCards, now, 'physics');
+      return { queue: [...pickedOccs, ...pickedObjs], isT1ReviewBonus: overnightDue >= 2 };
+    }
+    const pickedHunts = selectAdaptiveQueue(HISTORY8A_ALL_HUNTS, params.fsrsCards, 4, now, 2);
+    const pickedOccs = selectAdaptiveQueue(HISTORY8A_OCCLUSIONS, params.fsrsCards, 1, now);
+    const pickedObjs = selectAdaptiveQueue(HISTORY8A_OBJECTIVES, params.fsrsCards, 5, now);
     const overnightDue = countOvernightDueCards(params.fsrsCards, now, 'history');
-    return { queue: picked, isT1ReviewBonus: overnightDue >= 2 };
+    return {
+      queue: [...pickedHunts, ...pickedOccs, ...pickedObjs],
+      isT1ReviewBonus: overnightDue >= 2,
+    };
   }
 
   // block6_review: Today's wrong IDs + FSRS due cards (up to 10 items); if none yet, a crisp mixed sanity review
@@ -290,11 +334,11 @@ export interface ChapterOutline {
 }
 
 /**
- * Deterministic textbook-ordered Chapter -> Section outline for Biology or Geography.
+ * Deterministic textbook-ordered Chapter -> Section outline for Biology, Geography, History, or Physics.
  * Single-owner counting contract (aligned with KnowledgeHub): each question is counted
  * strictly under its own chapter/section/kpId (never double-counted across shared diagramIds).
  */
-export function getBioGeoChapters(subject: BioGeoSubject): ChapterOutline[] {
+export function getBioGeoChapters(subject: KnowledgeSubject): ChapterOutline[] {
   const kps = ALL_KNOWLEDGE_POINTS.filter((kp) => kp.subject === subject).sort(
     (a, b) => a.order - b.order
   );
@@ -350,7 +394,7 @@ export function getBioGeoChapters(subject: BioGeoSubject): ChapterOutline[] {
  * Reuses FSRS adaptive priority (due mistakes -> unseen -> earliest-due seen).
  */
 export function buildSectionDrillQueue(params: {
-  subject: BioGeoSubject;
+  subject: KnowledgeSubject;
   chapter?: string;
   section?: string;
   kpId?: string;
@@ -364,9 +408,20 @@ export function buildSectionDrillQueue(params: {
   const includeOcc = params.includeOcclusions ?? true;
   const level = params.level ?? 'ALL';
 
-  const occs = params.subject === 'bio' ? BIO8A_OCCLUSIONS : GEO8A_OCCLUSIONS;
-  const objs = params.subject === 'bio' ? BIO8A_OBJECTIVES : GEO8A_OBJECTIVES;
-  let pool: DrillQuestion[] = includeOcc ? [...occs, ...objs] : [...objs];
+  let pool: DrillQuestion[];
+  if (params.subject === 'bio') {
+    pool = includeOcc ? [...BIO8A_OCCLUSIONS, ...BIO8A_OBJECTIVES] : [...BIO8A_OBJECTIVES];
+  } else if (params.subject === 'geo') {
+    pool = includeOcc ? [...GEO8A_OCCLUSIONS, ...GEO8A_OBJECTIVES] : [...GEO8A_OBJECTIVES];
+  } else if (params.subject === 'history') {
+    pool = includeOcc
+      ? [...HISTORY8A_ALL_HUNTS, ...HISTORY8A_OCCLUSIONS, ...HISTORY8A_OBJECTIVES]
+      : [...HISTORY8A_ALL_HUNTS, ...HISTORY8A_OBJECTIVES];
+  } else {
+    pool = includeOcc
+      ? [...PHYSICS8A_OCCLUSIONS, ...PHYSICS8A_OBJECTIVES]
+      : [...PHYSICS8A_OBJECTIVES];
+  }
 
   if (params.chapter) {
     pool = pool.filter((q) => q.chapter === params.chapter);

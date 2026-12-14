@@ -468,7 +468,7 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                 <div>
                   <div className="setting-toggle-title">自由跳关模式（期中 / 期末复习用）</div>
                   <div className="setting-toggle-desc">
-                    开启后，所有 6 科全部探险微关与守关 Boss 均可自由点开查漏；关闭后按主线循序解锁。
+                    开启后，所有 7 科全部探险微关与守关 Boss 均可自由点开查漏；关闭后按主线循序解锁。
                   </div>
                 </div>
                 <button

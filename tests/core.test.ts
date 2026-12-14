@@ -489,6 +489,130 @@ describe('[FEAT-LOCAL-FSRS] 本地状态备份导出与校验恢复', () => {
     expect(parsed.state.lastActiveSubject).toBe('bio');
     expect(parsed.state.dailyLevelsCleared).toEqual({});
   });
+
+  it('旧版 V1 JSON 备份含 lastActiveSubject: "hist_phys" 时经 importStateJson 平滑迁移为 "history" 且钱包/FSRS/历史进度 0 丢失', () => {
+    const legacyHistPhysBackup = JSON.stringify({
+      schemaVersion: 1,
+      updatedAt: '2026-12-12T18:00:00.000Z',
+      lastActiveSubject: 'hist_phys',
+      settings: {
+        largeText: true,
+        soundEnabled: true,
+        speechRate: 0.85,
+        selectedMathPaper: 'V02',
+        bioGeoDayMode: 'bio',
+        rotateBlockMode: 'history',
+        dailyEntertainmentMins: 40,
+        weeklyStarTarget: 4,
+        freeJumpUnlocked: false,
+        dailyLevelTarget: 6,
+      },
+      wallet: {
+        coins: 120,
+        goldStars: 4,
+        lifetimeCoins: 360,
+        lifetimeStars: 9,
+      },
+      weeklyShield: {
+        weekKey: '2026-W50',
+        remaining: 1,
+      },
+      fsrsCards: {
+        'LS-HUNT-01': {
+          questionId: 'LS-HUNT-01',
+          subject: 'history',
+          wrongCount: 1,
+          card: {
+            due: '2026-12-16T08:00:00.000Z',
+            stability: 3.2,
+            difficulty: 4.8,
+            elapsed_days: 1,
+            scheduled_days: 3,
+            reps: 2,
+            lapses: 1,
+            state: 2,
+            last_review: '2026-12-13T08:00:00.000Z',
+          },
+        },
+        'BIO-01': {
+          questionId: 'BIO-01',
+          subject: 'bio',
+          wrongCount: 0,
+          card: {
+            due: '2026-12-18T08:00:00.000Z',
+            stability: 5.0,
+            difficulty: 4.2,
+            elapsed_days: 2,
+            scheduled_days: 5,
+            reps: 2,
+            lapses: 0,
+            state: 2,
+            last_review: '2026-12-13T08:00:00.000Z',
+          },
+        },
+      },
+      levelProgress: {
+        'bio-sw-k01': {
+          levelId: 'bio-sw-k01',
+          stars: 3,
+          bestAccuracyPct: 100,
+          completedCount: 1,
+          lastPlayedAt: '2026-12-12T10:00:00.000Z',
+        },
+        'hp-hist-01': {
+          levelId: 'hp-hist-01',
+          stars: 2,
+          bestAccuracyPct: 85,
+          completedCount: 1,
+          lastPlayedAt: '2026-12-12T11:00:00.000Z',
+        },
+      },
+      dailyLevelsCleared: {
+        '2026-12-12': ['bio-sw-k01', 'hp-hist-01'],
+      },
+      dailyRecords: {
+        '2026-12-12': {
+          dateKey: '2026-12-12',
+          blockResults: {},
+          totalCoinsEarned: 24,
+          goldStarAwarded: false,
+          usedWeeklyShield: false,
+          physicsCheckedIds: ['WL-PHET-02'],
+          activeMinutes: 25,
+        },
+      },
+      wishlist: [
+        {
+          id: 'wish-hp-1',
+          title: '保留心愿',
+          costStars: 2,
+          costCoins: 20,
+          note: '迁移测试',
+        },
+      ],
+      redemptions: [],
+    });
+
+    const parsed = importStateJson(legacyHistPhysBackup, new Date('2026-12-14T09:00:00+08:00'));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.state.lastActiveSubject).toBe('history');
+    expect(parsed.state.wallet).toEqual({
+      coins: 120,
+      goldStars: 4,
+      lifetimeCoins: 360,
+      lifetimeStars: 9,
+    });
+    expect(parsed.state.fsrsCards['LS-HUNT-01']?.wrongCount).toBe(1);
+    expect(parsed.state.fsrsCards['LS-HUNT-01']?.card.due instanceof Date).toBe(true);
+    expect(parsed.state.fsrsCards['BIO-01']?.card.reps).toBe(2);
+    expect(parsed.state.levelProgress?.['bio-sw-k01']?.stars).toBe(3);
+    expect(parsed.state.levelProgress?.['hp-hist-01']?.completedCount).toBe(1);
+    expect(parsed.state.dailyLevelsCleared?.['2026-12-12']).toEqual(['bio-sw-k01', 'hp-hist-01']);
+    expect(parsed.state.dailyRecords['2026-12-12']?.physicsCheckedIds).toEqual(['WL-PHET-02']);
+    expect(parsed.state.wishlist[0]?.title).toBe('保留心愿');
+  });
 });
 
 describe('[STYLE-A-QUEST] 微关星级、防刷币汇总、宝箱幂等、心愿审批、红标签与家长 PIN 哈希', () => {

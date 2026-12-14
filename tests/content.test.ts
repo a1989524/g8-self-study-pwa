@@ -5,24 +5,35 @@ import {
   BIO8A_KNOWLEDGE,
   BLOCK_DEFINITIONS,
   GEO8A_KNOWLEDGE,
+  HISTORY8A_ALL_HUNTS,
+  HISTORY8A_KNOWLEDGE,
+  HISTORY8A_OBJECTIVES,
+  HISTORY8A_OCCLUSIONS,
   KNOWLEDGE_BY_ID,
   OCCLUSION_BY_DIAGRAM_ID,
+  PHYSICS8A_KNOWLEDGE,
+  PHYSICS8A_OBJECTIVES,
+  PHYSICS8A_OCCLUSIONS,
   QUESTION_BY_ID,
   buildBlockQueue,
   buildSectionDrillQueue,
   getBioGeoChapters,
 } from '../src/data/catalog';
-import { OCCLUSION_SVGS } from '../src/data/diagrams';
+import {
+  HISTORY_OCCLUSION_SVGS,
+  OCCLUSION_SVGS,
+  PHYSICS_OCCLUSION_SVGS,
+} from '../src/data/diagrams';
 import { MATH_V1_V10_OBJECTIVES } from '../src/data/mathV1to10';
 import { ENGLISH_220_WORDS } from '../src/data/english220';
 import { BIO8A_OCCLUSIONS, BIO8A_OBJECTIVES } from '../src/data/bio8a';
 import { GEO8A_OCCLUSIONS, GEO8A_OBJECTIVES } from '../src/data/geo8a';
 import { CHINESE8A_POETRY_CARDS, CHINESE8A_OBJECTIVES } from '../src/data/chinese8a';
 import { HISTORY8A_HUNTS, PHYSICS8A_PHET_TASKS } from '../src/data/histPhys8a';
+import { HISTORY8A_EXTRA_HUNTS } from '../src/data/history8a';
 import { ALL_LEVEL_NODES, LEVEL_BY_ID } from '../src/data/levelMap';
 import {
   CHINESE_GUIDE_CARDS,
-  HISTORY_TIMELINE_CARDS,
   MATH_FORMULA_TIPS,
   TWIN_CONTRAST_DECKS,
 } from '../src/data/microLessonsExtra';
@@ -31,9 +42,10 @@ import { scheduleQuestionReview } from '../src/core/fsrsEngine';
 import type { FillQuestion, StoredCardRecord } from '../src/core/types';
 
 describe('全科脱敏题库与矢量图完整性契约', () => {
-  it('所有题号全局唯一，覆盖生物、地理、语文、英语、数学、历史六大块且保留全部旧版核心 ID 顺序', () => {
+  it('所有题号全局唯一，覆盖生/地/史/物/语/英/数七学科且保留全部旧版核心 ID 顺序', () => {
     const ids = ALL_QUESTIONS.map((q) => q.id);
     expect(new Set(ids).size).toBe(ids.length);
+    expect(ALL_QUESTIONS.length).toBe(1084);
     expect(BIO8A_OCCLUSIONS.length).toBe(15);
     expect(BIO8A_OBJECTIVES.length).toBe(185);
     expect(BIO8A_OCCLUSIONS.length + BIO8A_OBJECTIVES.length).toBe(200);
@@ -42,6 +54,20 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     expect(GEO8A_OBJECTIVES.length).toBe(168);
     expect(GEO8A_OCCLUSIONS.length + GEO8A_OBJECTIVES.length).toBe(186);
     expect(GEO8A_KNOWLEDGE.length).toBe(36);
+    expect(HISTORY8A_KNOWLEDGE.length).toBe(23);
+    expect(HISTORY8A_HUNTS.length).toBe(12);
+    expect(HISTORY8A_EXTRA_HUNTS.length).toBe(11);
+    expect(HISTORY8A_ALL_HUNTS.length).toBe(23);
+    expect(HISTORY8A_OCCLUSIONS.length).toBe(7);
+    expect(HISTORY8A_OBJECTIVES.length).toBe(92);
+    expect(
+      HISTORY8A_ALL_HUNTS.length + HISTORY8A_OCCLUSIONS.length + HISTORY8A_OBJECTIVES.length
+    ).toBe(122);
+    expect(PHYSICS8A_KNOWLEDGE.length).toBe(28);
+    expect(PHYSICS8A_OCCLUSIONS.length).toBe(9);
+    expect(PHYSICS8A_OBJECTIVES.length).toBe(116);
+    expect(PHYSICS8A_OCCLUSIONS.length + PHYSICS8A_OBJECTIVES.length).toBe(125);
+    expect(ALL_KNOWLEDGE_POINTS.length).toBe(117);
     expect(CHINESE8A_POETRY_CARDS.length).toBe(16);
     expect(CHINESE8A_OBJECTIVES.length).toBe(20);
     expect(ENGLISH_220_WORDS.length).toBe(245);
@@ -81,16 +107,38 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     for (let i = 1; i <= 120; i++) {
       expect(GEO8A_OBJECTIVES[i - 1]?.id).toBe(`GEO-${String(i).padStart(2, '0')}`);
     }
+    for (let i = 1; i <= 12; i++) {
+      expect(HISTORY8A_HUNTS[i - 1]?.id).toBe(`LS-HUNT-${String(i).padStart(2, '0')}`);
+    }
+    for (let i = 13; i <= 23; i++) {
+      expect(HISTORY8A_EXTRA_HUNTS[i - 13]?.id).toBe(`LS-HUNT-${String(i).padStart(2, '0')}`);
+    }
   });
 
-  it('每道图像遮挡题均能匹配有效 SVG 矢量图、热区坐标合法、viewBox 统一且图内文字不泄题', () => {
-    const allOcclusions = [...BIO8A_OCCLUSIONS, ...GEO8A_OCCLUSIONS];
+  it('全 49 张矢量图（生 15 + 地 18 + 史 7 + 物 9）双向匹配、viewBox 统一、259 热区合法且图内文字零泄题', () => {
+    const allOcclusions = [
+      ...BIO8A_OCCLUSIONS,
+      ...GEO8A_OCCLUSIONS,
+      ...HISTORY8A_OCCLUSIONS,
+      ...PHYSICS8A_OCCLUSIONS,
+    ];
     const bioHotspotCount = BIO8A_OCCLUSIONS.reduce((sum, q) => sum + q.hotspots.length, 0);
     const geoHotspotCount = GEO8A_OCCLUSIONS.reduce((sum, q) => sum + q.hotspots.length, 0);
-    expect(allOcclusions.length).toBe(33);
+    const histHotspotCount = HISTORY8A_OCCLUSIONS.reduce((sum, q) => sum + q.hotspots.length, 0);
+    const physHotspotCount = PHYSICS8A_OCCLUSIONS.reduce((sum, q) => sum + q.hotspots.length, 0);
+    expect(allOcclusions.length).toBe(49);
     expect(bioHotspotCount).toBe(84);
     expect(geoHotspotCount).toBe(86);
-    expect(bioHotspotCount + geoHotspotCount).toBe(170);
+    expect(histHotspotCount).toBe(39);
+    expect(physHotspotCount).toBe(50);
+    expect(bioHotspotCount + geoHotspotCount + histHotspotCount + physHotspotCount).toBe(259);
+
+    expect(Object.keys(HISTORY_OCCLUSION_SVGS).length).toBe(7);
+    expect(Object.keys(PHYSICS_OCCLUSION_SVGS).length).toBe(9);
+    const svgKeys = Object.keys(OCCLUSION_SVGS).sort();
+    const occByDiagramKeys = Object.keys(OCCLUSION_BY_DIAGRAM_ID).sort();
+    expect(svgKeys.length).toBe(49);
+    expect(occByDiagramKeys).toEqual(svgKeys);
 
     const newDiagramIds = [
       'bio_microscope_body',
@@ -103,6 +151,8 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       'geo_climate_overlay',
       'geo_mineral_ocean',
       'geo_tianjin_local',
+      ...Object.keys(HISTORY_OCCLUSION_SVGS),
+      ...Object.keys(PHYSICS_OCCLUSION_SVGS),
     ];
     for (const diagramId of newDiagramIds) {
       const svg = OCCLUSION_SVGS[diagramId] ?? '';
@@ -113,6 +163,7 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     for (const q of allOcclusions) {
       const svg = OCCLUSION_SVGS[q.diagramId] ?? '';
       expect(svg, `Missing SVG for ${q.diagramId}`).toBeTruthy();
+      expect(OCCLUSION_BY_DIAGRAM_ID[q.diagramId]?.id, `Mismatch in OCCLUSION_BY_DIAGRAM_ID for ${q.diagramId}`).toBe(q.id);
       expect(svg).toContain('<svg');
       expect(svg, `SVG ${q.diagramId} must declare viewBox="0 0 600 320"`).toContain('viewBox="0 0 600 320"');
       expect(q.hotspots.length).toBeGreaterThanOrEqual(3);
@@ -140,10 +191,13 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     }
   });
 
-  it('所有地生填空题（fill）的 displayAnswer（含去括注）与首位 accepted 均可通过 gradeFill 判定', () => {
-    const fillQuestions = [...BIO8A_OBJECTIVES, ...GEO8A_OBJECTIVES].filter(
-      (q): q is FillQuestion => q.kind === 'fill'
-    );
+  it('所有地生史物四科填空题（fill）的 displayAnswer（含去括注）与首位 accepted 均可通过 gradeFill 判定', () => {
+    const fillQuestions = [
+      ...BIO8A_OBJECTIVES,
+      ...GEO8A_OBJECTIVES,
+      ...HISTORY8A_OBJECTIVES,
+      ...PHYSICS8A_OBJECTIVES,
+    ].filter((q): q is FillQuestion => q.kind === 'fill');
     expect(fillQuestions.length).toBeGreaterThan(0);
     for (const q of fillQuestions) {
       expect(q.accepted.length, `${q.id} must have non-empty accepted list`).toBeGreaterThan(0);
@@ -198,9 +252,22 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     }
   });
 
-  it('所有学科 tag 不包含个人历史错题备注，古诗与语文名著/辨形 tag 不泄题', () => {
-    for (const q of [...CHINESE8A_POETRY_CARDS, ...CHINESE8A_OBJECTIVES, ...BIO8A_OBJECTIVES, ...GEO8A_OBJECTIVES]) {
-      expect(q.tag, `${q.id} tag contains personal note`).not.toMatch(/曾全白|曾错写/);
+  it('所有学科 tag 与全量内容不包含个人历史错题备注或 PII，古诗与语文名著/辨形 tag 不泄题', () => {
+    for (const q of [
+      ...CHINESE8A_POETRY_CARDS,
+      ...CHINESE8A_OBJECTIVES,
+      ...BIO8A_OBJECTIVES,
+      ...GEO8A_OBJECTIVES,
+      ...HISTORY8A_ALL_HUNTS,
+      ...HISTORY8A_OCCLUSIONS,
+      ...HISTORY8A_OBJECTIVES,
+      ...PHYSICS8A_OCCLUSIONS,
+      ...PHYSICS8A_OBJECTIVES,
+    ]) {
+      expect(q.tag, `${q.id} tag contains personal note`).not.toMatch(/曾全白|曾错写|该生专属/);
+      expect(JSON.stringify(q), `${q.id} contains forbidden PII or solution token`).not.toMatch(
+        /[A-Za-z]:\\(?:Users|code)|file:\/\/\/|(?<!\d)1[3-9]\d{9}(?!\d)|【标答】|【评分标准】|该生专属/i
+      );
     }
     for (const q of CHINESE8A_POETRY_CARDS) {
       for (const al of q.radicalAlerts) {
@@ -216,19 +283,24 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     }
   });
 
-  it('多轮推进学习能遍历生物、地理、语文（含全部名著题）与历史 100% 题库，无永久不可达题目', () => {
+  it('多轮推进学习能遍历生物、地理、语文（含全部名著题）、历史与物理 100% 题库，无永久不可达题目', () => {
     const t0 = new Date('2026-12-14T09:00:00+08:00');
     const seen = new Set<string>();
     const cards: Record<string, StoredCardRecord> = {};
 
-    const simulateBlock = (blockId: 'block1_biogeo' | 'block2_chinese' | 'block5_rotate', bioGeoMode: 'bio' | 'geo', rounds: number) => {
+    const simulateBlock = (
+      blockId: 'block1_biogeo' | 'block2_chinese' | 'block5_rotate',
+      bioGeoMode: 'bio' | 'geo',
+      rotateMode: 'history' | 'physics' | 'biogeo_review',
+      rounds: number
+    ) => {
       for (let r = 0; r < rounds; r++) {
         const { queue } = buildBlockQueue({
           blockId,
           fsrsCards: cards,
           bioGeoMode,
           mathPaperCode: 'V01',
-          rotateMode: 'history',
+          rotateMode,
           todayWrongIds: [],
           now: t0,
         });
@@ -241,10 +313,22 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
 
     const bioRounds = Math.ceil(Math.max(BIO8A_OCCLUSIONS.length / 2, BIO8A_OBJECTIVES.length / 8)) + 1;
     const geoRounds = Math.ceil(Math.max(GEO8A_OCCLUSIONS.length / 2, GEO8A_OBJECTIVES.length / 8)) + 1;
-    simulateBlock('block1_biogeo', 'bio', bioRounds);
-    simulateBlock('block1_biogeo', 'geo', geoRounds);
-    simulateBlock('block2_chinese', 'bio', 5);
-    simulateBlock('block5_rotate', 'bio', 3);
+    const histRounds =
+      Math.ceil(
+        Math.max(
+          HISTORY8A_ALL_HUNTS.length / 4,
+          HISTORY8A_OCCLUSIONS.length / 1,
+          HISTORY8A_OBJECTIVES.length / 5
+        )
+      ) + 1;
+    const physRounds =
+      Math.ceil(Math.max(PHYSICS8A_OCCLUSIONS.length / 1, PHYSICS8A_OBJECTIVES.length / 7)) + 1;
+
+    simulateBlock('block1_biogeo', 'bio', 'history', bioRounds);
+    simulateBlock('block1_biogeo', 'geo', 'history', geoRounds);
+    simulateBlock('block2_chinese', 'bio', 'history', 5);
+    simulateBlock('block5_rotate', 'bio', 'history', histRounds);
+    simulateBlock('block5_rotate', 'bio', 'physics', physRounds);
 
     for (const q of [
       ...BIO8A_OCCLUSIONS,
@@ -253,13 +337,17 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       ...GEO8A_OBJECTIVES,
       ...CHINESE8A_POETRY_CARDS,
       ...CHINESE8A_OBJECTIVES,
-      ...HISTORY8A_HUNTS,
+      ...HISTORY8A_ALL_HUNTS,
+      ...HISTORY8A_OCCLUSIONS,
+      ...HISTORY8A_OBJECTIVES,
+      ...PHYSICS8A_OCCLUSIONS,
+      ...PHYSICS8A_OBJECTIVES,
     ]) {
       expect(seen.has(q.id), `Unreachable question: ${q.id}`).toBe(true);
     }
   });
 
-  it('全部 6 个每日学习块均能生成非空闯关队列', () => {
+  it('全部 6 个每日学习块均能生成非空闯关队列（含历史/物理轮换）', () => {
     expect(BLOCK_DEFINITIONS.length).toBe(6);
     for (const b of BLOCK_DEFINITIONS) {
       const { queue } = buildBlockQueue({
@@ -272,16 +360,37 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       });
       expect(queue.length, `Empty queue for ${b.id}`).toBeGreaterThan(0);
     }
+    const physRotate = buildBlockQueue({
+      blockId: 'block5_rotate',
+      fsrsCards: {},
+      bioGeoMode: 'bio',
+      mathPaperCode: 'V01',
+      rotateMode: 'physics',
+      todayWrongIds: [],
+    });
+    expect(physRotate.queue.length).toBeGreaterThan(0);
+    expect(physRotate.queue.every((q) => q.subject === 'physics')).toBe(true);
   });
 
-  it('地生 66 个知识点与全部 386 题、33 张交互矢量图双向对齐且无孤立点', () => {
-    expect(ALL_KNOWLEDGE_POINTS.length).toBe(66);
+  it('四科 117 个知识点与全部 633 题（生 200 + 地 186 + 史 122 + 物 125）、49 张交互矢量图双向对齐且无孤立点', () => {
+    expect(BIO8A_KNOWLEDGE.length).toBe(30);
+    expect(GEO8A_KNOWLEDGE.length).toBe(36);
+    expect(HISTORY8A_KNOWLEDGE.length).toBe(23);
+    expect(PHYSICS8A_KNOWLEDGE.length).toBe(28);
+    expect(ALL_KNOWLEDGE_POINTS.length).toBe(117);
     const kpIds = ALL_KNOWLEDGE_POINTS.map((kp) => kp.id);
     expect(new Set(kpIds).size).toBe(kpIds.length);
 
+    const idRegexBySubject = {
+      bio: /^SW-K\d{2}$/,
+      geo: /^DL-K\d{2}$/,
+      history: /^LS-K\d{2}$/,
+      physics: /^WL-K\d{2}$/,
+    } as const;
+
     const linkedCounts: Record<string, number> = {};
     for (const kp of ALL_KNOWLEDGE_POINTS) {
-      expect(kp.id).toMatch(kp.subject === 'bio' ? /^SW-K\d{2}$/ : /^DL-K\d{2}$/);
+      expect(kp.id).toMatch(idRegexBySubject[kp.subject]);
       expect(kp.intuition.trim().length).toBeGreaterThan(8);
       expect(kp.corePoints.length).toBeGreaterThanOrEqual(3);
       expect(kp.mnemonic.trim().length).toBeGreaterThan(4);
@@ -305,7 +414,17 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     ];
     expect(allBioGeo.length).toBe(386);
 
-    for (const q of allBioGeo) {
+    const allFourSubjects = [
+      ...allBioGeo,
+      ...HISTORY8A_ALL_HUNTS,
+      ...HISTORY8A_OCCLUSIONS,
+      ...HISTORY8A_OBJECTIVES,
+      ...PHYSICS8A_OCCLUSIONS,
+      ...PHYSICS8A_OBJECTIVES,
+    ];
+    expect(allFourSubjects.length).toBe(633);
+
+    for (const q of allFourSubjects) {
       expect(q.kpId, `Missing kpId on ${q.id}`).toBeTruthy();
       expect(q.section, `Missing section on ${q.id}`).toBeTruthy();
       expect(q.level, `Missing level on ${q.id}`).toMatch(/^L[123]$/);
@@ -321,11 +440,11 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       expect(linkedCounts[kp.id], `Orphan knowledge point with 0 questions: ${kp.id}`).toBeGreaterThan(0);
     }
 
-    // Reverse bidirectional reachability: every one of the 33 occlusion diagrams MUST be reachable
+    // Reverse bidirectional reachability: every one of the 49 occlusion diagrams MUST be reachable
     // in KnowledgeHub via kp.diagramId or an occlusion question attached to kp.id (zero silent loss)
     const reachableDiagramIds = new Set<string>();
-    const questionsByKpId = new Map<string, typeof allBioGeo>();
-    for (const q of allBioGeo) {
+    const questionsByKpId = new Map<string, typeof allFourSubjects>();
+    for (const q of allFourSubjects) {
       if (!q.kpId) continue;
       const arr = questionsByKpId.get(q.kpId) ?? [];
       arr.push(q);
@@ -339,13 +458,84 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
         }
       }
     }
-    for (const occ of [...BIO8A_OCCLUSIONS, ...GEO8A_OCCLUSIONS]) {
+    for (const occ of [
+      ...BIO8A_OCCLUSIONS,
+      ...GEO8A_OCCLUSIONS,
+      ...HISTORY8A_OCCLUSIONS,
+      ...PHYSICS8A_OCCLUSIONS,
+    ]) {
       expect(
         reachableDiagramIds.has(occ.diagramId),
         `Diagram ${occ.diagramId} (${occ.id}) is not reachable from any KnowledgeHub card`
       ).toBe(true);
     }
-    expect(reachableDiagramIds.size).toBe(33);
+    expect(reachableDiagramIds.size).toBe(49);
+  });
+
+  it('历史 23 点开卷坐标/防错契约、物理 28 点（含 2.5/3.5/5.5 跨学科 + 4 PhET + 零 $/**）与史物单选 A/B/C/D 20%–30% 分布均衡', () => {
+    // History 23 knowledge points: openBookCoord + >=2 redGreenPairs + >=2 typoRedlines
+    expect(HISTORY8A_KNOWLEDGE.length).toBe(23);
+    for (const kp of HISTORY8A_KNOWLEDGE) {
+      expect(kp.openBookCoord?.trim().length ?? 0, `${kp.id} missing openBookCoord`).toBeGreaterThan(6);
+      expect(kp.redGreenPairs.length, `${kp.id} must have >=2 redGreenPairs`).toBeGreaterThanOrEqual(2);
+      expect(kp.typoRedlines?.length ?? 0, `${kp.id} must have >=2 typoRedlines`).toBeGreaterThanOrEqual(2);
+    }
+
+    // Physics 28 knowledge points: includes 2.5 / 3.5 / 5.5 cross-disciplinary sections, formulaCard, 0 raw $/**, exact 4 PhET bindings
+    expect(PHYSICS8A_KNOWLEDGE.length).toBe(28);
+    const crossDisciplinary = PHYSICS8A_KNOWLEDGE.filter((kp) =>
+      /\b(?:2\.5|3\.5|5\.5)\b/.test(kp.section)
+    );
+    expect(crossDisciplinary.length).toBe(3);
+    expect(crossDisciplinary.some((kp) => kp.section.includes('2.5'))).toBe(true);
+    expect(crossDisciplinary.some((kp) => kp.section.includes('3.5'))).toBe(true);
+    expect(crossDisciplinary.some((kp) => kp.section.includes('5.5'))).toBe(true);
+
+    const boundPhetIds: string[] = [];
+    for (const kp of PHYSICS8A_KNOWLEDGE) {
+      expect(kp.formulaCard?.trim().length ?? 0, `${kp.id} missing formulaCard`).toBeGreaterThan(6);
+      const serialized = JSON.stringify(kp);
+      expect(serialized, `${kp.id} leaked raw TeX "$"`).not.toContain('$');
+      expect(serialized, `${kp.id} leaked raw Markdown "**"`).not.toContain('**');
+      if (kp.phetTaskId) boundPhetIds.push(kp.phetTaskId);
+    }
+    expect(boundPhetIds.length).toBe(4);
+    expect(new Set(boundPhetIds)).toEqual(new Set(PHYSICS8A_PHET_TASKS.map((t) => t.id)));
+
+    // Zero raw $ or ** leaks in Physics questions as well
+    for (const q of [...PHYSICS8A_OCCLUSIONS, ...PHYSICS8A_OBJECTIVES]) {
+      const serialized = JSON.stringify(q);
+      expect(serialized, `${q.id} leaked raw TeX "$"`).not.toContain('$');
+      expect(serialized, `${q.id} leaked raw Markdown "**"`).not.toContain('**');
+    }
+
+    // Single-choice A/B/C/D answer balance strictly within [20%, 30%] for History & Physics
+    for (const [label, list] of [
+      ['history', HISTORY8A_OBJECTIVES],
+      ['physics', PHYSICS8A_OBJECTIVES],
+    ] as const) {
+      const mcs = list.filter((q) => q.kind === 'mc');
+      expect(mcs.length, `${label} should have MC questions`).toBeGreaterThanOrEqual(40);
+      const counts: Record<'A' | 'B' | 'C' | 'D', number> = { A: 0, B: 0, C: 0, D: 0 };
+      for (const q of mcs) {
+        if (q.kind === 'mc') {
+          expect(q.options.length, `${q.id} must have 4 options`).toBe(4);
+          expect(q.answer, `${q.id} answer must be A-D`).toMatch(/^[A-D]$/);
+          counts[q.answer as 'A' | 'B' | 'C' | 'D'] += 1;
+        }
+      }
+      for (const letter of ['A', 'B', 'C', 'D'] as const) {
+        const ratio = counts[letter] / mcs.length;
+        expect(
+          ratio,
+          `${label} MC answer ${letter} ratio ${(ratio * 100).toFixed(1)}% out of [20%, 30%]`
+        ).toBeGreaterThanOrEqual(0.2);
+        expect(
+          ratio,
+          `${label} MC answer ${letter} ratio ${(ratio * 100).toFixed(1)}% out of [20%, 30%]`
+        ).toBeLessThanOrEqual(0.3);
+      }
+    }
   });
 
   it('新增识图热区支持教材与口诀常见同义表达（等号/口诀/单位后缀/顿号变体）', () => {
@@ -369,22 +559,22 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     checkHotspotSynonyms('GEO-OCC-PROV', 5, ['朝鲜与越南', '越南与朝鲜', '朝鲜、越南', '越南、朝鲜']);
   });
 
-  it('getBioGeoChapters 与 buildSectionDrillQueue 精准按章/节/梯度筛选并优先排布到期错题', () => {
+  it('getBioGeoChapters 与 buildSectionDrillQueue 精准支持四科（生/地/史/物）按章/节/梯度筛选并优先排布到期错题', () => {
     const bioChapters = getBioGeoChapters('bio');
     const geoChapters = getBioGeoChapters('geo');
+    const histChapters = getBioGeoChapters('history');
+    const physChapters = getBioGeoChapters('physics');
     expect(bioChapters.length).toBeGreaterThanOrEqual(4);
     expect(geoChapters.length).toBeGreaterThanOrEqual(5);
+    expect(histChapters.length).toBe(8);
+    expect(physChapters.length).toBe(6);
 
-    const bioKpTotal = bioChapters.reduce(
-      (sum, c) => sum + c.sections.reduce((s, sec) => s + sec.knowledgeIds.length, 0),
-      0
-    );
-    const geoKpTotal = geoChapters.reduce(
-      (sum, c) => sum + c.sections.reduce((s, sec) => s + sec.knowledgeIds.length, 0),
-      0
-    );
-    expect(bioKpTotal).toBe(30);
-    expect(geoKpTotal).toBe(36);
+    const sumKps = (chaps: ReturnType<typeof getBioGeoChapters>) =>
+      chaps.reduce((sum, c) => sum + c.sections.reduce((s, sec) => s + sec.knowledgeIds.length, 0), 0);
+    expect(sumKps(bioChapters)).toBe(30);
+    expect(sumKps(geoChapters)).toBe(36);
+    expect(sumKps(histChapters)).toBe(23);
+    expect(sumKps(physChapters)).toBe(28);
 
     // Chapter & section question totals must partition the bank cleanly with zero cross-chapter double counting
     expect(bioChapters.reduce((sum, c) => sum + c.questionCount, 0)).toBe(
@@ -393,7 +583,13 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     expect(geoChapters.reduce((sum, c) => sum + c.questionCount, 0)).toBe(
       GEO8A_OCCLUSIONS.length + GEO8A_OBJECTIVES.length
     );
-    for (const c of [...bioChapters, ...geoChapters]) {
+    expect(histChapters.reduce((sum, c) => sum + c.questionCount, 0)).toBe(
+      HISTORY8A_ALL_HUNTS.length + HISTORY8A_OCCLUSIONS.length + HISTORY8A_OBJECTIVES.length
+    );
+    expect(physChapters.reduce((sum, c) => sum + c.questionCount, 0)).toBe(
+      PHYSICS8A_OCCLUSIONS.length + PHYSICS8A_OBJECTIVES.length
+    );
+    for (const c of [...bioChapters, ...geoChapters, ...histChapters, ...physChapters]) {
       expect(c.sections.reduce((s, sec) => s + sec.questionCount, 0)).toBe(c.questionCount);
     }
 
@@ -405,6 +601,22 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     });
     expect(kpQueue.length).toBeGreaterThan(0);
     expect(kpQueue.every((q) => q.kpId === targetKp.id)).toBe(true);
+
+    const histKpQueue = buildSectionDrillQueue({
+      subject: 'history',
+      kpId: HISTORY8A_KNOWLEDGE[0]!.id,
+      fsrsCards: {},
+    });
+    expect(histKpQueue.length).toBe(6);
+    expect(histKpQueue.every((q) => q.kpId === 'LS-K01')).toBe(true);
+
+    const physKpQueue = buildSectionDrillQueue({
+      subject: 'physics',
+      kpId: 'WL-K06',
+      fsrsCards: {},
+    });
+    expect(physKpQueue.length).toBe(5);
+    expect(physKpQueue.every((q) => q.kpId === 'WL-K06')).toBe(true);
 
     const l1Queue = buildSectionDrillQueue({
       subject: 'geo',
@@ -437,12 +649,26 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     expect(prioritized[0]?.id).toBe(lastQ.id);
   });
 
-  it('ALL_LEVEL_NODES（171 个标准微关）互斥覆盖 ALL_QUESTIONS 849/849 题（0 遗漏、0 重复）+ 4/4 物理 PhET + 33/33 SVG（含 geo-dl-k10 双图合并）', () => {
-    expect(ALL_LEVEL_NODES.length).toBe(171);
-    expect(ALL_QUESTIONS.length).toBe(849);
+  it('ALL_LEVEL_NODES（212 个标准微关）互斥覆盖 ALL_QUESTIONS 1,084/1,084 题（0 遗漏、0 重复）+ 4/4 物理 PhET + 49/49 SVG（含 geo-dl-k10 双图合并）', () => {
+    expect(ALL_LEVEL_NODES.length).toBe(212);
+    expect(ALL_QUESTIONS.length).toBe(1084);
 
     const levelIds = ALL_LEVEL_NODES.map((n) => n.id);
-    expect(new Set(levelIds).size).toBe(171);
+    expect(new Set(levelIds).size).toBe(212);
+
+    const subjectLevelCounts: Record<string, number> = {};
+    for (const lvl of ALL_LEVEL_NODES) {
+      subjectLevelCounts[lvl.subject] = (subjectLevelCounts[lvl.subject] ?? 0) + 1;
+    }
+    expect(subjectLevelCounts).toEqual({
+      bio: 30,
+      geo: 36,
+      history: 23,
+      physics: 28,
+      english: 45,
+      chinese: 20,
+      math: 30,
+    });
 
     // Every standard level question must be mutually exclusive (0 duplicates, 0 omissions)
     const seenQIds = new Map<string, string>();
@@ -454,9 +680,19 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       if (lvl.physicsTaskId) {
         expect(coveredPhysicsTasks.has(lvl.physicsTaskId), `Duplicate PhET task ${lvl.physicsTaskId}`).toBe(false);
         coveredPhysicsTasks.add(lvl.physicsTaskId);
-      } else {
-        expect(lvl.questionIds.length, `Standard level ${lvl.id} must have >=1 question`).toBeGreaterThan(0);
       }
+      expect(lvl.questionIds.length, `Standard level ${lvl.id} must have >=1 question`).toBeGreaterThan(0);
+
+      // History levels with a hunt question must lead with the hunt question first
+      if (lvl.subject === 'history') {
+        const hasHunt = lvl.questionIds.some((id) => QUESTION_BY_ID[id]?.kind === 'history_hunt');
+        if (hasHunt) {
+          expect(QUESTION_BY_ID[lvl.questionIds[0]!]?.kind, `${lvl.id} must lead with history_hunt`).toBe(
+            'history_hunt'
+          );
+        }
+      }
+
       for (const qId of lvl.questionIds) {
         expect(QUESTION_BY_ID[qId], `Unknown question ${qId} in level ${lvl.id}`).toBeDefined();
         expect(
@@ -471,23 +707,23 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       }
     }
 
-    // 849 / 849 exact partition
+    // 1,084 / 1,084 exact partition
     expect(seenQIds.size).toBe(ALL_QUESTIONS.length);
     for (const q of ALL_QUESTIONS) {
       expect(seenQIds.has(q.id), `Omitted question ${q.id} from ALL_LEVEL_NODES`).toBe(true);
     }
 
-    // 4 / 4 Physics PhET tasks
+    // 4 / 4 Physics PhET tasks bound to rich physics micro-lessons
     expect(PHYSICS8A_PHET_TASKS.length).toBe(4);
     expect(coveredPhysicsTasks.size).toBe(4);
     for (const task of PHYSICS8A_PHET_TASKS) {
       expect(coveredPhysicsTasks.has(task.id), `Omitted PhET task ${task.id}`).toBe(true);
     }
 
-    // 33 / 33 SVGs including geo-dl-k10 dual-diagram merge
+    // 49 / 49 SVGs including geo-dl-k10 dual-diagram merge
     const allSvgKeys = Object.keys(OCCLUSION_SVGS);
-    expect(allSvgKeys.length).toBe(33);
-    expect(coveredDiagrams.size).toBe(33);
+    expect(allSvgKeys.length).toBe(49);
+    expect(coveredDiagrams.size).toBe(49);
     for (const key of allSvgKeys) {
       expect(coveredDiagrams.has(key), `Omitted SVG ${key} from ALL_LEVEL_NODES`).toBe(true);
     }
@@ -603,12 +839,14 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     }
   });
 
-  it('TWIN_CONTRAST_DECKS 共 8 组且每组 ≥6 项，并校验历史时间轴与语文防坑名片完整对齐', () => {
-    expect(TWIN_CONTRAST_DECKS.length).toBe(8);
+  it('TWIN_CONTRAST_DECKS 共 16 组（生 5 + 地 3 + 史 4 + 物 4）且每组 ≥6 项，并校验历史关卡、时间轴与语文防坑名片完整对齐', () => {
+    expect(TWIN_CONTRAST_DECKS.length).toBe(16);
+    const deckSubjectCounts: Record<string, number> = {};
     const deckIds = new Set<string>();
     for (const deck of TWIN_CONTRAST_DECKS) {
       expect(deckIds.has(deck.id), `Duplicate twin deck id ${deck.id}`).toBe(false);
       deckIds.add(deck.id);
+      deckSubjectCounts[deck.subject] = (deckSubjectCounts[deck.subject] ?? 0) + 1;
       expect(deck.items.length, `Twin deck ${deck.id} must have >= 6 items`).toBeGreaterThanOrEqual(6);
       const itemIds = new Set<string>();
       let leftCount = 0;
@@ -624,11 +862,15 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       expect(leftCount, `Twin deck ${deck.id} must have >=1 left item`).toBeGreaterThan(0);
       expect(rightCount, `Twin deck ${deck.id} must have >=1 right item`).toBeGreaterThan(0);
     }
+    expect(deckSubjectCounts).toEqual({ bio: 5, geo: 3, history: 4, physics: 4 });
 
-    expect(HISTORY_TIMELINE_CARDS.length).toBe(6);
-    for (const card of HISTORY_TIMELINE_CARDS) {
-      expect(LEVEL_BY_ID[card.unitKey], `Missing history level ${card.unitKey}`).toBeDefined();
-      expect(card.events.length).toBeGreaterThanOrEqual(2);
+    for (const kp of HISTORY8A_KNOWLEDGE) {
+      expect(LEVEL_BY_ID[`history-${kp.id.toLowerCase()}`], `Missing history level for ${kp.id}`).toBeDefined();
+      expect(kp.openBookCoord && kp.openBookCoord.trim().length > 8, `Missing openBookCoord for ${kp.id}`).toBe(true);
+    }
+    for (const kp of PHYSICS8A_KNOWLEDGE) {
+      expect(LEVEL_BY_ID[`physics-${kp.id.toLowerCase()}`], `Missing physics level for ${kp.id}`).toBeDefined();
+      expect(kp.formulaCard && kp.formulaCard.trim().length > 4, `Missing formulaCard for ${kp.id}`).toBe(true);
     }
 
     expect(CHINESE_GUIDE_CARDS.length).toBe(4);

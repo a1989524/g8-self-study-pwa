@@ -3,9 +3,9 @@ import { ensureCardDates, getDueQuestionIds } from '../core/fsrsEngine';
 import { getLocalDateKey } from '../core/storage';
 import type {
   AppStateV1,
-  BioGeoSubject,
   DrillQuestion,
   KnowledgePoint,
+  KnowledgeSubject,
   LevelNode,
   MilestoneChest,
   QuestSubjectTab,
@@ -21,15 +21,32 @@ import { CHINESE8A_OBJECTIVES, CHINESE8A_POETRY_CARDS } from './chinese8a';
 import { ENGLISH_220_WORDS } from './english220';
 import { GEO8A_OBJECTIVES, GEO8A_OCCLUSIONS } from './geo8a';
 import { GEO8A_KNOWLEDGE } from './geo8aKnowledge';
-import { HISTORY8A_HUNTS, PHYSICS8A_PHET_TASKS } from './histPhys8a';
+import {
+  HISTORY8A_ALL_HUNTS,
+  HISTORY8A_OBJECTIVES,
+  HISTORY8A_OCCLUSIONS,
+} from './history8a';
+import { HISTORY8A_KNOWLEDGE } from './history8aKnowledge';
+import { PHYSICS8A_OBJECTIVES, PHYSICS8A_OCCLUSIONS } from './physics8a';
+import { PHYSICS8A_KNOWLEDGE } from './physics8aKnowledge';
 import { MATH_PAPERS_META, MATH_V1_V10_OBJECTIVES } from './mathV1to10';
 
 const BIO_STATION_ACCENTS = ['#0F766E', '#0D9488', '#059669', '#16A34A', '#047857'] as const;
 const GEO_STATION_ACCENTS = ['#0284C7', '#0369A1', '#0EA5E9', '#2563EB', '#0891B2', '#0F766E'] as const;
+const HIST_STATION_ACCENTS = [
+  '#9A3412',
+  '#B91C1C',
+  '#92400E',
+  '#9F1239',
+  '#B45309',
+  '#BE123C',
+  '#881337',
+  '#78350F',
+] as const;
+const PHYS_STATION_ACCENTS = ['#1E40AF', '#0369A1', '#0E7490', '#3730A3', '#1D4ED8', '#0F766E'] as const;
 const ENG_STATION_ACCENTS = ['#7C3AED', '#6D28D9', '#8B5CF6', '#9333EA', '#4F46E5'] as const;
 const CHN_STATION_ACCENTS = ['#B45309', '#D97706', '#EA580C'] as const;
 const MATH_STATION_ACCENTS = ['#1D4ED8', '#2563EB', '#3B82F6', '#4338CA', '#1E40AF'] as const;
-const HP_STATION_ACCENTS = ['#0369A1', '#0284C7'] as const;
 
 const CHEST_COINS = 15;
 const BOSS_QUESTION_TARGET = 6;
@@ -37,19 +54,21 @@ const BOSS_QUESTION_TARGET = 6;
 const SUBJECT_TO_BLOCK: Record<QuestSubjectTab, StudyBlockId> = {
   bio: 'block1_biogeo',
   geo: 'block1_biogeo',
+  history: 'block5_rotate',
+  physics: 'block5_rotate',
   chinese: 'block2_chinese',
   math: 'block3_math',
   english: 'block4_english',
-  hist_phys: 'block5_rotate',
 };
 
 const TAB_TO_SUBJECT_KEYS: Record<QuestSubjectTab, SubjectKey[]> = {
   bio: ['bio'],
   geo: ['geo'],
+  history: ['history'],
+  physics: ['physics'],
   english: ['english'],
   chinese: ['chinese'],
   math: ['math'],
-  hist_phys: ['history', 'physics'],
 };
 
 /** Map a QuestSubjectTab to its underlying StudyBlockId for DailyReceipt aggregation. */
@@ -58,6 +77,7 @@ export function getBlockIdForSubject(subject: QuestSubjectTab): StudyBlockId {
 }
 
 function questionDifficultyRank(q: DrillQuestion): number {
+  if (q.kind === 'history_hunt') return -1;
   if (q.kind === 'occlusion') return 2;
   if (q.level === 'L1') return 0;
   if (q.level === 'L2') return 1;
@@ -129,8 +149,8 @@ function pickInterleavedBossQuestions(
   return picked;
 }
 
-function buildBioGeoStations(
-  subject: BioGeoSubject,
+function buildKnowledgeStations(
+  subject: KnowledgeSubject,
   kps: KnowledgePoint[],
   questions: DrillQuestion[],
   accents: readonly string[]
@@ -176,8 +196,18 @@ function buildBioGeoStations(
       const qCount = sortedQs.length;
       const estMinutes = Math.max(
         4,
-        Math.min(8, Math.round(qCount * 0.75 + (diagramIds.length > 0 ? 1.5 : 1)))
+        Math.min(
+          8,
+          Math.round(
+            qCount * 0.75 +
+              (diagramIds.length > 0 ? 1.5 : 1) +
+              (kp.phetTaskId ? 1.5 : 0)
+          )
+        )
       );
+
+      const diagSuffix = diagramIds.length > 0 ? ` · ${diagramIds.length} 张识图` : '';
+      const phetSuffix = kp.phetTaskId ? ' · 含PhET实验' : '';
 
       return {
         id: `${subject}-${kp.id.toLowerCase()}`,
@@ -187,40 +217,44 @@ function buildBioGeoStations(
         indexInStation: i + 1,
         globalIndex: 0,
         title: kp.title,
-        subtitle: `${kp.section} · ${qCount} 题${diagramIds.length > 0 ? ` · ${diagramIds.length} 张识图` : ''}`,
+        subtitle: `${kp.section} · ${qCount} 题${diagSuffix}${phetSuffix}`,
         estMinutes,
         kind: 'lesson',
         kpId: kp.id,
         diagramIds: diagramIds.length > 0 ? diagramIds : undefined,
         questionIds: sortedQs.map((q) => q.id),
+        physicsTaskId: kp.phetTaskId,
         unitIndex: stationOrder,
       };
     });
 
-    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
-    const bossDiagSet = new Set<string>();
-    for (const qId of bossQIds) {
-      const q = QUESTION_BY_ID[qId];
-      if (q && q.kind === 'occlusion') {
-        bossDiagSet.add(q.diagramId);
+    let bossLevel: LevelNode | undefined;
+    if (levels.length >= 2) {
+      const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
+      const bossDiagSet = new Set<string>();
+      for (const qId of bossQIds) {
+        const q = QUESTION_BY_ID[qId];
+        if (q && q.kind === 'occlusion') {
+          bossDiagSet.add(q.diagramId);
+        }
       }
-    }
 
-    const bossLevel: LevelNode = {
-      id: `${stationId}-boss`,
-      subject,
-      stationId,
-      stationTitle: chapter,
-      indexInStation: levels.length + 1,
-      globalIndex: 0,
-      title: `${chapter} · 守关 Boss`,
-      subtitle: `跨节交错综合挑战 · ${bossQIds.length} 题`,
-      estMinutes: 6,
-      kind: 'boss',
-      diagramIds: bossDiagSet.size > 0 ? Array.from(bossDiagSet) : undefined,
-      questionIds: bossQIds,
-      unitIndex: stationOrder,
-    };
+      bossLevel = {
+        id: `${stationId}-boss`,
+        subject,
+        stationId,
+        stationTitle: chapter,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: `${chapter} · 守关 Boss`,
+        subtitle: `跨节交错综合挑战 · ${bossQIds.length} 题`,
+        estMinutes: 6,
+        kind: 'boss',
+        diagramIds: bossDiagSet.size > 0 ? Array.from(bossDiagSet) : undefined,
+        questionIds: bossQIds,
+        unitIndex: stationOrder,
+      };
+    }
 
     const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
     return {
@@ -615,100 +649,34 @@ function buildMathStations(): StationGroup[] {
   return stations;
 }
 
-function buildHistPhysStations(): StationGroup[] {
-  const histStationId = 'hp-st-1';
-  const histTitles = [
-    { title: '两次鸦片战争与天津开埠', subtitle: '第一单元 · 第 1–2 课开卷寻宝（2 题）' },
-    { title: '洋务运动与甲午中日战争', subtitle: '第二单元上 · 第 4–5 课开卷寻宝（2 题）' },
-    { title: '戊戌变法与《辛丑条约》', subtitle: '第二单元下 · 第 6–7 课开卷寻宝（2 题）' },
-    { title: '辛亥革命与新文化运动', subtitle: '第三/四单元 · 第 8–12 课开卷寻宝（2 题）' },
-    { title: '五四运动与红军长征转折', subtitle: '第四/五单元 · 第 13–17 课开卷寻宝（2 题）' },
-    { title: '抗日战争与人民解放战争', subtitle: '第六/七单元 · 第 18–24 课开卷寻宝（2 题）' },
-  ] as const;
-
-  const histLevels: LevelNode[] = histTitles.map((meta, idx) => {
-    const chunk = HISTORY8A_HUNTS.slice(idx * 2, idx * 2 + 2);
-    return {
-      id: `hp-hist-${String(idx + 1).padStart(2, '0')}`,
-      subject: 'hist_phys',
-      stationId: histStationId,
-      stationTitle: '八上历史 · 时间轴开卷寻宝',
-      indexInStation: idx + 1,
-      globalIndex: 0,
-      title: meta.title,
-      subtitle: meta.subtitle,
-      estMinutes: 6,
-      kind: 'lesson',
-      questionIds: chunk.map((q) => q.id),
-      unitIndex: idx + 1,
-    };
-  });
-
-  const histBossQIds = pickInterleavedBossQuestions(histLevels, BOSS_QUESTION_TARGET, false);
-  const histBoss: LevelNode = {
-    id: `${histStationId}-boss`,
-    subject: 'hist_phys',
-    stationId: histStationId,
-    stationTitle: '八上历史 · 时间轴开卷寻宝',
-    indexInStation: histLevels.length + 1,
-    globalIndex: 0,
-    title: '八上近代史 · 时间轴守关 Boss',
-    subtitle: `全册 6 时期翻书定位挑战 · ${histBossQIds.length} 题`,
-    estMinutes: 7,
-    kind: 'boss',
-    questionIds: histBossQIds,
-    unitIndex: 1,
-  };
-
-  const physStationId = 'hp-st-2';
-  const physLevels: LevelNode[] = PHYSICS8A_PHET_TASKS.map((task, idx) => ({
-    id: `hp-phys-${String(idx + 1).padStart(2, '0')}`,
-    subject: 'hist_phys',
-    stationId: physStationId,
-    stationTitle: '八上物理 · PhET 动手实验室',
-    indexInStation: idx + 1,
-    globalIndex: 0,
-    title: task.title,
-    subtitle: `${task.chapter} · ${task.questions.length} 条观察记录`,
-    estMinutes: 7,
-    kind: 'lesson',
-    questionIds: [],
-    physicsTaskId: task.id,
-    unitIndex: idx + 1,
-  }));
-
-  return [
-    {
-      id: histStationId,
-      subject: 'hist_phys',
-      order: 1,
-      title: '第 1 站 · 八上历史 时间轴寻宝',
-      subtitle: `${histLevels.length} 个微关 · 共 ${HISTORY8A_HUNTS.length} 题`,
-      accent: HP_STATION_ACCENTS[0],
-      levels: histLevels,
-      chests: buildChestsForStation('hist_phys', histStationId, histLevels),
-      bossLevel: histBoss,
-    },
-    {
-      id: physStationId,
-      subject: 'hist_phys',
-      order: 2,
-      title: '第 2 站 · 八上物理 PhET 动手实验',
-      subtitle: `${physLevels.length} 个交互仿真观察实验`,
-      accent: HP_STATION_ACCENTS[1],
-      levels: physLevels,
-      chests: buildChestsForStation('hist_phys', physStationId, physLevels),
-    },
-  ];
-}
-
 const RAW_STATIONS: StationGroup[] = [
-  ...buildBioGeoStations('bio', BIO8A_KNOWLEDGE, [...BIO8A_OCCLUSIONS, ...BIO8A_OBJECTIVES], BIO_STATION_ACCENTS),
-  ...buildBioGeoStations('geo', GEO8A_KNOWLEDGE, [...GEO8A_OCCLUSIONS, ...GEO8A_OBJECTIVES], GEO_STATION_ACCENTS),
+  ...buildKnowledgeStations(
+    'bio',
+    BIO8A_KNOWLEDGE,
+    [...BIO8A_OCCLUSIONS, ...BIO8A_OBJECTIVES],
+    BIO_STATION_ACCENTS
+  ),
+  ...buildKnowledgeStations(
+    'geo',
+    GEO8A_KNOWLEDGE,
+    [...GEO8A_OCCLUSIONS, ...GEO8A_OBJECTIVES],
+    GEO_STATION_ACCENTS
+  ),
+  ...buildKnowledgeStations(
+    'history',
+    HISTORY8A_KNOWLEDGE,
+    [...HISTORY8A_ALL_HUNTS, ...HISTORY8A_OCCLUSIONS, ...HISTORY8A_OBJECTIVES],
+    HIST_STATION_ACCENTS
+  ),
+  ...buildKnowledgeStations(
+    'physics',
+    PHYSICS8A_KNOWLEDGE,
+    [...PHYSICS8A_OCCLUSIONS, ...PHYSICS8A_OBJECTIVES],
+    PHYS_STATION_ACCENTS
+  ),
   ...buildEnglishStations(),
   ...buildChineseStations(),
   ...buildMathStations(),
-  ...buildHistPhysStations(),
 ];
 
 // Assign deterministic 1-based globalIndex across all standard lesson levels (and boss nodes)
@@ -719,10 +687,11 @@ const STATION_BY_ID: Record<string, StationGroup> = {};
 const STANDARD_BY_SUBJECT: Record<QuestSubjectTab, LevelNode[]> = {
   bio: [],
   geo: [],
+  history: [],
+  physics: [],
   english: [],
   chinese: [],
   math: [],
-  hist_phys: [],
 };
 
 for (const station of RAW_STATIONS) {
@@ -740,10 +709,10 @@ for (const station of RAW_STATIONS) {
   }
 }
 
-/** All stations across all 6 quest tabs in deterministic curriculum order. */
+/** All stations across all 7 quest tabs in deterministic curriculum order. */
 export const ALL_STATIONS: StationGroup[] = RAW_STATIONS;
 
-/** All standard short levels across the 6 quest tabs (100% disjoint cover of ALL_QUESTIONS + 4 PhET tasks). */
+/** All standard short levels across the 7 quest tabs (100% disjoint cover of ALL_QUESTIONS + 4 PhET tasks). */
 export const ALL_LEVEL_NODES: LevelNode[] = STANDARD_NODES;
 
 /** O(1) lookup for every LevelNode (both standard lesson levels and station Boss levels). */

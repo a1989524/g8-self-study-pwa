@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type {
   AppStateV1,
+  KnowledgeSubject,
   LevelNode,
   MilestoneChest,
   QuestSubjectTab,
@@ -35,7 +36,7 @@ export interface QuestMapProps {
   onResumeSession: () => void;
   onStartRevenge: (subject: QuestSubjectTab, questionIds: string[]) => void;
   onClaimChest: (chest: MilestoneChest) => void;
-  onOpenTwinBlitz: (defaultSubject: 'bio' | 'geo') => void;
+  onOpenTwinBlitz: (defaultSubject: KnowledgeSubject) => void;
 }
 
 const SUBJECT_TABS: Array<{
@@ -46,10 +47,11 @@ const SUBJECT_TABS: Array<{
 }> = [
   { key: 'bio', emoji: '🌿', label: '生物', accent: '#0F766E' },
   { key: 'geo', emoji: '🌏', label: '地理', accent: '#0284C7' },
+  { key: 'history', emoji: '📜', label: '历史', accent: '#9A3412' },
+  { key: 'physics', emoji: '⚡', label: '物理', accent: '#1E40AF' },
   { key: 'english', emoji: '🔤', label: '英语', accent: '#7C3AED' },
-  { key: 'chinese', emoji: '📜', label: '语文', accent: '#D97706' },
+  { key: 'chinese', emoji: '📖', label: '语文', accent: '#D97706' },
   { key: 'math', emoji: '📐', label: '数学', accent: '#1D4ED8' },
-  { key: 'hist_phys', emoji: '🧭', label: '史物', accent: '#0369A1' },
 ];
 
 const SERPENTINE_OFFSETS = [0, 48, 64, 0, -48, -64] as const;
@@ -130,6 +132,11 @@ export const QuestMap: React.FC<QuestMapProps> = ({
 
   const activeSubjectMeta =
     SUBJECT_TABS.find((t) => t.key === activeSubject) ?? SUBJECT_TABS[0]!;
+  const isTwinSubject =
+    activeSubject === 'bio' ||
+    activeSubject === 'geo' ||
+    activeSubject === 'history' ||
+    activeSubject === 'physics';
 
   const isStationOpen = (st: StationGroup): boolean => {
     const explicit = stationOverrides[st.id];
@@ -345,7 +352,7 @@ export const QuestMap: React.FC<QuestMapProps> = ({
 
   return (
     <div className="quest-page" data-testid="quest-map">
-      {/* Top 6-subject compact capsule strip */}
+      {/* Top 7-subject compact capsule strip */}
       <div className="quest-subject-strip" role="tablist" aria-label="选择闯关学科">
         {SUBJECT_TABS.map((item) => {
           const isActive = item.key === activeSubject;
@@ -399,10 +406,7 @@ export const QuestMap: React.FC<QuestMapProps> = ({
       </div>
 
       {/* Conditional Quick Banners (zero clutter when absent) */}
-      {(savedLevel ||
-        revengeQueue.length > 0 ||
-        activeSubject === 'bio' ||
-        activeSubject === 'geo') && (
+      {(savedLevel || revengeQueue.length > 0 || isTwinSubject) && (
         <div className="quest-banner-stack">
           {savedLevel && (
             <button
@@ -443,7 +447,7 @@ export const QuestMap: React.FC<QuestMapProps> = ({
             </button>
           )}
 
-          {(activeSubject === 'bio' || activeSubject === 'geo') && (
+          {isTwinSubject && (
             <div className="quest-twin-row">
               <button
                 type="button"

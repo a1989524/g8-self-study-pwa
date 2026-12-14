@@ -103,9 +103,12 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       root.render(React.createElement(App));
     });
 
-    // Verify slim top bar & QuestMap rendered, no high-pressure copy
+    // Verify slim top bar & QuestMap rendered with all 7 subject tabs, no high-pressure copy
     expect(container.querySelector('[data-testid="top-bar-slim"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="quest-map"]')).not.toBeNull();
+    for (const tabKey of ['bio', 'geo', 'history', 'physics', 'english', 'chinese', 'math']) {
+      expect(container.querySelector(`[data-testid="subject-tab-${tabKey}"]`)).not.toBeNull();
+    }
     expect(container.textContent).not.toContain('下班回执');
     expect(container.textContent).not.toContain('6 小时');
 
@@ -617,7 +620,8 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
     const starHouse = container.querySelector('[data-testid="star-house"]');
     expect(starHouse).not.toBeNull();
-    expect(starHouse!.querySelectorAll('[data-testid^="mastery-ring-"]').length).toBe(6);
+    expect(starHouse!.querySelectorAll('[data-testid^="mastery-ring-"]').length).toBe(7);
+    expect(starHouse!.textContent).toContain('212 个微关');
 
     // Child view must have ZERO direct redeem / delete / shield buttons
     const childBtnTexts = Array.from(starHouse!.querySelectorAll('button')).map((b) => b.textContent ?? '');
@@ -928,6 +932,323 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(container.querySelector('[data-testid="btn-resume-session"]')).not.toBeNull();
     // (b) Revenge queue is cleared immediately after winning!
     expect(container.querySelector('[data-testid="btn-revenge-blitz"]')).toBeNull();
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it('9. 历史开卷完整 3 步通关：open-book-coord-card → 点图探秘 hist_treaties_ladder + 红绿灯 + 选对字 → LS-HUNT-01 计时核验 + 4 道客观题 + LS-OCC-01 气泡识图拿 3 星 +12 币', () => {
+    const root = createRoot(container);
+    act(() => {
+      root.render(React.createElement(App));
+    });
+
+    // Switch to 📜 历史 tab & start history-ls-k01
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="subject-tab-history"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="level-node-history-ls-k01"]')).not.toBeNull();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-start-recommended"]')!.click();
+    });
+
+    // Step 1 Slide 0: open-book-coord-card visible + warm-up intuition guess
+    const slide0 = container.querySelector('[data-testid="learn-slide-0"]');
+    expect(slide0).not.toBeNull();
+    const coord0 = container.querySelector('[data-testid="open-book-coord-card"]');
+    expect(coord0).not.toBeNull();
+    expect(coord0?.textContent).toContain('第1课《鸦片战争》');
+
+    act(() => {
+      slide0!.querySelectorAll<HTMLButtonElement>('.option-btn')[0]!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-learn-next-slide"]')!.click();
+    });
+
+    // Step 1 Slide 1: open-book-coord-card persisted + tap-to-unlock corePoints
+    expect(container.querySelector('[data-testid="learn-slide-1"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="open-book-coord-card"]')).not.toBeNull();
+    for (let guard = 0; guard < 10 && !container.querySelector('[data-testid="btn-learn-done"]'); guard++) {
+      act(() => {
+        container.querySelector<HTMLButtonElement>('.step-unlock-item.next-unlock')!.click();
+      });
+    }
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-learn-done"]')!.click();
+    });
+
+    // Step 2a: Point-to-Explore hist_treaties_ladder (5 hotspots)
+    const exploreBox = container.querySelector('[data-testid="play-diagram-explore"]');
+    expect(exploreBox).not.toBeNull();
+    expect(exploreBox!.querySelector('[data-testid="diagram-preview-hist_treaties_ladder"]')).not.toBeNull();
+    const explorePills = exploreBox!.querySelectorAll<HTMLButtonElement>('.hotspot-pill');
+    expect(explorePills.length).toBe(5);
+    for (const pill of Array.from(explorePills)) {
+      act(() => {
+        pill.click();
+      });
+    }
+    expect(container.querySelector('[data-testid="explore-complete-toast"]')).not.toBeNull();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-play-next"]')!.click();
+    });
+
+    // Step 2b & 2c: Bug hunter (防抄错) + Typo picker (选对字)
+    let bugCount = 0;
+    let typoCount = 0;
+    for (let guard = 0; guard < 10 && !container.querySelector('[data-testid="challenge-card"]'); guard++) {
+      if (container.querySelector('[data-testid="play-bug-hunter"]')) {
+        bugCount += 1;
+        act(() => {
+          container.querySelector<HTMLButtonElement>('.bug-btn-red')!.click();
+        });
+      } else if (container.querySelector('[data-testid="play-typo-picker"]')) {
+        typoCount += 1;
+        act(() => {
+          container.querySelectorAll<HTMLButtonElement>('[data-testid="play-typo-picker"] .option-btn')[0]!.click();
+        });
+      }
+      const nextBtn =
+        container.querySelector<HTMLButtonElement>('[data-testid="btn-play-next"]') ??
+        container.querySelector<HTMLButtonElement>('[data-testid="btn-enter-challenge"]');
+      expect(nextBtn).not.toBeNull();
+      act(() => {
+        nextBtn!.click();
+      });
+    }
+    expect(bugCount).toBe(2);
+    expect(typoCount).toBe(2);
+
+    // Step 3: Challenge (LS-HUNT-01 + LS-01 + LS-03 + LS-02 + LS-OCC-01 + LS-04)
+    const histLevel1 = LEVEL_BY_ID['history-ls-k01']!;
+    expect(histLevel1.questionIds.length).toBe(6);
+    expect(histLevel1.questionIds[0]).toBe('LS-HUNT-01');
+
+    // Q1: LS-HUNT-01 with positive stopwatch timer + 2-choice verification + open-book reveal
+    expect(container.querySelector('[data-testid="challenge-history-trap"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="hist-challenge-timer"]')).not.toBeNull();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-hist-start"]')!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-hist-found"]')!.click();
+    });
+    expect(container.querySelector('.hist-timer-badge')).not.toBeNull();
+    const huntOpts = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-testid="challenge-history-trap"] .option-btn')
+    );
+    expect(huntOpts.length).toBe(2);
+    const rightHuntOpt = huntOpts.find((b) => b.textContent?.includes('香港岛'));
+    expect(rightHuntOpt).toBeDefined();
+    act(() => {
+      rightHuntOpt!.click();
+    });
+    expect(container.querySelector('[data-testid="hist-hunt-reveal"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="challenge-feedback"]')?.textContent).toContain('答对啦');
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
+    });
+
+    // Q2..Q6: 4 objective items + LS-OCC-01 bubble occlusion
+    let sawHistOcc = false;
+    for (const qId of histLevel1.questionIds.slice(1)) {
+      if (qId === 'LS-OCC-01') {
+        sawHistOcc = true;
+        expect(container.querySelector('[data-testid="challenge-occlusion"]')).not.toBeNull();
+        expect(container.querySelector('[data-testid="occ-bubble-bank"]')).not.toBeNull();
+      }
+      answerCurrentBioGeoChallengeQuestion(container, qId);
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
+      });
+    }
+    expect(sawHistOcc).toBe(true);
+
+    // Celebrate screen with 3 stars & +12 coins
+    const celebrate = container.querySelector('[data-testid="celebrate-screen"]');
+    expect(celebrate).not.toBeNull();
+    expect(celebrate?.textContent).toContain('+12 币');
+
+    const dateKey = getLocalDateKey();
+    const afterHist = loadState();
+    expect(afterHist.wallet.coins).toBe(12);
+    expect(afterHist.levelProgress?.['history-ls-k01']?.stars).toBe(3);
+    expect(afterHist.levelProgress?.['history-ls-k01']?.completedCount).toBe(1);
+    expect(afterHist.fsrsCards['LS-HUNT-01']).toBeDefined();
+    expect(afterHist.fsrsCards['LS-OCC-01']).toBeDefined();
+    expect(afterHist.dailyLevelsCleared?.[dateKey]).toContain('history-ls-k01');
+    expect(verifyReceiptChecksum(buildDailyReceipt(afterHist, dateKey))).toBe(true);
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it('10. 物理 POE + PhET 完整 3 步通关（physics-wl-k06）+ physicsCheckedIds 落盘 + 7 科星环 + 16 组双胞胎闪电战', () => {
+    // Enable parent free-jump to jump straight to Station 2 physics-wl-k06
+    const seeded = createInitialState();
+    seeded.settings.freeJumpUnlocked = true;
+    saveState(seeded);
+
+    const root = createRoot(container);
+    act(() => {
+      root.render(React.createElement(App));
+    });
+
+    // Switch to ⚡ 物理 tab -> open Station 2 -> enter physics-wl-k06
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="subject-tab-physics"]')!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="station-banner-physics-st-2"]')!.click();
+    });
+    const wlK06Node = container.querySelector<HTMLButtonElement>('[data-testid="level-node-physics-wl-k06"]');
+    expect(wlK06Node).not.toBeNull();
+    act(() => {
+      wlK06Node!.click();
+    });
+
+    // Step 1 Slide 0: POE hook + warm-up guess
+    const slide0 = container.querySelector('[data-testid="learn-slide-0"]');
+    expect(slide0).not.toBeNull();
+    act(() => {
+      slide0!.querySelectorAll<HTMLButtonElement>('.option-btn')[0]!.click();
+    });
+    expect(slide0!.textContent).toContain('一句话打通直觉');
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-learn-next-slide"]')!.click();
+    });
+
+    // Step 1 Slide 1: physics-formula-card + tap-to-unlock core points
+    expect(container.querySelector('[data-testid="learn-slide-1"]')).not.toBeNull();
+    const formulaCard = container.querySelector('[data-testid="physics-formula-card"]');
+    expect(formulaCard).not.toBeNull();
+    expect(formulaCard?.textContent).toContain('20 Hz ~ 20000 Hz');
+    for (let guard = 0; guard < 10 && !container.querySelector('[data-testid="btn-learn-done"]'); guard++) {
+      act(() => {
+        container.querySelector<HTMLButtonElement>('.step-unlock-item.next-unlock')!.click();
+      });
+    }
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-learn-done"]')!.click();
+    });
+
+    // Step 2a: Diagram Explore phys_sound_wave (5 hotspots)
+    const exploreBox = container.querySelector('[data-testid="play-diagram-explore"]');
+    expect(exploreBox).not.toBeNull();
+    expect(exploreBox!.querySelector('[data-testid="diagram-preview-phys_sound_wave"]')).not.toBeNull();
+    const explorePills = exploreBox!.querySelectorAll<HTMLButtonElement>('.hotspot-pill');
+    expect(explorePills.length).toBe(5);
+    for (const pill of Array.from(explorePills)) {
+      act(() => {
+        pill.click();
+      });
+    }
+    expect(container.querySelector('[data-testid="explore-complete-toast"]')).not.toBeNull();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-play-next"]')!.click();
+    });
+
+    // Step 2b: PhET observation lab card -> reveal POE conclusion -> continue writes physicsCheckedIds
+    const phetLab = container.querySelector('[data-testid="play-phet-lab"]');
+    expect(phetLab).not.toBeNull();
+    const revealBtn = Array.from(phetLab!.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('揭开观察结论')
+    );
+    expect(revealBtn).toBeDefined();
+    act(() => {
+      revealBtn!.click();
+    });
+    expect(container.querySelector('[data-testid="phet-poe-reveal-0"]')).not.toBeNull();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-phet-play-continue"]')!.click();
+    });
+
+    const dateKey = getLocalDateKey();
+    expect(loadState().dailyRecords[dateKey]?.physicsCheckedIds).toContain('WL-PHET-02');
+
+    // Step 2c: Bug hunter (1 秒破物理迷思) + Typo picker
+    let physBugCount = 0;
+    let physTypoCount = 0;
+    for (let guard = 0; guard < 10 && !container.querySelector('[data-testid="challenge-card"]'); guard++) {
+      if (container.querySelector('[data-testid="play-bug-hunter"]')) {
+        physBugCount += 1;
+        act(() => {
+          container.querySelector<HTMLButtonElement>('.bug-btn-red')!.click();
+        });
+      } else if (container.querySelector('[data-testid="play-typo-picker"]')) {
+        physTypoCount += 1;
+        act(() => {
+          container.querySelectorAll<HTMLButtonElement>('[data-testid="play-typo-picker"] .option-btn')[0]!.click();
+        });
+      }
+      const nextBtn =
+        container.querySelector<HTMLButtonElement>('[data-testid="btn-play-next"]') ??
+        container.querySelector<HTMLButtonElement>('[data-testid="btn-enter-challenge"]');
+      expect(nextBtn).not.toBeNull();
+      act(() => {
+        nextBtn!.click();
+      });
+    }
+    expect(physBugCount).toBe(2);
+    expect(physTypoCount).toBe(2);
+
+    // Step 3: Challenge (WL-22, WL-23, WL-24, WL-OCC-02, WL-25)
+    const physLevel = LEVEL_BY_ID['physics-wl-k06']!;
+    expect(physLevel.questionIds.length).toBe(5);
+    let sawPhysOcc = false;
+    for (const qId of physLevel.questionIds) {
+      if (qId === 'WL-OCC-02') {
+        sawPhysOcc = true;
+        expect(container.querySelector('[data-testid="challenge-occlusion"]')).not.toBeNull();
+      }
+      answerCurrentBioGeoChallengeQuestion(container, qId);
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
+      });
+    }
+    expect(sawPhysOcc).toBe(true);
+
+    // Celebrate screen -> verify 3 stars, +12 coins, return to map
+    const celebrate = container.querySelector('[data-testid="celebrate-screen"]');
+    expect(celebrate).not.toBeNull();
+    expect(celebrate?.textContent).toContain('+12 币');
+    expect(loadState().levelProgress?.['physics-wl-k06']?.stars).toBe(3);
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-celebrate-map"]')!.click();
+    });
+
+    // TwinBlitzModal: verify physics (4), history (4), and all (16) decks
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-twin-blitz"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="twin-blitz-modal"]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-testid^="twin-deck-"]').length).toBe(4);
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="twin-filter-history"]')!.click();
+    });
+    expect(container.querySelectorAll('[data-testid^="twin-deck-"]').length).toBe(4);
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="twin-filter-all"]')!.click();
+    });
+    expect(container.querySelectorAll('[data-testid^="twin-deck-"]').length).toBe(16);
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-close-twin-blitz"]')!.click();
+    });
+
+    // StarHouse: verify 7 subject rings (including history & physics) & 212 standard levels
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-tab-stars"]')!.click();
+    });
+    const starHouse = container.querySelector('[data-testid="star-house"]');
+    expect(starHouse).not.toBeNull();
+    expect(starHouse!.querySelectorAll('[data-testid^="mastery-ring-"]').length).toBe(7);
+    expect(starHouse!.querySelector('[data-testid="mastery-ring-history"]')).not.toBeNull();
+    expect(starHouse!.querySelector('[data-testid="mastery-ring-physics"]')).not.toBeNull();
+    expect(starHouse!.textContent).toContain('1 / 212 个微关');
 
     act(() => {
       root.unmount();

@@ -29,6 +29,7 @@ export type QuestionKind =
   | 'history_hunt';
 
 export type BioGeoSubject = 'bio' | 'geo';
+export type KnowledgeSubject = 'bio' | 'geo' | 'history' | 'physics';
 
 export type QuestionLevel = 'L1' | 'L2' | 'L3';
 
@@ -77,9 +78,9 @@ export interface TypoRedline {
 }
 
 export interface KnowledgePoint {
-  /** Globally unique id: SW-K01..SW-Kxx (bio) or DL-K01..DL-Kxx (geo) */
+  /** Globally unique id: SW-Kxx (bio), DL-Kxx (geo), LS-Kxx (history), WL-Kxx (physics) */
   id: string;
-  subject: BioGeoSubject;
+  subject: KnowledgeSubject;
   /** Textbook unit or foundational module label */
   unit: string;
   /** Textbook chapter title aligned verbatim with question.chapter */
@@ -106,6 +107,12 @@ export interface KnowledgePoint {
   diagramId?: string;
   /** Optional exam focus tags (e.g. regional/high-frequency labels) */
   examTags?: string[];
+  /** Optional open-book textbook locator coordinates (History open-book exam anchor) */
+  openBookCoord?: string;
+  /** Optional physics formula triangle / unit conversion ladder summary */
+  formulaCard?: string;
+  /** Optional linked PhET simulation task id (e.g. WL-PHET-01) */
+  phetTaskId?: string;
 }
 
 export interface ChoiceQuestion extends BaseQuestion {
@@ -286,10 +293,11 @@ export interface AppSettings {
 export type QuestSubjectTab =
   | 'bio'
   | 'geo'
+  | 'history'
+  | 'physics'
   | 'english'
   | 'chinese'
-  | 'math'
-  | 'hist_phys';
+  | 'math';
 
 export type LevelNodeKind = 'lesson' | 'boss';
 
@@ -374,16 +382,6 @@ export interface MathFormulaTip {
   avoidTrap: string;
 }
 
-export interface HistoryTimelineCard {
-  unitKey: string;
-  title: string;
-  events: Array<{
-    year: string;
-    event: string;
-    takeaway: string;
-  }>;
-}
-
 export interface ChineseGuideCard {
   id: string;
   title: string;
@@ -393,7 +391,7 @@ export interface ChineseGuideCard {
 
 export interface TwinContrastDeck {
   id: string;
-  subject: BioGeoSubject;
+  subject: KnowledgeSubject;
   title: string;
   leftLabel: string;
   rightLabel: string;

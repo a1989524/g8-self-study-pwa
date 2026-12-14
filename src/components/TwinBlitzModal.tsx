@@ -8,15 +8,22 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { BioGeoSubject, TwinContrastDeck } from '../core/types';
+import type { KnowledgeSubject, TwinContrastDeck } from '../core/types';
 import { TWIN_CONTRAST_DECKS } from '../data/microLessonsExtra';
 import { playCorrect, playGentleWrong, playLevelClear, playTap } from '../core/soundEngine';
 
 export interface TwinBlitzModalProps {
-  initialSubject?: BioGeoSubject;
+  initialSubject?: KnowledgeSubject;
   soundEnabled: boolean;
   onClose: () => void;
 }
+
+const DECK_SUBJECT_BADGE: Record<KnowledgeSubject, string> = {
+  bio: '🌿 生物',
+  geo: '🌏 地理',
+  history: '📜 历史',
+  physics: '⚡ 物理',
+};
 
 type TwinItem = TwinContrastDeck['items'][number];
 
@@ -36,7 +43,11 @@ export const TwinBlitzModal: React.FC<TwinBlitzModalProps> = ({
   soundEnabled,
   onClose,
 }) => {
-  const [filterSubj, setFilterSubj] = useState<'all' | BioGeoSubject>(initialSubject);
+  const [filterSubj, setFilterSubj] = useState<'all' | KnowledgeSubject>(initialSubject);
+
+  useEffect(() => {
+    setFilterSubj(initialSubject);
+  }, [initialSubject]);
   const [activeDeck, setActiveDeck] = useState<TwinContrastDeck | null>(null);
   const [cards, setCards] = useState<TwinItem[]>([]);
   const [cardIdx, setCardIdx] = useState(0);
@@ -172,7 +183,7 @@ export const TwinBlitzModal: React.FC<TwinBlitzModalProps> = ({
         {!activeDeck && (
           <div className="twin-picker">
             <p className="twin-intro">
-              专挑地生最爱考混的“双胞胎概念”，1 张短词卡 + 2 个大色块桶，键盘{' '}
+              专挑生物、地理、历史、物理最爱考混的“双胞胎概念”，1 张短词卡 + 2 个大色块桶，键盘{' '}
               <span className="kbd-cap">1</span>/<span className="kbd-cap">2</span> 或{' '}
               <span className="kbd-cap">←</span>/<span className="kbd-cap">→</span> 秒速分拣！
             </p>
@@ -183,13 +194,16 @@ export const TwinBlitzModal: React.FC<TwinBlitzModalProps> = ({
                   [
                     ['bio', '🌿 生物（5 组）'],
                     ['geo', '🌏 地理（3 组）'],
-                    ['all', '全部（8 组）'],
+                    ['history', '📜 历史（4 组）'],
+                    ['physics', '⚡ 物理（4 组）'],
+                    ['all', '全部（16 组）'],
                   ] as const
                 ).map(([key, label]) => (
                   <button
                     key={key}
                     type="button"
                     className={`btn kh-chip-btn ${filterSubj === key ? 'btn-primary' : 'btn-ghost'}`}
+                    data-testid={`twin-filter-${key}`}
                     onClick={() => {
                       playTap(soundEnabled);
                       setFilterSubj(key);
@@ -220,7 +234,7 @@ export const TwinBlitzModal: React.FC<TwinBlitzModalProps> = ({
                   onClick={() => startDeck(deck)}
                 >
                   <span className="twin-deck-badge">
-                    {deck.subject === 'bio' ? '🌿 生物' : '🌏 地理'} · {deck.items.length} 卡
+                    {DECK_SUBJECT_BADGE[deck.subject]} · {deck.items.length} 卡
                   </span>
                   <div className="twin-deck-title">{deck.title.replace(/^闪电分拣\s*·\s*/, '')}</div>
                   <div className="twin-deck-vs">

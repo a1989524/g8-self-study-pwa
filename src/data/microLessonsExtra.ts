@@ -1,7 +1,6 @@
 import type {
   ChineseGuideCard,
   DrillQuestion,
-  HistoryTimelineCard,
   MathFormulaTip,
   TwinContrastDeck,
 } from '../core/types';
@@ -150,109 +149,6 @@ export const MATH_FORMULA_TIPS: MathFormulaTip[] = [
 ];
 
 /**
- * 6 chronological directory-positioning timeline cards for Grade 8A History (hp-hist-01..06).
- * Guides open-book navigation without spoiling exact quiz prompt answers.
- */
-export const HISTORY_TIMELINE_CARDS: HistoryTimelineCard[] = [
-  {
-    unitKey: 'hp-hist-01',
-    title: '第一单元 · 近代史开端与北方开埠（1840–1860）',
-    events: [
-      {
-        year: '1840—1842',
-        event: '鸦片战争（第 1 课）',
-        takeaway: '翻到第一单元第 1 课，锁定中国近代史起点与首个不平等条约的核心条款。',
-      },
-      {
-        year: '1856—1860',
-        event: '第二次鸦片战争（第 2 课）',
-        takeaway: '翻到第 2 课条约对比栏，注意增开商埠向北方沿海（含乡土考点）推进。',
-      },
-    ],
-  },
-  {
-    unitKey: 'hp-hist-02',
-    title: '第二单元（上）· 器物探索与海防警钟（1860s–1895）',
-    events: [
-      {
-        year: '19世纪60—90年代',
-        event: '洋务运动（第 4 课）',
-        takeaway: '翻到第 4 课，区分前后期不同重点（军工→民用）及只学技术不改制度的局限。',
-      },
-      {
-        year: '1894—1895',
-        event: '甲午中日战争（第 5 课）',
-        takeaway: '翻到第 5 课，聚焦黄海海战爱国将领与新条约中列强经济侵略方式的质变。',
-      },
-    ],
-  },
-  {
-    unitKey: 'hp-hist-03',
-    title: '第二单元（下）· 维新变法与深渊危机（1895–1901）',
-    events: [
-      {
-        year: '1895 / 1898',
-        event: '戊戌变法（第 6 课）',
-        takeaway: '翻到第 6 课，把握从“学器物”升级到“学制度”的序幕事件与政治主张。',
-      },
-      {
-        year: '1900—1901',
-        event: '八国联军侵华（第 7 课）',
-        takeaway: '翻到第 7 课，注意该条约如何使清政府彻底丧失自主性（无割地但赔款最重）。',
-      },
-    ],
-  },
-  {
-    unitKey: 'hp-hist-04',
-    title: '第三/四单元 · 共和初建与思想觉醒（1911–1915）',
-    events: [
-      {
-        year: '1911—1912',
-        event: '辛亥革命与民国创立（第 8–10 课）',
-        takeaway: '翻到第三单元，区分推翻的精准制度名称、指导思想及首部宪法性质文件。',
-      },
-      {
-        year: '1915',
-        event: '新文化运动兴起（第 12 课）',
-        takeaway: '翻到第 12 课，定位近代化第三层探索（思想文化）的创办阵地与两面大旗。',
-      },
-    ],
-  },
-  {
-    unitKey: 'hp-hist-05',
-    title: '第四/五单元 · 新阶段开端与长征转折（1919–1935）',
-    events: [
-      {
-        year: '1919',
-        event: '五四运动（第 13 课）',
-        takeaway: '翻到第 13 课，抓住外交导火线、中心与主力转移，理解新旧民主主义分水岭。',
-      },
-      {
-        year: '1927 / 1935',
-        event: '农村根据地与长征（第 16–17 课）',
-        takeaway: '翻到第五单元，定位中国特色革命道路起点以及挽救党和红军的关键会议。',
-      },
-    ],
-  },
-  {
-    unitKey: 'hp-hist-06',
-    title: '第六/七单元 · 抗日烽火与解放决胜（1931–1949）',
-    events: [
-      {
-        year: '1931—1937',
-        event: '局部抗战到全民族抗战（第 18–19 课）',
-        takeaway: '翻到第六单元，精准区分“十四年抗战起点”与“全民族抗战开始”两个节点。',
-      },
-      {
-        year: '1948—1949',
-        event: '战略决战与渡江战役（第 23–24 课）',
-        takeaway: '翻到第七单元末课，按时间顺序锁定三大战役格局与推翻南京国民党统治之战。',
-      },
-    ],
-  },
-];
-
-/**
  * 4 concise pre-drill anti-trap cards for the 4 Chinese objective levels (ch-obj-01..04).
  */
 export const CHINESE_GUIDE_CARDS: ChineseGuideCard[] = [
@@ -299,7 +195,7 @@ export const CHINESE_GUIDE_CARDS: ChineseGuideCard[] = [
 ];
 
 /**
- * 8 high-confusion Bio/Geo twin-contrast lightning sorting decks (6-8 short cards each).
+ * 16 high-confusion Bio/Geo/History/Physics twin-contrast lightning sorting decks (6-8 short cards each).
  */
 export const TWIN_CONTRAST_DECKS: TwinContrastDeck[] = [
   {
@@ -436,6 +332,142 @@ export const TWIN_CONTRAST_DECKS: TwinContrastDeck[] = [
       { id: 'haz-8', text: '寒潮（冬半年强冷空气南下剧烈降温）', side: 'right', why: '大范围剧烈降温霜冻属于气象灾害。' },
     ],
   },
+  {
+    id: 'twin-hist-nanjing-maguan',
+    subject: 'history',
+    title: '闪电分拣 · 《南京条约》 vs 《马关条约》',
+    leftLabel: '《南京条约》（1842）',
+    rightLabel: '《马关条约》（1895）',
+    items: [
+      { id: 'nm-1', text: '1842 年鸦片战争后中英签订，近代首个不平等条约', side: 'left', why: '1842 年中英《南京条约》开启中国半殖民地半封建社会历程。' },
+      { id: 'nm-2', text: '割让“香港岛”给英国，赔款 2100 万银元', side: 'left', why: '注意专名必写“香港岛”，且是四大条约里唯一用“银元”计价的。' },
+      { id: 'nm-3', text: '开放广、厦、福、宁、上五口通商，英商协定关税', side: 'left', why: '五口通商与协定关税体现列强早期的“商品输出”侵略需求。' },
+      { id: 'nm-4', text: '使中国“开始沦为”半殖民地半封建社会', side: 'left', why: '条约沉沦阶梯第 1 级：1842《南京条约》＝开始沦为。' },
+      { id: 'nm-5', text: '1895 年甲午中日战争后中日签订', side: 'right', why: '威海卫北洋舰队全军覆没后，李鸿章赴日签订《马关条约》。' },
+      { id: 'nm-6', text: '割让辽东半岛、台湾全岛及附属各岛屿、澎湖列岛', side: 'right', why: '割台湾全岛极大刺激列强野心，引发随后瓜分中国狂潮。' },
+      { id: 'nm-7', text: '允许日本在通商口岸开设工厂（转向资本输出）', side: 'right', why: '“允许开设工厂”是《马关条约》独有头号高频考点！' },
+      { id: 'nm-8', text: '赔款白银 2 亿两，使半殖民地化程度“大大加深”', side: 'right', why: '条约沉沦阶梯第 3 级：《马关条约》＝大大加深。' },
+    ],
+  },
+  {
+    id: 'twin-hist-reform-rev',
+    subject: 'history',
+    title: '闪电分拣 · 戊戌变法 vs 辛亥革命',
+    leftLabel: '戊戌变法（1898）',
+    rightLabel: '辛亥革命（1911）',
+    items: [
+      { id: 'rr-1', text: '康有为、梁启超发起“公车上书”拉开序幕', side: 'left', why: '1895 年公车上书拉开维新序幕，严复在天津《国闻报》助推舆论。' },
+      { id: 'rr-2', text: '光绪帝颁布“明定国是”诏书，实行百日维新', side: 'left', why: '依靠皇帝自上而下和平改良，历时 103 天遭慈禧镇压。' },
+      { id: 'rr-3', text: '主张保留皇帝、学习西方建立“君主立宪制”', side: 'left', why: '资产阶级维新派的政治目标是君主立宪制。' },
+      { id: 'rr-4', text: '起思想启蒙作用，新政仅保留京师大学堂', side: 'left', why: '虽然变法失败，但在思想文化界产生了广泛而持久的启蒙影响。' },
+      { id: 'rr-5', text: '孙中山领导中国同盟会，以“三民主义”为指导思想', side: 'right', why: '1905 年东京同盟会阐发民族、民权、民生三民主义。' },
+      { id: 'rr-6', text: '1911 年武昌起义爆发，1912 年南京建中华民国', side: 'right', why: '以武装革命方式推翻清王朝统治，以 1912 年为民国元年。' },
+      { id: 'rr-7', text: '主张推翻帝制、建立资产阶级“民主共和制”', side: 'right', why: '颁布资产阶级共和国宪法性质的《中华民国临时约法》。' },
+      { id: 'rr-8', text: '宣告中国两千多年封建君主专制制度终结', side: 'right', why: '开卷必带“君主专制”或“帝制”，切勿错写成推翻封建制度！' },
+    ],
+  },
+  {
+    id: 'twin-hist-old-new',
+    subject: 'history',
+    title: '闪电分拣 · 旧民主主义 vs 新民主主义革命',
+    leftLabel: '旧民主主义革命',
+    rightLabel: '新民主主义革命',
+    items: [
+      { id: 'on-1', text: '时间跨度：1840 年鸦片战争至 1919 年五四运动前', side: 'left', why: '以 1919 年五四运动为分水岭，此前属于旧民主主义革命阶段。' },
+      { id: 'on-2', text: '领导阶级主要是农民阶级或民族资产阶级', side: 'left', why: '区分新旧民主主义革命最根本的标准是“谁来领导”。' },
+      { id: 'on-3', text: '未提出彻底反帝反封建的科学革命纲领', side: 'left', why: '如旧三民主义没有明确提出反对帝国主义的纲领。' },
+      { id: 'on-4', text: '代表事件：太平天国、戊戌变法、辛亥革命', side: 'left', why: '这些探索冲击了旧秩序，但均未能改变半殖民地半封建社会性质。' },
+      { id: 'on-5', text: '时间跨度：1919 年五四运动至 1949 年新中国成立', side: 'right', why: '五四运动是中国旧民主主义革命走向新民主主义革命的转折点。' },
+      { id: 'on-6', text: '工人阶级登上政治舞台，由中国共产党领导', side: 'right', why: '1919 年 6 月 3 日上海工人成为主力，1921 年中共诞生确立核心。' },
+      { id: 'on-7', text: '1922 年中共二大首次提出明确反帝反封建纲领', side: 'right', why: '并由毛泽东开辟“农村包围城市、武装夺取政权”的正确道路。' },
+      { id: 'on-8', text: '代表事件：中共诞生、长征、抗日战争、解放战争', side: 'right', why: '最终取得新民主主义革命彻底胜利，迎来民族独立和人民解放。' },
+    ],
+  },
+  {
+    id: 'twin-hist-front-back',
+    subject: 'history',
+    title: '闪电分拣 · 正面战场 vs 敌后战场',
+    leftLabel: '正面战场',
+    rightLabel: '敌后战场',
+    items: [
+      { id: 'fb-1', text: '以国民党军队为主，沿交通干线正面阻击日军主力', side: 'left', why: '正面战场组织多次大规模阵地会战，消耗了日军大量有生力量。' },
+      { id: 'fb-2', text: '1937 年淞沪会战打破日本 3 个月灭亡中国的迷梦', side: 'left', why: '谢晋元四行仓库保卫战、姚子青守宝山均发生在淞沪会战期间。' },
+      { id: 'fb-3', text: '1938 年李宗仁指挥台儿庄战役取得正面战场最大胜仗', side: 'left', why: '台儿庄战役极大振奋了中国军民坚持抗战的必胜信念。' },
+      { id: 'fb-4', text: '1938 年武汉会战后，抗日战争进入战略相持阶段', side: 'left', why: '武汉会战与第三次长沙会战都是正面战场的标志性大会战。' },
+      { id: 'fb-5', text: '中国共产党领导八路军、新四军深入敌后发动群众', side: 'right', why: '中国共产党在全民族抗战中发挥了中流砥柱作用。' },
+      { id: 'fb-6', text: '1937 年 9 月平型关大捷：全民族抗战以来主动对日首胜', side: 'right', why: '林彪率八路军 115 师设伏平型关，粉碎日军“不可战胜”神话。' },
+      { id: 'fb-7', text: '建立陕甘宁等抗日根据地，开展地道战、地雷战等游击战', side: 'right', why: '陕甘宁边区首府延安成为敌后战场的战略总后方和指挥中枢。' },
+      { id: 'fb-8', text: '1940 年彭德怀指挥百团大战，大规模破袭日军交通线', side: 'right', why: '百团大战有力打击了日军侵略气焰，提高了共产党和八路军威望。' },
+    ],
+  },
+  {
+    id: 'twin-phys-pitch-loud',
+    subject: 'physics',
+    title: '闪电分拣 · 音调 vs 响度',
+    leftLabel: '音调（频率高低）',
+    rightLabel: '响度（振幅大小）',
+    items: [
+      { id: 'pl-1', text: '由发声体振动的“频率”（每秒振动次数）决定', side: 'left', why: '频率越高，声音听起来越尖脆，即音调越高。' },
+      { id: 'pl-2', text: '示波器上同一时间内波形越“密集”，它越高', side: 'left', why: '口诀：看波形疏密判频率→决定音调。' },
+      { id: 'pl-3', text: '钢尺伸出桌边越短、琴弦越细越紧，它越高', side: 'left', why: '短、细、紧的发声体振动更快（频率更高），所以音调更高。' },
+      { id: 'pl-4', text: '“男低音 / 女高音”、敲小编钟声音清脆尖细', side: 'left', why: '声音尖细或低沉描述的是音调高低。' },
+      { id: 'pl-5', text: '由发声体的“振幅”和人耳距声源远近决定', side: 'right', why: '振幅越大、离得越近、声音越集中，响度就越大。' },
+      { id: 'pl-6', text: '示波器上波峰到波谷越“高大”，它越大', side: 'right', why: '口诀：看波形高矮判振幅→决定响度。' },
+      { id: 'pl-7', text: '用更大力气敲同一面鼓或重重拨同一根琴弦', side: 'right', why: '用力大小只改变振幅（改响度），绝不改变振动频率（音调）！' },
+      { id: 'pl-8', text: '“请勿高声喧哗”“引吭高歌”“低声细语”', side: 'right', why: '日常语文中的“高声/低声”指吵不吵（大小），物理上属于响度！' },
+    ],
+  },
+  {
+    id: 'twin-phys-endo-exo',
+    subject: 'physics',
+    title: '闪电分拣 · 吸热三态变 vs 放热三态变',
+    leftLabel: '吸热三态变',
+    rightLabel: '放热三态变',
+    items: [
+      { id: 'ee-1', text: '熔化（固→液）、汽化（液→气）、升华（固→气）', side: 'left', why: '口诀“上坡吸热”：从固态向液态、气态升级都需要吸收热量。' },
+      { id: 'ee-2', text: '春天冰雪消融、海波在 48 ℃ 水平平台持续化液', side: 'left', why: '晶体熔化虽然温度不变，但全程必须持续吸热。' },
+      { id: 'ee-3', text: '湿衣服晾干、涂酒精手背发凉、水沸腾冒泡', side: 'left', why: '蒸发与沸腾都是汽化，汽化吸热所以有致冷作用。' },
+      { id: 'ee-4', text: '衣柜樟脑丸变小、干冰升华吸收大量热量', side: 'left', why: '固态直接变气态叫升华（吸热），干冰借此制冷造雾或人工降雨。' },
+      { id: 'ee-5', text: '凝固（液→固）、液化（气→液）、凝华（气→固）', side: 'right', why: '口诀“下坡放热”：从气态向液态、固态降温凝聚都要放出热量。' },
+      { id: 'ee-6', text: '冬天湖水结冰、北方菜窖放几桶水防冻坏蔬菜', side: 'right', why: '水结冰属于凝固放热，能减缓菜窖内温度下降。' },
+      { id: 'ee-7', text: '露珠、晨雾、烧水壶嘴和冰棒周围冒出的“白气”', side: 'right', why: '“白气”全是水蒸气遇冷液化放热变成的小水滴！' },
+      { id: 'ee-8', text: '寒冬白霜、吉林雾凇、玻璃窗内表面的冰花', side: 'right', why: '水蒸气直接变固态小冰晶叫凝华（放热），严防把“华”写成“化”！' },
+    ],
+  },
+  {
+    id: 'twin-phys-reflect-refract',
+    subject: 'physics',
+    title: '闪电分拣 · 光的反射 vs 光的折射',
+    leftLabel: '光的反射',
+    rightLabel: '光的折射',
+    items: [
+      { id: 'rf-1', text: '光射到界面后返回原来的同种介质继续传播', side: 'left', why: '反射光线与入射光线始终处于同一种介质中。' },
+      { id: 'rf-2', text: '平静湖面的“水中倒影”、照穿衣镜、潜望镜', side: 'left', why: '平面镜与水面都遵循光的反射定律，成等大正立虚像。' },
+      { id: 'rf-3', text: '反射角永远等于入射角（镜面反射与漫反射均遵守）', side: 'left', why: '粗糙墙面漫反射只是法线方向各异，每条光线仍严格遵守反射定律！' },
+      { id: 'rf-4', text: '汽车后视镜、黑板“反光”、自行车尾灯反光', side: 'left', why: '这些都是利用或由光的反射形成的常见光学现象。' },
+      { id: 'rf-5', text: '光从一种介质斜射入另一种介质时传播方向偏折', side: 'right', why: '垂直入射（入射角 0°）方向不变，斜射时才发生偏折。' },
+      { id: 'rf-6', text: '筷子斜插进水杯中看起来在水面处向上“弯折”', side: 'right', why: '水中筷子反射的光斜射入空气时远离法线，人眼逆着光线看觉得变浅。' },
+      { id: 'rf-7', text: '清澈溪水看起来“变浅”、叉鱼要瞄准鱼像的下方', side: 'right', why: '口诀“空气中角最大”：水下物体成的虚像总比实际位置偏高（浅）。' },
+      { id: 'rf-8', text: '海市蜃楼、三棱镜色散、透过玻璃砖看字错位', side: 'right', why: '不均匀空气或不同透明介质折射导致光线弯曲与色散。' },
+    ],
+  },
+  {
+    id: 'twin-phys-real-virtual',
+    subject: 'physics',
+    title: '闪电分拣 · 凸透镜实像 vs 虚像',
+    leftLabel: '凸透镜实像',
+    rightLabel: '凸透镜虚像',
+    items: [
+      { id: 'rv-1', text: '由实际光线会聚而成，可以清晰承接在光屏上', side: 'left', why: '实像能用光屏接住，也能被照相机感光元件记录。' },
+      { id: 'rv-2', text: '物距大于一倍焦距（u > f），且像一定是倒立的', side: 'left', why: '口诀“一倍焦距分虚实”：实像必倒立，虚像必正立！' },
+      { id: 'rv-3', text: '物体与像分别位于凸透镜的两侧（物像异侧）', side: 'left', why: '成实像时“物近像远像变大”，物和像在透镜一左一右。' },
+      { id: 'rv-4', text: '照相机（u > 2f 缩小）与投影仪（f < u < 2f 放大）', side: 'left', why: '二倍焦距分大小：照相机成倒立缩小实像，投影仪成倒立放大实像。' },
+      { id: 'rv-5', text: '由折射光线反向延长线相交形成，无法呈现在光屏上', side: 'right', why: '无论怎么移动光屏都接不到虚像，只能透过透镜用眼睛观察。' },
+      { id: 'rv-6', text: '物距小于一倍焦距（u < f），且像一定是正立放大的', side: 'right', why: '物距进到焦距以内时，凸透镜变为放大镜，成正立放大虚像。' },
+      { id: 'rv-7', text: '物体与像位于凸透镜的同一侧（物像同侧）', side: 'right', why: '成虚像时“物近像近像变小”（靠近焦点时放大倍数更大）。' },
+      { id: 'rv-8', text: '手持放大镜贴近邮票观察微缩图案、老花镜近看小字', side: 'right', why: '保证邮票到凸透镜的距离小于 1 倍焦距，就能看到正立放大虚像。' },
+    ],
+  },
 ];
 
 /**
@@ -464,11 +496,6 @@ export function getMathTipForQuestions(questions: DrillQuestion[]): MathFormulaT
     return matched.slice(0, 5);
   }
   return MATH_FORMULA_TIPS.slice(0, 2);
-}
-
-/** Look up the chronological directory-positioning card for a History quest level (e.g. hp-hist-01). */
-export function getHistoryTimelineForLevel(levelId: string): HistoryTimelineCard | undefined {
-  return HISTORY_TIMELINE_CARDS.find((card) => card.unitKey === levelId);
 }
 
 /** Look up the pre-drill anti-trap guide card for a Chinese objective quest level (e.g. ch-obj-01). */
