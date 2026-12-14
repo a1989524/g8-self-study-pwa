@@ -1,0 +1,746 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  BookOpen,
+  Check,
+  ClipboardCheck,
+  Gift,
+  KeyRound,
+  Pin,
+  Plus,
+  Settings,
+  Shield,
+  SlidersHorizontal,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  AppStateV1,
+  ChoiceQuestion,
+  DrillQuestion,
+  FillQuestion,
+  WishRewardItem,
+} from '../core/types';
+import { DEFAULT_PARENT_PIN, verifyParentPin } from '../core/storage';
+import {
+  ALL_KNOWLEDGE_POINTS,
+  ALL_QUESTIONS,
+  OCCLUSION_BY_DIAGRAM_ID,
+  QUESTION_BY_ID,
+} from '../data/catalog';
+import { OCCLUSION_SVGS } from '../data/diagrams';
+import { ALL_LEVEL_NODES, LEVEL_BY_ID } from '../data/levelMap';
+import { KnowledgeHub } from './KnowledgeHub';
+import { MathText } from './MathText';
+import { ReceiptView } from './ReceiptView';
+import { SettingsBackup } from './SettingsBackup';
+
+export type ParentSubTab = 'receipt' | 'wishes' | 'knowledge' | 'settings';
+
+export interface ParentCenterProps {
+  state: AppStateV1;
+  dateKey: string;
+  initialSubTab?: ParentSubTab;
+  onSubTabChange?: (tab: ParentSubTab) => void;
+  onUpdateSettings: (patch: Partial<AppStateV1['settings']>) => void;
+  onRestoreState: (next: AppStateV1) => void;
+  onApproveWishRequest: (requestId: string) => void;
+  onRejectWishRequest: (requestId: string) => void;
+  onAddWish: (item: WishRewardItem) => void;
+  onDeleteWish: (wishId: string) => void;
+  onUseShield: () => void;
+  onToggleMathHelp: (questionId: string) => void;
+  onChangeParentPin: (newPin: string) => void;
+  onDismissPinResetAlert?: () => void;
+  onStartPractice: (opts: { title: string; paperTip: string; queue: DrillQuestion[] }) => void;
+  practiceNotice?: string | null;
+  parentNotice?: string | null;
+  onExit: () => void;
+}
+
+const DAILY_TARGET_OPTIONS = [3, 6, 9] as const;
+
+function getQuestionPaperBadge(q: DrillQuestion): string {
+  if (q.kind === 'math_mc' || q.kind === 'math_fill') {
+    const mq = q as ChoiceQuestion | FillQuestion;
+    if (mq.paperCode && mq.qNo !== undefined) {
+      return `${mq.paperCode} · Q${mq.qNo}`;
+    }
+  }
+  return q.id;
+}
+
+function formatPinResetTime(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${d} ${hh}:${mm}`;
+}
+
+export const ParentCenter: React.FC<ParentCenterProps> = ({
+  state,
+  dateKey,
+  initialSubTab = 'receipt',
+  onSubTabChange,
+  onUpdateSettings,
+  onRestoreState,
+  onApproveWishRequest,
+  onRejectWishRequest,
+  onAddWish,
+  onDeleteWish,
+  onUseShield,
+  onToggleMathHelp,
+  onChangeParentPin,
+  onDismissPinResetAlert,
+  onStartPractice,
+  practiceNotice,
+  parentNotice,
+  onExit,
+}) => {
+  const [subTab, setSubTab] = useState<ParentSubTab>(initialSubTab);
+
+  // New wish form state
+  const [newTitle, setNewTitle] = useState('');
+  const [newStars, setNewStars] = useState(2);
+  const [newCoins, setNewCoins] = useState(0);
+  const [newNote, setNewNote] = useState('');
+
+  // Change PIN form state
+  const [oldPin, setOldPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [pinMsg, setPinMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const switchSubTab = (next: ParentSubTab) => {
+    setSubTab(next);
+    onSubTabChange?.(next);
+  };
+
+  const todayClearedIds = state.dailyLevelsCleared?.[dateKey] ?? [];
+  const dailyTarget = Math.max(1, state.settings.dailyLevelTarget ?? 6);
+  const totalClearedLevels = useMemo(
+    () =>
+      ALL_LEVEL_NODES.filter(
+        (lvl) => (state.levelProgress?.[lvl.id]?.completedCount ?? 0) > 0
+      ).length,
+    [state.levelProgress]
+  );
+
+  const mathHelpItems = useMemo(() => {
+    return (state.mathHelpIds ?? []).map((id) => ({
+      id,
+      question: QUESTION_BY_ID[id],
+    }));
+  }, [state.mathHelpIds]);
+
+  const pendingRequests = useMemo(
+    () => (state.wishRequests ?? []).filter((r) => r.status === 'pending'),
+    [state.wishRequests]
+  );
+
+  const processedRequests = useMemo(
+    () => (state.wishRequests ?? []).filter((r) => r.status !== 'pending').slice(0, 8),
+    [state.wishRequests]
+  );
+
+  const handleCreateWish = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim()) return;
+    onAddWish({
+      id: `wish-${Date.now()}`,
+      title: newTitle.trim(),
+      costStars: Math.max(0, Math.floor(newStars)),
+      costCoins: Math.max(0, Math.floor(newCoins)),
+      note: newNote.trim() || '家长自定义心愿奖励',
+    });
+    setNewTitle('');
+    setNewNote('');
+  };
+
+  const handlePinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifyParentPin(oldPin, state.parentPinHash)) {
+      setPinMsg({
+        ok: false,
+        text: `当前密码校验未通过（若未修改过，默认初始码为 ${DEFAULT_PARENT_PIN}）。`,
+      });
+      return;
+    }
+    if (!/^\d{4}$/.test(newPin)) {
+      setPinMsg({ ok: false, text: '新密码必须是 4 位纯数字（0–9）。' });
+      return;
+    }
+    if (newPin !== confirmPin) {
+      setPinMsg({ ok: false, text: '两次输入的新密码不一致，请核对后再提交。' });
+      return;
+    }
+    onChangeParentPin(newPin);
+    setOldPin('');
+    setNewPin('');
+    setConfirmPin('');
+    setPinMsg({ ok: true, text: '✓ 4 位家长密码已更新（仅保存加盐哈希，不存明文）。' });
+  };
+
+  return (
+    <div className="parent-center" data-testid="parent-center">
+      {/* Header */}
+      <header className="parent-header">
+        <div className="parent-header-left">
+          <div className="parent-title-row">
+            <Shield size={21} color="#0f766e" />
+            <h1 className="parent-title">家长验收与管控中心</h1>
+          </div>
+          <p className="parent-sub">
+            晚间验收回执 · 数学红标签抽查 · 心愿核销 · 自由跳关与本地备份
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-testid="btn-exit-parent-center"
+          onClick={onExit}
+        >
+          <ArrowLeft size={18} /> 返回闯关地图
+        </button>
+      </header>
+
+      {/* Audit Alert Bar when PIN was reset via forgot-PIN flow */}
+      {state.parentPinResetAt && (
+        <div
+          className="parent-pin-reset-alert"
+          role="alert"
+          data-testid="parent-pin-reset-alert"
+        >
+          <div className="parent-pin-reset-alert-text">
+            ⚠️ 提示：家长密码曾于 <strong>{formatPinResetTime(state.parentPinResetAt)}</strong> 被重置为默认码，请及时修改为新密码。
+          </div>
+          <div className="parent-pin-reset-alert-actions">
+            {subTab !== 'settings' && (
+              <button
+                type="button"
+                className="btn btn-amber"
+                onClick={() => switchSubTab('settings')}
+              >
+                去改密码
+              </button>
+            )}
+            {onDismissPinResetAlert && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                data-testid="btn-dismiss-pin-reset-alert"
+                onClick={onDismissPinResetAlert}
+              >
+                知道了，清除提醒
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 4 Clean Sub-Tabs */}
+      <nav className="parent-tabs" aria-label="家长中心子页">
+        <button
+          type="button"
+          className={`nav-tab ${subTab === 'receipt' ? 'active' : ''}`}
+          data-testid="parent-tab-receipt"
+          onClick={() => switchSubTab('receipt')}
+        >
+          <ClipboardCheck size={18} />
+          <span>今日验收回执</span>
+          {mathHelpItems.length > 0 && (
+            <span className="parent-tab-dot">{mathHelpItems.length}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`nav-tab ${subTab === 'wishes' ? 'active' : ''}`}
+          data-testid="parent-tab-wishes"
+          onClick={() => switchSubTab('wishes')}
+        >
+          <Gift size={18} />
+          <span>心愿核销与排班</span>
+          {pendingRequests.length > 0 && (
+            <span className="parent-tab-dot amber">{pendingRequests.length}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`nav-tab ${subTab === 'knowledge' ? 'active' : ''}`}
+          data-testid="parent-tab-knowledge"
+          onClick={() => switchSubTab('knowledge')}
+        >
+          <BookOpen size={18} />
+          <span>全库速查字典</span>
+        </button>
+
+        <button
+          type="button"
+          className={`nav-tab ${subTab === 'settings' ? 'active' : ''}`}
+          data-testid="parent-tab-settings"
+          onClick={() => switchSubTab('settings')}
+        >
+          <Settings size={18} />
+          <span>备份与 iPad 管控</span>
+        </button>
+      </nav>
+
+      {/* Tab 1: Daily Receipt + Micro-level summary + Math Red-Flag Checklist */}
+      {subTab === 'receipt' && (
+        <div className="parent-section-stack">
+          {/* Today's Micro-level Summary */}
+          <section className="card">
+            <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Star size={20} color="#d97706" fill="#f59e0b" /> 今日微关战报摘要（{dateKey}）
+            </h3>
+            <div className="parent-stat-strip">
+              <div className="parent-stat-tile">
+                <div className="parent-stat-lbl">今日通关微关</div>
+                <div className="parent-stat-val">
+                  {todayClearedIds.length} / {dailyTarget} 关
+                </div>
+              </div>
+              <div className="parent-stat-tile">
+                <div className="parent-stat-lbl">全图累计通关</div>
+                <div className="parent-stat-val">
+                  {totalClearedLevels} / {ALL_LEVEL_NODES.length} 关
+                </div>
+              </div>
+              <div className="parent-stat-tile">
+                <div className="parent-stat-lbl">当前能量钱包</div>
+                <div className="parent-stat-val">
+                  🪙 {state.wallet.coins} · ★ {state.wallet.goldStars}
+                </div>
+              </div>
+            </div>
+
+            {todayClearedIds.length > 0 ? (
+              <div className="parent-today-levels">
+                {todayClearedIds.map((lvlId) => {
+                  const node = LEVEL_BY_ID[lvlId];
+                  const prog = state.levelProgress?.[lvlId];
+                  const label = node
+                    ? node.title
+                    : lvlId.startsWith('revenge-')
+                      ? '⚡ 顺路复仇星点'
+                      : lvlId;
+                  return (
+                    <span key={lvlId} className="parent-level-chip">
+                      <span>{label}</span>
+                      {prog && <strong>{'★'.repeat(prog.stars)}</strong>}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : (
+              <p style={{ margin: '10px 0 0', color: 'var(--ink-sub)', fontSize: '0.9em' }}>
+                今日暂未完成微关记录。每完成 1 关后，这里和下方回执校验码都会实时汇总。
+              </p>
+            )}
+          </section>
+
+          {/* Math Red-Flag Evening Walkthrough Checklist */}
+          <section
+            className="card parent-math-help-card"
+            data-testid="parent-math-help-list"
+          >
+            <div className="star-section-head">
+              <h3 className="star-section-title" style={{ color: '#991b1b' }}>
+                <Pin size={19} color="#dc2626" /> 数学「📌 红标签晚间抽查」清单（{mathHelpItems.length} 题）
+              </h3>
+              <span className="star-section-meta">讲完一道勾选移出，不熬夜全讲</span>
+            </div>
+
+            {mathHelpItems.length === 0 ? (
+              <p style={{ margin: '6px 0 0', color: 'var(--ink-sub)', fontSize: '0.92em' }}>
+                当前没有贴红标签的数学卡壳题，今晚抽查 2 道已做对题目的草稿过程即可。
+              </p>
+            ) : (
+              <div className="math-help-list">
+                {mathHelpItems.map(({ id, question }) => (
+                  <div key={id} className="math-help-item">
+                    <div className="math-help-body">
+                      <div className="math-help-badges">
+                        <span className="badge badge-due">
+                          {question ? getQuestionPaperBadge(question) : id}
+                        </span>
+                        {question?.tag && (
+                          <span className="badge badge-section">{question.tag}</span>
+                        )}
+                      </div>
+                      <div className="math-help-prompt">
+                        {question ? (
+                          <MathText text={question.prompt} />
+                        ) : (
+                          <span>题号：{id}</span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      data-testid={`btn-resolve-math-help-${id}`}
+                      onClick={() => onToggleMathHelp(id)}
+                    >
+                      <Check size={17} /> 已讲完移除
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Reused tamper-evident Daily Receipt + 15-min Audit Script */}
+          <ReceiptView state={state} dateKey={dateKey} />
+        </div>
+      )}
+
+      {/* Tab 2: Wish Approval + Schedule Settings + Wishlist Management */}
+      {subTab === 'wishes' && (
+        <div className="parent-section-stack">
+          {parentNotice && (
+            <div className="feedback-banner info" style={{ marginTop: 0 }}>
+              {parentNotice}
+            </div>
+          )}
+
+          {/* Pending Wish Request Queue */}
+          <section className="card" data-testid="parent-wish-requests">
+            <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Gift size={20} color="#d97706" /> 待审批心愿申请队列（{pendingRequests.length}）
+            </h3>
+            {pendingRequests.length === 0 ? (
+              <p style={{ margin: 0, color: 'var(--ink-sub)' }}>
+                暂无待审批的心愿申请。孩子在「我的星屋」达标并点击申请后，会立刻出现在这里。
+              </p>
+            ) : (
+              <div className="wish-req-list">
+                {pendingRequests.map((req) => (
+                  <div key={req.id} className="wish-req-card">
+                    <div className="wish-req-info">
+                      <div className="wish-req-title">{req.wishTitle}</div>
+                      <div className="wish-req-meta">
+                        申请日期：{req.dateKey} · 需扣除{' '}
+                        {req.costStars > 0 ? `★ ${req.costStars} 金星 ` : ''}
+                        {req.costCoins > 0 ? `🪙 ${req.costCoins} 能量币` : ''}
+                      </div>
+                    </div>
+                    <div className="wish-req-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        data-testid={`btn-approve-wish-${req.id}`}
+                        onClick={() => onApproveWishRequest(req.id)}
+                      >
+                        <Check size={17} /> 批准核销
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        data-testid={`btn-reject-wish-${req.id}`}
+                        onClick={() => onRejectWishRequest(req.id)}
+                      >
+                        <X size={17} /> 驳回
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Study Schedule & Mode Toggles */}
+          <section className="card">
+            <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <SlidersHorizontal size={20} color="#0f766e" /> 探险节奏与复习模式设置
+            </h3>
+
+            <div className="setting-toggle-list">
+              <div className="setting-toggle-row">
+                <div>
+                  <div className="setting-toggle-title">自由跳关模式（期中 / 期末复习用）</div>
+                  <div className="setting-toggle-desc">
+                    开启后，所有 6 科全部探险微关与守关 Boss 均可自由点开查漏；关闭后按主线循序解锁。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(state.settings.freeJumpUnlocked)}
+                  className={`btn ${state.settings.freeJumpUnlocked ? 'btn-primary' : 'btn-ghost'}`}
+                  data-testid="toggle-free-jump"
+                  onClick={() =>
+                    onUpdateSettings({ freeJumpUnlocked: !state.settings.freeJumpUnlocked })
+                  }
+                >
+                  {state.settings.freeJumpUnlocked ? '已开启 · 自由跳关 ✓' : '已关闭 · 循序解锁'}
+                </button>
+              </div>
+
+              <div className="setting-toggle-row">
+                <div>
+                  <div className="setting-toggle-title">每日轻目标关数（达标点亮今日真懂金星）</div>
+                  <div className="setting-toggle-desc">
+                    当前设置：每日完成 <strong>{dailyTarget}</strong> 关即可点亮今日真懂金星（每关约 5 分钟）。
+                  </div>
+                </div>
+                <div className="target-choice-group">
+                  {DAILY_TARGET_OPTIONS.map((num) => (
+                    <button
+                      key={num}
+                      type="button"
+                      data-testid={`daily-target-${num}`}
+                      className={`btn ${dailyTarget === num ? 'btn-primary' : 'btn-ghost'}`}
+                      onClick={() => onUpdateSettings({ dailyLevelTarget: num })}
+                    >
+                      {num} 关
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-toggle-row">
+                <div>
+                  <div className="setting-toggle-title">
+                    本周容错盾牌（{state.weeklyShield.weekKey} · 剩余 {state.weeklyShield.remaining} / 1 面）
+                  </div>
+                  <div className="setting-toggle-desc">
+                    仅由家长评估后启用：某天状态不佳差一点达标时，可补点亮 1 颗今日金星，每周一自动补满。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-amber"
+                  data-testid="btn-parent-use-shield"
+                  disabled={
+                    state.weeklyShield.remaining <= 0 ||
+                    Boolean(state.dailyRecords[dateKey]?.goldStarAwarded)
+                  }
+                  onClick={onUseShield}
+                >
+                  <Shield size={17} /> 启用本周容错盾
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Wishlist CRUD (migrated from RewardCenter) */}
+          <section className="card">
+            <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Gift size={20} color="#0f766e" /> 心愿单管理（孩子端仅可查看进度与申请）
+            </h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {state.wishlist.map((w) => (
+                <div key={w.id} className="wish-manage-row">
+                  <div>
+                    <div style={{ fontWeight: 800 }}>{w.title}</div>
+                    <div style={{ fontSize: '0.86em', color: 'var(--ink-sub)' }}>
+                      需：{w.costStars > 0 ? `★ ${w.costStars} 金星 ` : ''}
+                      {w.costCoins > 0 ? `🪙 ${w.costCoins} 能量币` : ''} · {w.note}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    aria-label={`删除 ${w.title}`}
+                    onClick={() => onDeleteWish(w.id)}
+                  >
+                    <Trash2 size={16} /> 删除
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={handleCreateWish}
+              style={{
+                marginTop: 16,
+                paddingTop: 14,
+                borderTop: '1.5px dashed var(--border-soft)',
+              }}
+            >
+              <div style={{ fontWeight: 700, marginBottom: 8 }}>新增心愿项：</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                <input
+                  type="text"
+                  className="text-input"
+                  style={{ flex: '2 1 220px', minHeight: 48 }}
+                  placeholder="心愿名称（如：周末打排球＋喝奶茶）"
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                />
+                <input
+                  type="text"
+                  className="text-input"
+                  style={{ flex: '2 1 180px', minHeight: 48 }}
+                  placeholder="备注约定（选填）"
+                  value={newNote}
+                  onChange={(e) => setNewNote(e.target.value)}
+                />
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  金星：
+                  <input
+                    type="number"
+                    min={0}
+                    max={20}
+                    value={newStars}
+                    onChange={(e) => setNewStars(Number(e.target.value))}
+                    style={{
+                      width: 68,
+                      minHeight: 48,
+                      padding: '4px 8px',
+                      borderRadius: 10,
+                      border: '1.5px solid #cbd5e1',
+                    }}
+                  />
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  能量币：
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    step={10}
+                    value={newCoins}
+                    onChange={(e) => setNewCoins(Number(e.target.value))}
+                    style={{
+                      width: 82,
+                      minHeight: 48,
+                      padding: '4px 8px',
+                      borderRadius: 10,
+                      border: '1.5px solid #cbd5e1',
+                    }}
+                  />
+                </label>
+                <button type="submit" className="btn btn-primary" disabled={!newTitle.trim()}>
+                  <Plus size={16} /> 添加心愿
+                </button>
+              </div>
+            </form>
+
+            {(state.redemptions.length > 0 || processedRequests.length > 0) && (
+              <div className="wish-history-box" style={{ marginTop: 16 }}>
+                <div className="wish-history-title">近期核销与审批记录</div>
+                {state.redemptions.slice(0, 6).map((r) => (
+                  <div key={r.id} className="wish-history-row">
+                    <span>
+                      ✓ {r.dateKey} · <strong>{r.rewardTitle}</strong>
+                    </span>
+                    <span className="wish-history-cost">
+                      {r.costStars > 0 ? `★${r.costStars} ` : ''}
+                      {r.costCoins > 0 ? `🪙${r.costCoins}` : ''}
+                    </span>
+                  </div>
+                ))}
+                {processedRequests
+                  .filter((r) => r.status === 'rejected')
+                  .slice(0, 4)
+                  .map((r) => (
+                    <div key={r.id} className="wish-history-row">
+                      <span>
+                        ✕ {r.dateKey} · {r.wishTitle}（已驳回）
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* Tab 3: Full 66-KP Reference Dictionary (reuses KnowledgeHub) */}
+      {subTab === 'knowledge' && (
+        <KnowledgeHub
+          knowledgePoints={ALL_KNOWLEDGE_POINTS}
+          allQuestions={ALL_QUESTIONS}
+          occlusionsByDiagram={OCCLUSION_BY_DIAGRAM_ID}
+          svgByDiagram={OCCLUSION_SVGS}
+          fsrsCards={state.fsrsCards}
+          practiceNotice={practiceNotice}
+          onStartPractice={onStartPractice}
+        />
+      )}
+
+      {/* Tab 4: Change 4-digit Parent PIN + SettingsBackup (large text, sound, backup, iPad guide) */}
+      {subTab === 'settings' && (
+        <div className="parent-section-stack">
+          <section className="card">
+            <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <KeyRound size={20} color="#0f766e" /> 修改 4 位家长密码
+            </h3>
+            <p style={{ marginTop: 0, color: 'var(--ink-sub)', fontSize: '0.9em' }}>
+              默认初始码为 <code>{DEFAULT_PARENT_PIN}</code>。密码仅在本地计算不可逆摘要保存，绝不写入明文。
+            </p>
+            <form onSubmit={handlePinSubmit} className="pin-change-form">
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                className="text-input pin-change-input"
+                placeholder="当前 4 位密码"
+                value={oldPin}
+                onChange={(e) => {
+                  setOldPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                  setPinMsg(null);
+                }}
+              />
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                className="text-input pin-change-input"
+                placeholder="新 4 位密码"
+                value={newPin}
+                onChange={(e) => {
+                  setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                  setPinMsg(null);
+                }}
+              />
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                className="text-input pin-change-input"
+                placeholder="确认新密码"
+                value={confirmPin}
+                onChange={(e) => {
+                  setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                  setPinMsg(null);
+                }}
+              />
+              <button
+                type="submit"
+                className="btn btn-primary"
+                data-testid="btn-save-parent-pin"
+                disabled={oldPin.length !== 4 || newPin.length !== 4 || confirmPin.length !== 4}
+              >
+                保存新密码
+              </button>
+            </form>
+            {pinMsg && (
+              <div className={`feedback-banner ${pinMsg.ok ? 'ok' : 'err'}`}>
+                {pinMsg.text}
+              </div>
+            )}
+          </section>
+
+          <SettingsBackup
+            state={state}
+            onUpdateSettings={onUpdateSettings}
+            onRestoreState={onRestoreState}
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default ParentCenter;

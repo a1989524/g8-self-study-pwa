@@ -277,6 +277,141 @@ export interface AppSettings {
   rotateBlockMode: 'history' | 'physics' | 'biogeo_review';
   dailyEntertainmentMins: number;
   weeklyStarTarget: number;
+  /** Parent-unlocked free level jump across all stations */
+  freeJumpUnlocked?: boolean;
+  /** Daily standard-level target for earning the daily Gold Star (default: 6) */
+  dailyLevelTarget?: number;
+}
+
+export type QuestSubjectTab =
+  | 'bio'
+  | 'geo'
+  | 'english'
+  | 'chinese'
+  | 'math'
+  | 'hist_phys';
+
+export type LevelNodeKind = 'lesson' | 'boss';
+
+export interface LevelNode {
+  id: string;
+  subject: QuestSubjectTab;
+  stationId: string;
+  stationTitle: string;
+  indexInStation: number;
+  globalIndex: number;
+  title: string;
+  subtitle: string;
+  estMinutes: number;
+  kind: LevelNodeKind;
+  kpId?: string;
+  diagramIds?: string[];
+  questionIds: string[];
+  physicsTaskId?: string;
+  mathPaperCode?: string;
+  mathPart?: 1 | 2 | 3;
+  unitIndex?: number;
+}
+
+export interface MilestoneChest {
+  id: string;
+  subject: QuestSubjectTab;
+  stationId: string;
+  afterLevelId: string;
+  title: string;
+  coins: number;
+  requiredLevelIds: string[];
+}
+
+export interface StationGroup {
+  id: string;
+  subject: QuestSubjectTab;
+  order: number;
+  title: string;
+  subtitle: string;
+  accent: string;
+  levels: LevelNode[];
+  chests: MilestoneChest[];
+  bossLevel?: LevelNode;
+}
+
+export interface LevelProgressRecord {
+  levelId: string;
+  stars: 0 | 1 | 2 | 3;
+  bestAccuracyPct: number;
+  completedCount: number;
+  lastPlayedAt: string;
+}
+
+export interface WishRequestRecord {
+  id: string;
+  wishId: string;
+  wishTitle: string;
+  costStars: number;
+  costCoins: number;
+  requestedAt: string;
+  dateKey: string;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+export interface SavedQuestSession {
+  levelId: string;
+  phase: 'learn' | 'play' | 'challenge';
+  stepIndex: number;
+  answersSoFar: Record<string, boolean>;
+  wrongIds: string[];
+  startedAt: string;
+  savedAt: string;
+}
+
+export interface MathFormulaTip {
+  id: string;
+  matchTags: string[];
+  title: string;
+  coreFormula: string;
+  toyExample: string;
+  firstStepHint: string;
+  avoidTrap: string;
+}
+
+export interface HistoryTimelineCard {
+  unitKey: string;
+  title: string;
+  events: Array<{
+    year: string;
+    event: string;
+    takeaway: string;
+  }>;
+}
+
+export interface ChineseGuideCard {
+  id: string;
+  title: string;
+  bullets: string[];
+  mnemonic: string;
+}
+
+export interface TwinContrastDeck {
+  id: string;
+  subject: BioGeoSubject;
+  title: string;
+  leftLabel: string;
+  rightLabel: string;
+  items: Array<{
+    id: string;
+    text: string;
+    side: 'left' | 'right';
+    why: string;
+  }>;
+}
+
+export interface SubjectMasterySummary {
+  total: number;
+  unseen: number;
+  learning: number;
+  familiar: number;
+  mastered: number;
+  pct: number;
 }
 
 export interface StoredCardRecord {
@@ -305,4 +440,22 @@ export interface AppStateV1 {
   dailyRecords: Record<string, DailyRecord>;
   wishlist: WishRewardItem[];
   redemptions: RedemptionRecord[];
+  /** Salted FNV-1a hash of the 4-digit parent PIN (never stores plaintext) */
+  parentPinHash?: string;
+  /** ISO timestamp when the parent PIN was reset via forgot-PIN flow (audit alert in ParentCenter) */
+  parentPinResetAt?: string;
+  /** Per-level mastery stars, best accuracy, and clear count */
+  levelProgress?: Record<string, LevelProgressRecord>;
+  /** Claimed milestone chest IDs (idempotent) */
+  claimedChests?: string[];
+  /** Child-submitted wish requests awaiting parent approval */
+  wishRequests?: WishRequestRecord[];
+  /** Math question IDs pinned with red-flag for evening 7-min parent walkthrough */
+  mathHelpIds?: string[];
+  /** Paused mid-level checkpoint for seamless resume */
+  savedSession?: SavedQuestSession | null;
+  /** Last visited subject tab on the QuestMap */
+  lastActiveSubject?: QuestSubjectTab;
+  /** Distinct level IDs cleared per local dateKey (YYYY-MM-DD) */
+  dailyLevelsCleared?: Record<string, string[]>;
 }

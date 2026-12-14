@@ -3,7 +3,10 @@ import type {
   BlockSessionResult,
   DailyReceipt,
   DailyRecord,
+  LevelProgressRecord,
+  QuestSubjectTab,
   StudyBlockId,
+  WishRequestRecord,
 } from './types';
 
 export const MAIN_BLOCK_IDS: StudyBlockId[] = [
@@ -23,27 +26,56 @@ export const ALL_BLOCK_IDS: StudyBlockId[] = [
 ];
 
 const RECEIPT_SALT = 'G8-SELFSTUDY-V1-2026';
+const BLIND_GUESS_MS_THRESHOLD = 1500;
+const DEFAULT_DAILY_LEVEL_TARGET = 6;
 
 /**
- * Anti-gaming blind-guess circuit breaker:
- * Triggered if >=3 consecutive first-try submissions were <2000ms OR first-try accuracy <50%.
+ * Anti-gaming blind-guess detector (anti-frustration edition):
+ * NEVER penalizes genuine low accuracy (< 50%) when the student is thinking!
+ * Triggered ONLY when >= 3 consecutive submissions are < 1500ms
+ * (if `firstTryCorrectFlags` is provided, only when those >= 3 consecutive fast submissions are also wrong).
  */
 export function detectBlindGuess(
   elapsedMsList: number[],
-  firstTryCorrectCount: number,
-  totalQuestions: number
+  _firstTryCorrectCount: number,
+  totalQuestions: number,
+  firstTryCorrectFlags?: boolean[]
 ): boolean {
-  if (totalQuestions <= 0) return false;
+  if (totalQuestions <= 0 || elapsedMsList.length < 3) return false;
+  const hasFlags = Array.isArray(firstTryCorrectFlags) && firstTryCorrectFlags.length > 0;
   let fastStreak = 0;
-  for (const ms of elapsedMsList) {
-    if (ms < 2000) {
+  for (let i = 0; i < elapsedMsList.length; i++) {
+    const ms = elapsedMsList[i] ?? Number.POSITIVE_INFINITY;
+    const isFast = ms < BLIND_GUESS_MS_THRESHOLD;
+    const isWrong = hasFlags ? firstTryCorrectFlags[i] === false : true;
+    if (isFast && isWrong) {
       fastStreak++;
       if (fastStreak >= 3) return true;
     } else {
       fastStreak = 0;
     }
   }
-  return firstTryCorrectCount / totalQuestions < 0.5;
+  return false;
+}
+
+/**
+ * Compute anti-frustration 1-3 level stars:
+ * - Guaranteed 1 star for completing the level
+ * - 2 stars when firstTryAccuracyPct >= 80 && skippedCount === 0
+ * - 3 stars when firstTryAccuracyPct >= 95 && usedHintsCount === 0 && skippedCount === 0
+ */
+export function computeLevelStars(
+  firstTryAccuracyPct: number,
+  usedHintsCount: number,
+  skippedCount: number
+): 1 | 2 | 3 {
+  if (firstTryAccuracyPct >= 95 && usedHintsCount === 0 && skippedCount === 0) {
+    return 3;
+  }
+  if (firstTryAccuracyPct >= 80 && skippedCount === 0) {
+    return 2;
+  }
+  return 1;
 }
 
 export function computeBlockCoins(params: {
@@ -115,7 +147,7 @@ export function applyBlockCompletion(
   };
 
   const clearedBlocks = Object.values(nextBlockResults).filter((r) => r && r.cleared);
-  const nextDailyCoins = clearedBlocks.reduce((acc, r) => acc + (r?.coinsAwarded ?? 0), 0);
+  const nextDailyCoins = prevDaily.totalCoinsEarned + deltaCoins;
   const nextActiveMinutes = Math.max(
     prevDaily.activeMinutes,
     Math.round(
@@ -148,6 +180,319 @@ export function applyBlockCompletion(
       ...state.dailyRecords,
       [result.dateKey]: nextDaily,
     },
+  };
+}
+
+export interface LevelCompletionPayload {
+  levelId: string;
+  subject: QuestSubjectTab;
+  blockId: StudyBlockId;
+  dateKey: string;
+  startedAt: string;
+  completedAt: string;
+  durationSec: number;
+  totalQuestions: number;
+  firstTryCorrectCount: number;
+  firstTryWrongIds: string[];
+  usedHintsCount: number;
+  skippedCount: number;
+  isRevenge?: boolean;
+}
+
+export interface LevelCompletionOutcome {
+  state: AppStateV1;
+  starsEarned: 1 | 2 | 3;
+  coinsAwarded: number;
+  isFirstClear: boolean;
+  dailyLevelsCount: number;
+}
+
+export function applyLevelCompletion(
+  state: AppStateV1,
+  payload: LevelCompletionPayload
+): LevelCompletionOutcome {
+  const safeTotal = Math.max(0, payload.totalQuestions);
+  const safeCorrect = Math.max(0, Math.min(safeTotal, payload.firstTryCorrectCount));
+  const accuracyPct = safeTotal > 0 ? Math.round((safeCorrect / safeTotal) * 100) : 100;
+  const starsEarned = computeLevelStars(accuracyPct, payload.usedHintsCount, payload.skippedCount);
+
+  const prevProgressMap = state.levelProgress ?? {};
+  const prevProgress = prevProgressMap[payload.levelId];
+  const isFirstClear = !prevProgress || prevProgress.completedCount === 0;
+
+  // Anti-farming: only first-ever clear of a level awards coins; replays award 0 coins
+  const coinsAwarded = isFirstClear
+    ? 8 + (starsEarned === 3 ? 4 : 0) + (payload.isRevenge ? 6 : 0)
+    : 0;
+
+  const nextLevelRecord: LevelProgressRecord = {
+    levelId: payload.levelId,
+    stars: prevProgress
+      ? (Math.max(prevProgress.stars, starsEarned) as 0 | 1 | 2 | 3)
+      : starsEarned,
+    bestAccuracyPct: prevProgress
+      ? Math.max(prevProgress.bestAccuracyPct, accuracyPct)
+      : accuracyPct,
+    completedCount: (prevProgress?.completedCount ?? 0) + 1,
+    lastPlayedAt: payload.completedAt,
+  };
+
+  const prevDailyLevelsMap = state.dailyLevelsCleared ?? {};
+  const prevDailyLevels = prevDailyLevelsMap[payload.dateKey] ?? [];
+  const alreadyClearedToday = prevDailyLevels.includes(payload.levelId);
+  const nextDailyLevels = alreadyClearedToday
+    ? prevDailyLevels
+    : [...prevDailyLevels, payload.levelId];
+  const dailyLevelsCount = nextDailyLevels.length;
+
+  // Aggregate into dailyRecords[dateKey] so ParentCenter's DailyReceipt & checksum stay 100% live
+  const prevDaily = state.dailyRecords[payload.dateKey] ?? createEmptyDailyRecord(payload.dateKey);
+  const prevBlock = prevDaily.blockResults[payload.blockId];
+  const safeDuration = Math.max(0, payload.durationSec);
+  const incomingWrongIds = Array.from(new Set(payload.firstTryWrongIds)).sort();
+
+  let mergedBlock: BlockSessionResult;
+  if (!prevBlock) {
+    mergedBlock = {
+      blockId: payload.blockId,
+      dateKey: payload.dateKey,
+      startedAt: payload.startedAt,
+      completedAt: payload.completedAt,
+      durationSec: safeDuration,
+      totalQuestions: safeTotal,
+      firstTryCorrectCount: safeCorrect,
+      firstTryWrongIds: incomingWrongIds,
+      isT1ReviewBonus: Boolean(payload.isRevenge),
+      blindGuessTriggered: false,
+      cleared: true,
+      coinsAwarded,
+    };
+  } else if (alreadyClearedToday) {
+    // Same-day replay of an already-cleared level: keep duration & union mistakes without washing out accuracy
+    mergedBlock = {
+      ...prevBlock,
+      completedAt: payload.completedAt,
+      durationSec: prevBlock.durationSec + safeDuration,
+      firstTryWrongIds: Array.from(
+        new Set([...prevBlock.firstTryWrongIds, ...incomingWrongIds])
+      ).sort(),
+      cleared: true,
+    };
+  } else {
+    // Distinct level cleared in the same subject/block today: cleanly accumulate stats & coins
+    mergedBlock = {
+      ...prevBlock,
+      completedAt: payload.completedAt,
+      durationSec: prevBlock.durationSec + safeDuration,
+      totalQuestions: prevBlock.totalQuestions + safeTotal,
+      firstTryCorrectCount: prevBlock.firstTryCorrectCount + safeCorrect,
+      firstTryWrongIds: Array.from(
+        new Set([...prevBlock.firstTryWrongIds, ...incomingWrongIds])
+      ).sort(),
+      isT1ReviewBonus: prevBlock.isT1ReviewBonus || Boolean(payload.isRevenge),
+      cleared: true,
+      coinsAwarded: prevBlock.coinsAwarded + coinsAwarded,
+    };
+  }
+
+  const nextBlockResults = {
+    ...prevDaily.blockResults,
+    [payload.blockId]: mergedBlock,
+  };
+  const nextDailyCoins = prevDaily.totalCoinsEarned + coinsAwarded;
+  const totalDurationSec = Object.values(nextBlockResults).reduce(
+    (acc, r) => acc + (r?.durationSec ?? 0),
+    0
+  );
+  const computedMinutes = totalDurationSec > 0 ? Math.max(1, Math.round(totalDurationSec / 60)) : 0;
+  const nextActiveMinutes = Math.max(prevDaily.activeMinutes, computedMinutes);
+
+  const dailyTarget = Math.max(1, state.settings.dailyLevelTarget ?? DEFAULT_DAILY_LEVEL_TARGET);
+  const qualifiesForStar = dailyLevelsCount >= dailyTarget;
+  const newlyAwardedStar = qualifiesForStar && !prevDaily.goldStarAwarded;
+
+  const nextDaily: DailyRecord = {
+    ...prevDaily,
+    blockResults: nextBlockResults,
+    totalCoinsEarned: nextDailyCoins,
+    goldStarAwarded: prevDaily.goldStarAwarded || qualifiesForStar,
+    activeMinutes: nextActiveMinutes,
+  };
+
+  const nextState: AppStateV1 = {
+    ...state,
+    updatedAt: new Date().toISOString(),
+    lastActiveSubject: payload.subject,
+    wallet: {
+      coins: state.wallet.coins + coinsAwarded,
+      goldStars: state.wallet.goldStars + (newlyAwardedStar ? 1 : 0),
+      lifetimeCoins: state.wallet.lifetimeCoins + coinsAwarded,
+      lifetimeStars: state.wallet.lifetimeStars + (newlyAwardedStar ? 1 : 0),
+    },
+    levelProgress: {
+      ...prevProgressMap,
+      [payload.levelId]: nextLevelRecord,
+    },
+    dailyLevelsCleared: {
+      ...prevDailyLevelsMap,
+      [payload.dateKey]: nextDailyLevels,
+    },
+    dailyRecords: {
+      ...state.dailyRecords,
+      [payload.dateKey]: nextDaily,
+    },
+  };
+
+  return {
+    state: nextState,
+    starsEarned,
+    coinsAwarded,
+    isFirstClear,
+    dailyLevelsCount,
+  };
+}
+
+export function claimMilestoneChest(
+  state: AppStateV1,
+  chestId: string,
+  coins: number,
+  dateKey: string
+): { ok: boolean; state: AppStateV1; coinsAwarded: number } {
+  const claimed = state.claimedChests ?? [];
+  if (!chestId || claimed.includes(chestId)) {
+    return { ok: false, state, coinsAwarded: 0 };
+  }
+  const safeCoins = Math.max(0, Math.round(coins));
+  const prevDaily = state.dailyRecords[dateKey] ?? createEmptyDailyRecord(dateKey);
+  const nextDaily: DailyRecord = {
+    ...prevDaily,
+    totalCoinsEarned: prevDaily.totalCoinsEarned + safeCoins,
+  };
+
+  return {
+    ok: true,
+    coinsAwarded: safeCoins,
+    state: {
+      ...state,
+      updatedAt: new Date().toISOString(),
+      claimedChests: [...claimed, chestId],
+      wallet: {
+        ...state.wallet,
+        coins: state.wallet.coins + safeCoins,
+        lifetimeCoins: state.wallet.lifetimeCoins + safeCoins,
+      },
+      dailyRecords: {
+        ...state.dailyRecords,
+        [dateKey]: nextDaily,
+      },
+    },
+  };
+}
+
+export function submitWishRequest(
+  state: AppStateV1,
+  wishId: string,
+  dateKey: string
+): { ok: boolean; state: AppStateV1; reason?: string } {
+  const item = state.wishlist.find((w) => w.id === wishId);
+  if (!item) {
+    return { ok: false, state, reason: '找不到该心愿项。' };
+  }
+  const prevRequests = state.wishRequests ?? [];
+  if (prevRequests.some((r) => r.wishId === wishId && r.status === 'pending')) {
+    return { ok: false, state, reason: '这个心愿已经提交申请啦，正在等家长确认。' };
+  }
+  if (state.wallet.goldStars < item.costStars) {
+    return { ok: false, state, reason: `真懂金星不足（需 ${item.costStars} 颗）。` };
+  }
+  if (state.wallet.coins < item.costCoins) {
+    return { ok: false, state, reason: `能量币不足（需 ${item.costCoins} 币）。` };
+  }
+
+  const req: WishRequestRecord = {
+    id: `WREQ-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+    wishId: item.id,
+    wishTitle: item.title,
+    costStars: item.costStars,
+    costCoins: item.costCoins,
+    requestedAt: new Date().toISOString(),
+    dateKey,
+    status: 'pending',
+  };
+
+  // Never deduct coins/stars or create redemptions on child request!
+  return {
+    ok: true,
+    state: {
+      ...state,
+      updatedAt: new Date().toISOString(),
+      wishRequests: [req, ...prevRequests],
+    },
+  };
+}
+
+export function approveWishRequest(
+  state: AppStateV1,
+  requestId: string,
+  dateKey: string
+): { ok: boolean; state: AppStateV1; reason?: string } {
+  const prevRequests = state.wishRequests ?? [];
+  const target = prevRequests.find((r) => r.id === requestId);
+  if (!target) {
+    return { ok: false, state, reason: '找不到该心愿申请记录。' };
+  }
+  if (target.status !== 'pending') {
+    return { ok: false, state, reason: '该心愿申请已处理，无需重复操作。' };
+  }
+  const redeemed = redeemReward(state, target.wishId, dateKey);
+  if (!redeemed.ok) {
+    return { ok: false, state, reason: redeemed.reason };
+  }
+  const nextRequests = (redeemed.state.wishRequests ?? []).map((r) =>
+    r.id === requestId ? { ...r, status: 'approved' as const } : r
+  );
+  return {
+    ok: true,
+    state: {
+      ...redeemed.state,
+      wishRequests: nextRequests,
+    },
+  };
+}
+
+export function rejectWishRequest(
+  state: AppStateV1,
+  requestId: string
+): { ok: boolean; state: AppStateV1; reason?: string } {
+  const prevRequests = state.wishRequests ?? [];
+  const target = prevRequests.find((r) => r.id === requestId);
+  if (!target) {
+    return { ok: false, state, reason: '找不到该心愿申请记录。' };
+  }
+  if (target.status !== 'pending') {
+    return { ok: false, state, reason: '该心愿申请已处理，无需重复操作。' };
+  }
+  const nextRequests = prevRequests.map((r) =>
+    r.id === requestId ? { ...r, status: 'rejected' as const } : r
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      updatedAt: new Date().toISOString(),
+      wishRequests: nextRequests,
+    },
+  };
+}
+
+export function toggleMathHelpId(state: AppStateV1, questionId: string): AppStateV1 {
+  const prev = state.mathHelpIds ?? [];
+  const exists = prev.includes(questionId);
+  const next = exists ? prev.filter((id) => id !== questionId) : [...prev, questionId];
+  return {
+    ...state,
+    updatedAt: new Date().toISOString(),
+    mathHelpIds: next,
   };
 }
 
@@ -195,11 +540,16 @@ export function buildDailyReceipt(state: AppStateV1, dateKey: string): DailyRece
     new Set(results.flatMap((r) => r.firstTryWrongIds))
   ).sort();
 
+  const dailyTarget = Math.max(1, state.settings.dailyLevelTarget ?? DEFAULT_DAILY_LEVEL_TARGET);
+  const dailyLevelsClearedCount = state.dailyLevelsCleared?.[dateKey]?.length ?? 0;
+
   const unlockedEntertainmentMins =
     totalMainBlocksCleared >= 4 || daily.totalCoinsEarned >= 40
       ? state.settings.dailyEntertainmentMins
       : 0;
-  const unlockedEarlyOff = clearedResults.length >= 6 && daily.totalCoinsEarned >= 65;
+  const unlockedEarlyOff =
+    (clearedResults.length >= 6 && daily.totalCoinsEarned >= 65) ||
+    (dailyLevelsClearedCount >= dailyTarget && daily.goldStarAwarded);
 
   const body: Omit<DailyReceipt, 'checksum'> = {
     dateKey,

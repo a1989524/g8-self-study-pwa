@@ -210,7 +210,7 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
     container.remove();
   });
 
-  it('App 级集成回归：从知识点库完成专测仅同步 FSRS，不污染钱包能量币、6 小时打卡与下班回执校验码', () => {
+  it('App 级集成回归：经家长锁 2026 进入懒加载家长中心 → 全库速查字典完成 DL-K01 专测仅同步 FSRS，不污染钱包与回执校验码', async () => {
     window.localStorage.removeItem(STORAGE_KEY);
     const dateKey = getLocalDateKey();
     const initialState = loadState();
@@ -226,10 +226,33 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
       root.render(React.createElement(App));
     });
 
-    // Navigate to KnowledgeHub -> Geo -> DL-K01 -> L1 sprint (2 L1 questions: GEO-16 fill + GEO-121 mc)
+    // Open ParentGate via top-right discreet button -> enter default PIN 2026 -> await lazy ParentCenter
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="nav-tab-knowledge"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-parent-gate"]')!.click();
     });
+    expect(container.querySelector('[data-testid="parent-gate-modal"]')).not.toBeNull();
+
+    for (const digit of ['2', '0', '2', '6']) {
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>(`[data-testid="pin-key-${digit}"]`)!.click();
+      });
+    }
+
+    // Wait for React.lazy ParentCenter chunk to resolve
+    for (let i = 0; i < 40 && !container.querySelector('[data-testid="parent-center"]'); i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      });
+    }
+    expect(container.querySelector('[data-testid="parent-center"]')).not.toBeNull();
+
+    // Switch to Tab 3: Full Reference Dictionary (KnowledgeHub)
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="parent-tab-knowledge"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="knowledge-hub"]')).not.toBeNull();
+
+    // Navigate to Geo -> DL-K01 -> L1 sprint (2 L1 questions: GEO-16 fill + GEO-121 mc)
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="kh-tab-geo"]')!.click();
     });
@@ -287,7 +310,7 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
       container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
     });
 
-    // Returned to KnowledgeHub with completion notice
+    // Returned to KnowledgeHub inside ParentCenter with completion notice
     expect(container.querySelector('[data-testid="knowledge-hub"]')?.textContent).toContain('专测完成');
 
     const afterState = loadState();

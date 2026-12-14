@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Play, RotateCcw } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Eye, EyeOff, Play, RotateCcw, Sparkles } from 'lucide-react';
 import type { OcclusionQuestion } from '../core/types';
+import { playCorrect, playTap } from '../core/soundEngine';
 
 const CIRCLED_NUMS = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫';
 
@@ -11,6 +12,12 @@ export interface DiagramPreviewProps {
   /** Default true: shows all labeled answers immediately; false starts in self-test mask mode */
   defaultRevealed?: boolean;
   compact?: boolean;
+  /** 'reference' (default) = full legend + 3 action buttons; 'explore' = Zen interactive tap-to-reveal */
+  mode?: 'reference' | 'explore';
+  /** Fired once when all hotspots have been explored in mode="explore" */
+  onAllExplored?: () => void;
+  /** Enable subtle Web Audio tap/chime feedback in explore mode */
+  soundEnabled?: boolean;
 }
 
 export const DiagramPreview: React.FC<DiagramPreviewProps> = ({
@@ -19,16 +26,45 @@ export const DiagramPreview: React.FC<DiagramPreviewProps> = ({
   onStartDiagramDrill,
   defaultRevealed = true,
   compact = false,
+  mode = 'reference',
+  onAllExplored,
+  soundEnabled = false,
 }) => {
-  const [allRevealed, setAllRevealed] = useState<boolean>(defaultRevealed);
+  const [allRevealed, setAllRevealed] = useState<boolean>(
+    mode === 'explore' ? false : defaultRevealed
+  );
   const [revealedNums, setRevealedNums] = useState<number[]>([]);
+  const [activeExploreNum, setActiveExploreNum] = useState<number | null>(null);
+  const exploredFiredRef = useRef<boolean>(false);
 
   useEffect(() => {
-    setAllRevealed(defaultRevealed);
+    setAllRevealed(mode === 'explore' ? false : defaultRevealed);
     setRevealedNums([]);
-  }, [occlusion.id, defaultRevealed]);
+    setActiveExploreNum(null);
+    exploredFiredRef.current = false;
+  }, [occlusion.id, defaultRevealed, mode]);
 
   const toggleSingleHotspot = (num: number) => {
+    if (mode === 'explore') {
+      setActiveExploreNum(num);
+      const isAlready = revealedNums.includes(num);
+      if (isAlready) {
+        playTap(soundEnabled);
+        return;
+      }
+      const next = [...revealedNums, num];
+      setRevealedNums(next);
+      const total = occlusion.hotspots.length;
+      if (total > 0 && next.length >= total && !exploredFiredRef.current) {
+        exploredFiredRef.current = true;
+        playCorrect(soundEnabled, 3);
+        onAllExplored?.();
+      } else {
+        playTap(soundEnabled);
+      }
+      return;
+    }
+
     if (allRevealed) {
       // Clicking a pill in standard view switches to self-test mode with that pill hidden
       setAllRevealed(false);
@@ -50,7 +86,141 @@ export const DiagramPreview: React.FC<DiagramPreviewProps> = ({
     setRevealedNums([]);
   };
 
-  const revealedCount = allRevealed ? occlusion.hotspots.length : revealedNums.length;
+  const totalHotspots = occlusion.hotspots.length;
+  const revealedCount = allRevealed ? totalHotspots : revealedNums.length;
+  const allExploreDone = mode === 'explore' && totalHotspots > 0 && revealedNums.length >= totalHotspots;
+  const activeExploreHotspot =
+    mode === 'explore' && activeExploreNum !== null
+      ? occlusion.hotspots.find((h) => h.num === activeExploreNum) ?? null
+      : null;
+
+  if (mode === 'explore') {
+    return (
+      <div
+        className={`diagram-preview-box diagram-explore-box ${compact ? 'compact' : ''}`}
+        data-testid={`diagram-preview-${occlusion.diagramId}`}
+        data-mode="explore"
+      >
+        <div
+          className="diagram-preview-bar"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+            marginBottom: 10,
+          }}
+        >
+          <strong style={{ fontSize: '1.02em', color: 'var(--ink-main)' }}>
+            {occlusion.diagramTitle}
+          </strong>
+          <span
+            className={`badge ${allExploreDone ? 'badge-done' : 'badge-main'}`}
+            data-testid="explore-progress-badge"
+          >
+            {allExploreDone
+              ? `✨ 全部 ${totalHotspots} 处已点亮！`
+              : `已探秘 ${revealedCount} / ${totalHotspots}`}
+          </span>
+        </div>
+
+        <div className="occlusion-wrap" style={{ marginBottom: 10 }}>
+          <div dangerouslySetInnerHTML={{ __html: svgMarkup }} />
+          {occlusion.hotspots.map((hs) => {
+            const isShown = revealedNums.includes(hs.num);
+            const isSelected = activeExploreNum === hs.num;
+            const circled = CIRCLED_NUMS[hs.num - 1] ?? `#${hs.num}`;
+            const shownPrefix = CIRCLED_NUMS[hs.num - 1] ?? `${hs.num}.`;
+            return (
+              <button
+                key={hs.num}
+                type="button"
+                className={`hotspot-pill ${isShown ? 'solved' : 'explore-pulse'} ${isSelected ? 'active' : ''}`}
+                style={{
+                  left: `${hs.xPct}%`,
+                  top: `${hs.yPct}%`,
+                  ...(isShown
+                    ? {}
+                    : {
+                        background: '#fffbeb',
+                        borderColor: '#f59e0b',
+                        color: '#b45309',
+                      }),
+                }}
+                onClick={() => toggleSingleHotspot(hs.num)}
+                aria-label={
+                  isShown
+                    ? `标号 ${hs.num}：${hs.displayAnswer}`
+                    : `标号 ${hs.num}（点击点亮揭秘）`
+                }
+              >
+                {isShown ? `${shownPrefix} ${hs.displayAnswer}` : circled}
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          className="diagram-explore-reveal-bar"
+          data-testid="explore-reveal-bar"
+          style={{
+            minHeight: 48,
+            padding: '10px 14px',
+            borderRadius: 12,
+            border: `1.5px solid ${allExploreDone ? '#86efac' : '#99f6e4'}`,
+            background: allExploreDone ? '#f0fdf4' : '#f0fdfa',
+            color: 'var(--ink-main)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: '0.95em',
+          }}
+        >
+          {activeExploreHotspot ? (
+            <>
+              <span
+                style={{
+                  fontWeight: 800,
+                  color: '#0f766e',
+                  fontSize: '1.08em',
+                  flexShrink: 0,
+                }}
+              >
+                {CIRCLED_NUMS[activeExploreHotspot.num - 1] ?? `${activeExploreHotspot.num}.`}
+              </span>
+              <span style={{ lineHeight: 1.45 }}>
+                <strong>{activeExploreHotspot.displayAnswer}</strong>
+                {activeExploreHotspot.hint ? (
+                  <span style={{ color: 'var(--ink-sub)' }}> · {activeExploreHotspot.hint}</span>
+                ) : null}
+              </span>
+            </>
+          ) : (
+            <span style={{ color: 'var(--ink-sub)' }}>
+              👆 点击图上闪动的编号气泡，逐个翻开结构名称
+            </span>
+          )}
+        </div>
+
+        {allExploreDone && (
+          <div
+            data-testid="explore-complete-toast"
+            style={{
+              marginTop: 8,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              color: '#15803d',
+              fontWeight: 700,
+              fontSize: '0.9em',
+            }}
+          >
+            <Sparkles size={16} /> 全图探索完成！每个位置的名称都看清楚啦，继续下一步吧！
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

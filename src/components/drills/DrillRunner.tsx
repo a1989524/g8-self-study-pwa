@@ -34,7 +34,7 @@ import { computeBlockCoins, detectBlindGuess } from '../../core/rewardEngine';
 import { OCCLUSION_SVGS } from '../../data/diagrams';
 import { MathText } from '../MathText';
 
-interface DrillRunnerProps {
+export interface DrillRunnerProps {
   blockId: StudyBlockId;
   blockTitle: string;
   paperTip: string;
@@ -99,6 +99,7 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
   const sessionStartRef = useRef<number>(Date.now());
   const itemStartRef = useRef<number>(performance.now());
   const [firstTryElapsed, setFirstTryElapsed] = useState<number[]>([]);
+  const [firstTryCorrectFlags, setFirstTryCorrectFlags] = useState<boolean[]>([]);
   const [firstTryCorrectCount, setFirstTryCorrectCount] = useState(0);
   const [firstTryWrongIds, setFirstTryWrongIds] = useState<string[]>([]);
   const [retryIds, setRetryIds] = useState<string[]>([]);
@@ -202,6 +203,7 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
 
       if (!isRetryRound) {
         setFirstTryElapsed((prev) => [...prev, elapsedMs]);
+        setFirstTryCorrectFlags((prev) => [...prev, passed]);
         if (passed) {
           setFirstTryCorrectCount((c) => c + 1);
         } else {
@@ -275,11 +277,16 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
       return;
     }
 
-    // Finished 100% of items + retry loop -> evaluate blind-guess circuit breaker
+    // Finished 100% of items + retry loop -> evaluate fast-tap pacing nudge
     const blindGuessTriggered =
       skipBlindGuess || (mode === 'practice' && queue.length <= 3)
         ? false
-        : detectBlindGuess(firstTryElapsed, firstTryCorrectCount, queue.length);
+        : detectBlindGuess(
+            firstTryElapsed,
+            firstTryCorrectCount,
+            queue.length,
+            firstTryCorrectFlags
+          );
 
     if (blindGuessTriggered) {
       setBlindGuessBlocked(true);
@@ -316,6 +323,7 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
     retryIds,
     queue,
     firstTryElapsed,
+    firstTryCorrectFlags,
     firstTryCorrectCount,
     isT1ReviewBonus,
     blockId,
@@ -411,21 +419,17 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
     (mode === 'practice' ? '完成专测并同步 FSRS [Enter]' : '完成本块结算能量币 [Enter]');
 
   if (blindGuessBlocked) {
-    const pct = queue.length > 0 ? Math.round((firstTryCorrectCount / queue.length) * 100) : 0;
     return (
       <div className="card" data-testid="blind-guess-modal">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#b45309' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#0f766e' }}>
           <AlertTriangle size={28} />
-          <h2 style={{ margin: 0 }}>先喝口水歇 3 分钟，不着急赶进度！</h2>
+          <h2 style={{ margin: 0 }}>刚才点击太快啦，休息 5 秒看清题干再继续</h2>
         </div>
         <p style={{ marginTop: 12 }}>
-          系统检测到本轮出现<strong>连续 2 秒内快点</strong>或<strong>首作正确率偏低（{pct}%）</strong>。
-          {mode === 'practice'
-            ? '为避免疲劳盲猜造成“假通关”，本次专测暂不计为有效通关，请稍作休息后重新稳稳再练一遍。'
-            : '为避免疲劳盲猜造成“假通关”，本次不发能量币，也不扣分。'}
+          有几道题提交得特别快，先停下来放慢节奏，休息 5 秒看清题干关键词再继续吧。
         </p>
         <p style={{ color: 'var(--ink-sub)' }}>
-          建议起身远眺窗外 2 分钟，拿好纸笔草稿本再重新稳稳闯一次！
+          不用着急赶进度，稳稳读完每一道题，大脑更容易把知识点牢牢记住！
         </p>
         <div style={{ display: 'flex', gap: 12, marginTop: 18 }}>
           <button
@@ -436,6 +440,7 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
               setIndex(0);
               setIsRetryRound(false);
               setFirstTryElapsed([]);
+              setFirstTryCorrectFlags([]);
               setFirstTryCorrectCount(0);
               setFirstTryWrongIds([]);
               setRetryIds([]);
@@ -443,7 +448,7 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
               resetItemState(queue[0]);
             }}
           >
-            <RotateCcw size={18} /> 歇好了，重新稳稳做一遍
+            <RotateCcw size={18} /> 歇好啦，看清题干再练一次
           </button>
           <button className="btn btn-ghost" onClick={onExit}>
             {resolvedExitLabel}

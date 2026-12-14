@@ -6,6 +6,7 @@ dist/
 .env
 .env.*
 *.log
+.codex-temp/
 
 # OS junk
 .DS_Store

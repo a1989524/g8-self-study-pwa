@@ -13,19 +13,30 @@ import {
 } from '../src/core/gradingEngine';
 import {
   detectBlindGuess,
+  computeLevelStars,
   computeBlockCoins,
   buildDailyReceipt,
   verifyReceiptChecksum,
   redeemReward,
   applyBlockCompletion,
+  applyLevelCompletion,
+  claimMilestoneChest,
+  submitWishRequest,
+  approveWishRequest,
+  rejectWishRequest,
+  toggleMathHelpId,
 } from '../src/core/rewardEngine';
 import {
+  DEFAULT_PARENT_PIN,
   createInitialState,
   exportStateJson,
   importStateJson,
   getLocalDateKey,
   getIsoWeekKey,
+  hashParentPin,
+  verifyParentPin,
 } from '../src/core/storage';
+import { getRevengeQueue } from '../src/data/levelMap';
 import type { ChoiceQuestion, FillQuestion, BlockSessionResult } from '../src/core/types';
 
 describe('[FEAT-LOCAL-FSRS] FSRS 间隔重复调度引擎', () => {
@@ -147,10 +158,33 @@ describe('[FEAT-BIOGEO-DRILL & FEAT-CHINESE-DRILL] 确定性判分与偏旁/拼�
 });
 
 describe('[FEAT-REWARD-RECEIPT] 防盲猜熔断、双层奖励与防改回执校验码', () => {
-  it('连续 3 题耗时 <2000ms 或首作率 <50% 触发盲猜熔断且 0 币', () => {
-    expect(detectBlindGuess([1200, 1500, 1800, 5000], 4, 4)).toBe(true);
-    expect(detectBlindGuess([4000, 4500, 5000, 4200], 1, 4)).toBe(true);
-    expect(detectBlindGuess([4000, 1200, 5000, 4200], 3, 4)).toBe(false);
+  it('新防挫败契约：首作率 25% 认真作答绝不触发盲猜或清零金币；仅连续 ≥3 题 <1500ms（传 flags 时且均答错）触发温和熔断', () => {
+    // Genuine slow/thoughtful thinking with 25% accuracy -> MUST NOT trigger blind guess or zero coins
+    const genuineLowAcc = detectBlindGuess([4000, 4500, 5000, 4200], 1, 4, [true, false, false, false]);
+    expect(genuineLowAcc).toBe(false);
+    expect(detectBlindGuess([4000, 4500, 5000, 4200], 1, 4)).toBe(false);
+
+    const earnedCoins = computeBlockCoins({
+      cleared: true,
+      blindGuessTriggered: genuineLowAcc,
+      firstTryCorrectCount: 1,
+      totalQuestions: 4,
+      isT1ReviewBonus: false,
+    });
+    expect(earnedCoins).toBe(10);
+
+    // 3 consecutive submissions strictly < 1500ms (without flags) -> triggers
+    expect(detectBlindGuess([1200, 1499, 1100, 5000], 4, 4)).toBe(true);
+    // Boundary: exactly 1500ms is NOT < 1500ms
+    expect(detectBlindGuess([1500, 1500, 1500], 0, 3)).toBe(false);
+    // Non-consecutive fast submissions -> does NOT trigger
+    expect(detectBlindGuess([1200, 1200, 3000, 1200], 0, 4, [false, false, false, false])).toBe(false);
+    // With flags: 3 fast submissions that are ALL CORRECT -> does NOT trigger (confident fast student!)
+    expect(detectBlindGuess([900, 1100, 1000, 4000], 4, 4, [true, true, true, true])).toBe(false);
+    // With flags: 2 fast wrong + 1 fast right + 2 fast wrong -> streak broken, does NOT trigger
+    expect(detectBlindGuess([900, 1100, 1000, 950, 900], 1, 5, [false, false, true, false, false])).toBe(false);
+    // With flags: 3 consecutive fast AND all wrong -> triggers gentle circuit breaker
+    expect(detectBlindGuess([4000, 1200, 1100, 900], 1, 4, [true, false, false, false])).toBe(true);
 
     const zeroCoins = computeBlockCoins({
       cleared: true,
@@ -331,5 +365,385 @@ describe('[FEAT-LOCAL-FSRS] 本地状态备份导出与校验恢复', () => {
     const d = new Date(2026, 11, 14, 8, 30, 0);
     expect(getLocalDateKey(d)).toBe('2026-12-14');
     expect(getIsoWeekKey(d)).toMatch(/^2026-W\d{2}$/);
+  });
+
+  it('旧版 V1 JSON 备份样本（不含所有风格 A 新增字段）100% 无损通过 importStateJson', () => {
+    const legacyV1Sample = JSON.stringify({
+      schemaVersion: 1,
+      updatedAt: '2026-12-10T18:30:00.000Z',
+      settings: {
+        largeText: true,
+        soundEnabled: false,
+        speechRate: 0.8,
+        selectedMathPaper: 'V03',
+        bioGeoDayMode: 'geo',
+        rotateBlockMode: 'physics',
+        dailyEntertainmentMins: 45,
+        weeklyStarTarget: 4,
+      },
+      wallet: {
+        coins: 85,
+        goldStars: 3,
+        lifetimeCoins: 240,
+        lifetimeStars: 7,
+      },
+      weeklyShield: {
+        weekKey: '2026-W50',
+        remaining: 1,
+      },
+      fsrsCards: {
+        'BIO-01': {
+          questionId: 'BIO-01',
+          subject: 'bio',
+          wrongCount: 2,
+          card: {
+            due: '2026-12-15T08:00:00.000Z',
+            stability: 2.5,
+            difficulty: 5.2,
+            elapsed_days: 1,
+            scheduled_days: 3,
+            reps: 2,
+            lapses: 1,
+            state: 2,
+            last_review: '2026-12-12T08:00:00.000Z',
+          },
+        },
+      },
+      dailyRecords: {
+        '2026-12-10': {
+          dateKey: '2026-12-10',
+          blockResults: {
+            block1_biogeo: {
+              blockId: 'block1_biogeo',
+              dateKey: '2026-12-10',
+              startedAt: '2026-12-10T09:00:00.000Z',
+              completedAt: '2026-12-10T09:30:00.000Z',
+              durationSec: 1800,
+              totalQuestions: 10,
+              firstTryCorrectCount: 8,
+              firstTryWrongIds: ['BIO-01', 'BIO-02'],
+              isT1ReviewBonus: false,
+              blindGuessTriggered: false,
+              cleared: true,
+              coinsAwarded: 15,
+            },
+          },
+          totalCoinsEarned: 15,
+          goldStarAwarded: false,
+          usedWeeklyShield: false,
+          physicsCheckedIds: ['PHYS-01'],
+          activeMinutes: 30,
+        },
+      },
+      wishlist: [
+        {
+          id: 'wish-legacy-1',
+          title: '老备份自定义心愿',
+          costStars: 2,
+          costCoins: 20,
+          note: '保留验证',
+        },
+      ],
+      redemptions: [
+        {
+          id: 'RDM-LEGACY-1',
+          dateKey: '2026-12-09',
+          rewardTitle: '已兑现历史心愿',
+          costStars: 1,
+          costCoins: 10,
+        },
+      ],
+    });
+
+    const parsed = importStateJson(legacyV1Sample, new Date('2026-12-14T09:00:00+08:00'));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    // 100% lossless preservation of legacy fields
+    expect(parsed.state.schemaVersion).toBe(1);
+    expect(parsed.state.wallet).toEqual({
+      coins: 85,
+      goldStars: 3,
+      lifetimeCoins: 240,
+      lifetimeStars: 7,
+    });
+    expect(parsed.state.settings.selectedMathPaper).toBe('V03');
+    expect(parsed.state.settings.soundEnabled).toBe(false);
+    expect(parsed.state.settings.dailyEntertainmentMins).toBe(45);
+    expect(parsed.state.fsrsCards['BIO-01']?.wrongCount).toBe(2);
+    expect(parsed.state.fsrsCards['BIO-01']?.card.due instanceof Date).toBe(true);
+    expect(parsed.state.dailyRecords['2026-12-10']?.totalCoinsEarned).toBe(15);
+    expect(parsed.state.dailyRecords['2026-12-10']?.physicsCheckedIds).toEqual(['PHYS-01']);
+    expect(parsed.state.wishlist[0]?.title).toBe('老备份自定义心愿');
+    expect(parsed.state.redemptions[0]?.id).toBe('RDM-LEGACY-1');
+
+    // Clean defaults hydrated for all new Style A fields
+    expect(parsed.state.settings.freeJumpUnlocked).toBe(false);
+    expect(parsed.state.settings.dailyLevelTarget).toBe(6);
+    expect(verifyParentPin(DEFAULT_PARENT_PIN, parsed.state.parentPinHash)).toBe(true);
+    expect(parsed.state.levelProgress).toEqual({});
+    expect(parsed.state.claimedChests).toEqual([]);
+    expect(parsed.state.wishRequests).toEqual([]);
+    expect(parsed.state.mathHelpIds).toEqual([]);
+    expect(parsed.state.savedSession).toBeNull();
+    expect(parsed.state.lastActiveSubject).toBe('bio');
+    expect(parsed.state.dailyLevelsCleared).toEqual({});
+  });
+});
+
+describe('[STYLE-A-QUEST] 微关星级、防刷币汇总、宝箱幂等、心愿审批、红标签与家长 PIN 哈希', () => {
+  it('computeLevelStars 严格遵守完成保底 1 星 / ≥80% 无跳 2 星 / ≥95% 零线索零跳 3 星', () => {
+    expect(computeLevelStars(0, 5, 3)).toBe(1);
+    expect(computeLevelStars(25, 0, 0)).toBe(1);
+    expect(computeLevelStars(79, 0, 0)).toBe(1);
+    expect(computeLevelStars(95, 0, 1)).toBe(1);
+
+    expect(computeLevelStars(80, 0, 0)).toBe(2);
+    expect(computeLevelStars(94, 0, 0)).toBe(2);
+    expect(computeLevelStars(100, 1, 0)).toBe(2);
+
+    expect(computeLevelStars(95, 0, 0)).toBe(3);
+    expect(computeLevelStars(100, 0, 0)).toBe(3);
+  });
+
+  it('applyLevelCompletion 首通发币、重玩防刷币 0 币、汇总写入 dailyRecords 并生成可验 4 位防改校验码', () => {
+    const dateKey = '2026-12-14';
+    const base = createInitialState(new Date('2026-12-14T09:00:00+08:00'));
+
+    // First clear with 3 stars -> 8 + 4 = 12 coins
+    const first = applyLevelCompletion(base, {
+      levelId: 'bio-sw-k01',
+      subject: 'bio',
+      blockId: 'block1_biogeo',
+      dateKey,
+      startedAt: '2026-12-14T09:00:00Z',
+      completedAt: '2026-12-14T09:05:00Z',
+      durationSec: 300,
+      totalQuestions: 4,
+      firstTryCorrectCount: 4,
+      firstTryWrongIds: [],
+      usedHintsCount: 0,
+      skippedCount: 0,
+    });
+    expect(first.isFirstClear).toBe(true);
+    expect(first.starsEarned).toBe(3);
+    expect(first.coinsAwarded).toBe(12);
+    expect(first.dailyLevelsCount).toBe(1);
+    expect(first.state.wallet.coins).toBe(12);
+    expect(first.state.levelProgress?.['bio-sw-k01']?.stars).toBe(3);
+    expect(first.state.levelProgress?.['bio-sw-k01']?.completedCount).toBe(1);
+    expect(first.state.dailyLevelsCleared?.[dateKey]).toEqual(['bio-sw-k01']);
+
+    const receipt1 = buildDailyReceipt(first.state, dateKey);
+    expect(receipt1.totalCoinsEarned).toBe(12);
+    expect(receipt1.clearedBlockCount).toBe(1);
+    expect(receipt1.checksum).toMatch(/^[A-F0-9]{4}$/);
+    expect(verifyReceiptChecksum(receipt1)).toBe(true);
+    expect(verifyReceiptChecksum({ ...receipt1, totalCoinsEarned: 99 })).toBe(false);
+
+    // Replay same level -> 0 coins (anti-farming), completedCount increments, best stars retained
+    const replay = applyLevelCompletion(first.state, {
+      levelId: 'bio-sw-k01',
+      subject: 'bio',
+      blockId: 'block1_biogeo',
+      dateKey,
+      startedAt: '2026-12-14T09:10:00Z',
+      completedAt: '2026-12-14T09:14:00Z',
+      durationSec: 240,
+      totalQuestions: 4,
+      firstTryCorrectCount: 2,
+      firstTryWrongIds: ['BIO-21'],
+      usedHintsCount: 1,
+      skippedCount: 0,
+    });
+    expect(replay.isFirstClear).toBe(false);
+    expect(replay.coinsAwarded).toBe(0);
+    expect(replay.state.wallet.coins).toBe(12);
+    expect(replay.state.levelProgress?.['bio-sw-k01']?.stars).toBe(3);
+    expect(replay.state.levelProgress?.['bio-sw-k01']?.completedCount).toBe(2);
+    expect(replay.state.dailyRecords[dateKey]?.blockResults.block1_biogeo?.firstTryWrongIds).toContain('BIO-21');
+
+    // Revenge first clear bonus: 8 + 4 (3-star) + 6 (revenge) = 18 coins
+    const rev = applyLevelCompletion(replay.state, {
+      levelId: 'revenge-bio-2026-12-14',
+      subject: 'bio',
+      blockId: 'block1_biogeo',
+      dateKey,
+      startedAt: '2026-12-14T09:20:00Z',
+      completedAt: '2026-12-14T09:22:00Z',
+      durationSec: 120,
+      totalQuestions: 2,
+      firstTryCorrectCount: 2,
+      firstTryWrongIds: [],
+      usedHintsCount: 0,
+      skippedCount: 0,
+      isRevenge: true,
+    });
+    expect(rev.coinsAwarded).toBe(18);
+    expect(rev.state.wallet.coins).toBe(30);
+    expect(verifyReceiptChecksum(buildDailyReceipt(rev.state, dateKey))).toBe(true);
+  });
+
+  it('claimMilestoneChest 幂等防重领并同步计入当日总币', () => {
+    const dateKey = '2026-12-14';
+    const base = createInitialState(new Date('2026-12-14T09:00:00+08:00'));
+
+    const first = claimMilestoneChest(base, 'bio-st-1-chest-1', 15, dateKey);
+    expect(first.ok).toBe(true);
+    expect(first.coinsAwarded).toBe(15);
+    expect(first.state.wallet.coins).toBe(15);
+    expect(first.state.wallet.lifetimeCoins).toBe(15);
+    expect(first.state.dailyRecords[dateKey]?.totalCoinsEarned).toBe(15);
+    expect(first.state.claimedChests).toContain('bio-st-1-chest-1');
+
+    const dup = claimMilestoneChest(first.state, 'bio-st-1-chest-1', 15, dateKey);
+    expect(dup.ok).toBe(false);
+    expect(dup.coinsAwarded).toBe(0);
+    expect(dup.state.wallet.coins).toBe(15);
+    expect(dup.state.claimedChests).toEqual(['bio-st-1-chest-1']);
+  });
+
+  it('submitWishRequest / approveWishRequest / rejectWishRequest：孩子端申请 0 扣币，家长审批才扣币', () => {
+    const dateKey = '2026-12-14';
+    const base = createInitialState(new Date('2026-12-14T09:00:00+08:00'));
+    const wish = base.wishlist[0]!; // costStars: 4, costCoins: 0
+
+    // Insufficient stars -> rejected at submission
+    expect(submitWishRequest(base, wish.id, dateKey).ok).toBe(false);
+
+    // Fund wallet -> child submits request: 0 deduction, 0 redemptions, status pending
+    const funded = {
+      ...base,
+      wallet: { coins: 50, goldStars: 5, lifetimeCoins: 50, lifetimeStars: 5 },
+    };
+    const submitted = submitWishRequest(funded, wish.id, dateKey);
+    expect(submitted.ok).toBe(true);
+    expect(submitted.state.wallet.goldStars).toBe(5);
+    expect(submitted.state.wallet.coins).toBe(50);
+    expect(submitted.state.redemptions.length).toBe(0);
+    const req1 = submitted.state.wishRequests?.[0];
+    expect(req1?.status).toBe('pending');
+
+    // Duplicate pending request for same wish -> blocked
+    expect(submitWishRequest(submitted.state, wish.id, dateKey).ok).toBe(false);
+
+    // Parent rejects -> 0 deduction, status rejected, child may submit again
+    const rejected = rejectWishRequest(submitted.state, req1!.id);
+    expect(rejected.ok).toBe(true);
+    expect(rejected.state.wallet.goldStars).toBe(5);
+    expect(rejected.state.redemptions.length).toBe(0);
+    expect(rejected.state.wishRequests?.find((r) => r.id === req1!.id)?.status).toBe('rejected');
+
+    // Resubmit & parent approves -> deducts stars and records redemption
+    const resubmitted = submitWishRequest(rejected.state, wish.id, dateKey);
+    expect(resubmitted.ok).toBe(true);
+    const req2 = resubmitted.state.wishRequests?.[0]!;
+    const approved = approveWishRequest(resubmitted.state, req2.id, dateKey);
+    expect(approved.ok).toBe(true);
+    expect(approved.state.wallet.goldStars).toBe(5 - wish.costStars);
+    expect(approved.state.redemptions.length).toBe(1);
+    expect(approved.state.wishRequests?.find((r) => r.id === req2.id)?.status).toBe('approved');
+
+    // Double approval -> blocked
+    expect(approveWishRequest(approved.state, req2.id, dateKey).ok).toBe(false);
+  });
+
+  it('toggleMathHelpId 可幂等贴上与移出数学红标签', () => {
+    const base = createInitialState(new Date('2026-12-14T09:00:00+08:00'));
+    const s1 = toggleMathHelpId(base, 'MATH-V01-Q03');
+    expect(s1.mathHelpIds).toEqual(['MATH-V01-Q03']);
+    const s2 = toggleMathHelpId(s1, 'MATH-V01-Q07');
+    expect(s2.mathHelpIds).toEqual(['MATH-V01-Q03', 'MATH-V01-Q07']);
+    const s3 = toggleMathHelpId(s2, 'MATH-V01-Q03');
+    expect(s3.mathHelpIds).toEqual(['MATH-V01-Q07']);
+  });
+
+  it('hashParentPin / verifyParentPin 默认支持 2026、支持自定义 4 位码且绝不存储明文', () => {
+    const defaultHash = hashParentPin(DEFAULT_PARENT_PIN);
+    expect(defaultHash).toMatch(/^fnv1a:[A-F0-9]{16}$/);
+    expect(defaultHash).not.toContain('2026');
+
+    // Undefined storedHash falls back to default '2026'
+    expect(verifyParentPin('2026')).toBe(true);
+    expect(verifyParentPin('2026', undefined)).toBe(true);
+    expect(verifyParentPin('0000', undefined)).toBe(false);
+
+    // Custom PIN
+    const customHash = hashParentPin('8848');
+    expect(customHash).not.toContain('8848');
+    expect(verifyParentPin('8848', customHash)).toBe(true);
+    expect(verifyParentPin('2026', customHash)).toBe(false);
+    expect(verifyParentPin('8849', customHash)).toBe(false);
+  });
+
+  it('getRevengeQueue 在昨日错题今日复盘答对（due > now）后当日立即返回空队列', () => {
+    const yesterday = new Date('2026-12-13T10:00:00+08:00');
+    const today = new Date('2026-12-14T10:00:00+08:00');
+    const yKey = getLocalDateKey(yesterday);
+
+    const state = createInitialState(today);
+    // Yesterday's record had BIO-12 as first-try wrong, and its FSRS card became due today
+    state.dailyRecords[yKey] = {
+      dateKey: yKey,
+      blockResults: {
+        block1_biogeo: {
+          blockId: 'block1_biogeo',
+          dateKey: yKey,
+          startedAt: '2026-12-13T09:00:00Z',
+          completedAt: '2026-12-13T09:10:00Z',
+          durationSec: 600,
+          totalQuestions: 4,
+          firstTryCorrectCount: 3,
+          firstTryWrongIds: ['BIO-12'],
+          isT1ReviewBonus: false,
+          blindGuessTriggered: false,
+          cleared: true,
+          coinsAwarded: 10,
+        },
+      },
+      totalCoinsEarned: 10,
+      goldStarAwarded: false,
+      usedWeeklyShield: false,
+      physicsCheckedIds: [],
+      activeMinutes: 10,
+    };
+    state.fsrsCards['BIO-12'] = scheduleQuestionReview(undefined, 'BIO-12', 'bio', 'again', yesterday);
+
+    // Before today's revenge review -> BIO-12 appears in queue
+    const beforeQueue = getRevengeQueue(state, 'bio', today);
+    expect(beforeQueue.map((q) => q.id)).toEqual(['BIO-12']);
+
+    // After today's revenge review passes ('good' -> due pushed to future > today) -> immediately empty!
+    const reviewedState = {
+      ...state,
+      fsrsCards: {
+        ...state.fsrsCards,
+        'BIO-12': scheduleQuestionReview(state.fsrsCards['BIO-12'], 'BIO-12', 'bio', 'good', today),
+      },
+    };
+    expect(reviewedState.fsrsCards['BIO-12']!.card.due.getTime()).toBeGreaterThan(today.getTime());
+    expect(getRevengeQueue(reviewedState, 'bio', today)).toEqual([]);
+  });
+
+  it('parentPinResetAt 字段经 exportStateJson -> importStateJson 完整保真，旧备份无此字段时保持 undefined', () => {
+    const now = new Date('2026-12-14T10:00:00+08:00');
+    const resetIso = '2026-12-14T09:15:30.000Z';
+    const state = {
+      ...createInitialState(now),
+      parentPinResetAt: resetIso,
+    };
+    const raw = exportStateJson(state);
+    const parsed = importStateJson(raw, now);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.state.parentPinResetAt).toBe(resetIso);
+    }
+
+    const cleanState = createInitialState(now);
+    const parsedClean = importStateJson(exportStateJson(cleanState), now);
+    expect(parsedClean.ok).toBe(true);
+    if (parsedClean.ok) {
+      expect(parsedClean.state.parentPinResetAt).toBeUndefined();
+    }
   });
 });

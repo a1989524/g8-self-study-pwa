@@ -1,48 +1,62 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  BookOpen,
-  LayoutGrid,
-  ClipboardCheck,
-  Gift,
-  Settings,
-  WifiOff,
-  CheckCircle2,
-  Eye,
-} from 'lucide-react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Lock, Map as MapIcon, Trophy, WifiOff } from 'lucide-react';
 import type {
   AppStateV1,
   BioGeoSubject,
   BlockSessionResult,
   DrillQuestion,
-  StudyBlockId,
+  LevelNode,
+  MilestoneChest,
+  QuestSubjectTab,
+  SavedQuestSession,
   SubjectKey,
   WishRewardItem,
 } from './core/types';
-import { getIsoWeekKey, getLocalDateKey, loadState, saveState } from './core/storage';
+import {
+  DEFAULT_PARENT_PIN,
+  getIsoWeekKey,
+  getLocalDateKey,
+  hashParentPin,
+  loadState,
+  saveState,
+} from './core/storage';
 import { scheduleQuestionReview } from './core/fsrsEngine';
 import {
-  applyBlockCompletion,
-  redeemReward,
+  type LevelCompletionOutcome,
+  type LevelCompletionPayload,
+  applyLevelCompletion,
+  approveWishRequest,
+  claimMilestoneChest,
+  rejectWishRequest,
+  submitWishRequest,
+  toggleMathHelpId,
   useWeeklyShieldForToday,
 } from './core/rewardEngine';
+import { KNOWLEDGE_BY_ID } from './data/catalog';
 import {
-  ALL_KNOWLEDGE_POINTS,
-  ALL_QUESTIONS,
-  BLOCK_DEFINITIONS,
-  KNOWLEDGE_BY_ID,
-  OCCLUSION_BY_DIAGRAM_ID,
-  buildBlockQueue,
-} from './data/catalog';
-import { OCCLUSION_SVGS } from './data/diagrams';
-import { TodayBoard } from './components/TodayBoard';
-import { KnowledgeHub } from './components/KnowledgeHub';
+  LEVEL_BY_ID,
+  getRecommendedNextLevel,
+  getStationsBySubject,
+  isLevelUnlocked,
+} from './data/levelMap';
+import { playTap } from './core/soundEngine';
+import { QuestMap } from './components/QuestMap';
+import { StarHouse } from './components/StarHouse';
+import { ParentGate } from './components/ParentGate';
+import { TwinBlitzModal } from './components/TwinBlitzModal';
+import { MicroLessonEngine } from './components/MicroLessonEngine';
 import { DrillRunner } from './components/drills/DrillRunner';
-import { PhysicsPhetPanel } from './components/PhysicsPhetPanel';
-import { ReceiptView } from './components/ReceiptView';
-import { RewardCenter } from './components/RewardCenter';
-import { SettingsBackup } from './components/SettingsBackup';
+import type { ParentSubTab } from './components/ParentCenter';
 
-type TabKey = 'board' | 'knowledge' | 'receipt' | 'rewards' | 'settings';
+const ParentCenter = React.lazy(() => import('./components/ParentCenter'));
+
+type FrontTab = 'map' | 'stars';
+
+interface RevengeSession {
+  runKey: number;
+  subject: QuestSubjectTab;
+  questionIds: string[];
+}
 
 interface PracticeSession {
   id: number;
@@ -51,36 +65,80 @@ interface PracticeSession {
   queue: DrillQuestion[];
 }
 
+const SUBJECT_NAMES: Record<QuestSubjectTab, string> = {
+  bio: '八上生物',
+  geo: '八上地理',
+  english: '八上英语',
+  chinese: '八上语文',
+  math: '八上数学',
+  hist_phys: '历史与物理',
+};
+
+function findNextLevelAfter(current: LevelNode, state: AppStateV1): LevelNode | null {
+  const stations = getStationsBySubject(current.subject);
+  const flatNodes: LevelNode[] = [];
+  for (const st of stations) {
+    flatNodes.push(...st.levels);
+    if (st.bossLevel) flatNodes.push(st.bossLevel);
+  }
+  const idx = flatNodes.findIndex((n) => n.id === current.id);
+  if (idx >= 0) {
+    for (let i = idx + 1; i < flatNodes.length; i++) {
+      const candidate = flatNodes[i]!;
+      if (isLevelUnlocked(candidate.id, state)) {
+        return candidate;
+      }
+    }
+  }
+  const rec = getRecommendedNextLevel(state, current.subject);
+  return rec && rec.id !== current.id ? rec : null;
+}
+
 export const App: React.FC = () => {
   const [state, setState] = useState<AppStateV1>(() => loadState());
-  const [tab, setTab] = useState<TabKey>('board');
-  const [activeBlock, setActiveBlock] = useState<StudyBlockId | null>(null);
-  const [frozenSession, setFrozenSession] = useState<{
-    queue: DrillQuestion[];
-    isT1ReviewBonus: boolean;
-  } | null>(null);
+  const stateRef = useRef<AppStateV1>(state);
+  stateRef.current = state;
+
+  const [frontTab, setFrontTab] = useState<FrontTab>('map');
+  const [activeLevelId, setActiveLevelId] = useState<string | null>(null);
+  const [revengeSession, setRevengeSession] = useState<RevengeSession | null>(null);
+  const [consecutiveClearsToday, setConsecutiveClearsToday] = useState<number>(0);
+
+  const [showParentGate, setShowParentGate] = useState(false);
+  const [parentUnlocked, setParentUnlocked] = useState(false);
+  const [parentSubTab, setParentSubTab] = useState<ParentSubTab>('receipt');
+  const [parentNotice, setParentNotice] = useState<string | null>(null);
+  const [starHouseNotice, setStarHouseNotice] = useState<string | null>(null);
+
+  const [twinBlitzSubject, setTwinBlitzSubject] = useState<BioGeoSubject | null>(null);
   const [practiceSession, setPracticeSession] = useState<PracticeSession | null>(null);
-  const [knowledgeSubject, setKnowledgeSubject] = useState<BioGeoSubject>('bio');
   const [practiceNotice, setPracticeNotice] = useState<string | null>(null);
+
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [swReady, setSwReady] = useState(false);
-  const [rewardNotice, setRewardNotice] = useState<string | null>(null);
 
   const dateKey = getLocalDateKey();
   const currentWeekKey = getIsoWeekKey();
+  const activeSubject: QuestSubjectTab = state.lastActiveSubject ?? 'bio';
 
-  // Auto-refresh weekly shield when PWA stays open in memory across Monday midnight
+  const commitState = useCallback((updater: (prev: AppStateV1) => AppStateV1): AppStateV1 => {
+    const next = updater(stateRef.current);
+    stateRef.current = next;
+    setState(next);
+    return next;
+  }, []);
+
+  // Auto-refresh weekly shield when PWA stays open across Monday midnight
   useEffect(() => {
     if (state.weeklyShield.weekKey !== currentWeekKey) {
-      setState((prev) => ({
+      commitState((prev) => ({
         ...prev,
         updatedAt: new Date().toISOString(),
         weeklyShield: { weekKey: currentWeekKey, remaining: 1 },
       }));
     }
-  }, [currentWeekKey, state.weeklyShield.weekKey]);
+  }, [currentWeekKey, state.weeklyShield.weekKey, commitState]);
 
   useEffect(() => {
     saveState(state);
@@ -95,28 +153,37 @@ export const App: React.FC = () => {
     const onOffline = () => setIsOnline(false);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.ready
-        .then(() => setSwReady(true))
-        .catch((err) => console.warn('SW ready wait warning:', err));
-    }
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
   }, []);
 
-  const handleUpdateSettings = useCallback((patch: Partial<AppStateV1['settings']>) => {
-    setState((prev) => ({
-      ...prev,
-      updatedAt: new Date().toISOString(),
-      settings: { ...prev.settings, ...patch },
-    }));
-  }, []);
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<AppStateV1['settings']>) => {
+      commitState((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        settings: { ...prev.settings, ...patch },
+      }));
+    },
+    [commitState]
+  );
+
+  const handleSelectSubject = useCallback(
+    (subject: QuestSubjectTab) => {
+      commitState((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        lastActiveSubject: subject,
+      }));
+    },
+    [commitState]
+  );
 
   const handleCardReviewed = useCallback(
     (questionId: string, subject: SubjectKey, passed: boolean, wrongChars?: string[]) => {
-      setState((prev) => {
+      commitState((prev) => {
         const nextRec = scheduleQuestionReview(
           prev.fsrsCards[questionId],
           questionId,
@@ -135,50 +202,236 @@ export const App: React.FC = () => {
         };
       });
     },
+    [commitState]
+  );
+
+  const handleSaveSession = useCallback(
+    (session: SavedQuestSession | null) => {
+      commitState((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        savedSession: session,
+      }));
+    },
+    [commitState]
+  );
+
+  const handleToggleMathHelp = useCallback(
+    (questionId: string) => {
+      commitState((prev) => toggleMathHelpId(prev, questionId));
+    },
+    [commitState]
+  );
+
+  const handleToggleSound = useCallback(() => {
+    commitState((prev) => ({
+      ...prev,
+      updatedAt: new Date().toISOString(),
+      settings: {
+        ...prev.settings,
+        soundEnabled: !prev.settings.soundEnabled,
+      },
+    }));
+  }, [commitState]);
+
+  const handleLevelComplete = useCallback(
+    (payload: LevelCompletionPayload): LevelCompletionOutcome => {
+      const outcome = applyLevelCompletion(stateRef.current, payload);
+      stateRef.current = outcome.state;
+      setState(outcome.state);
+      setConsecutiveClearsToday((c) => c + 1);
+      return outcome;
+    },
     []
   );
 
-  const handleStartBlock = useCallback(
-    (blockId: StudyBlockId) => {
-      const todayWrongIds = Array.from(
-        new Set(
-          Object.values(state.dailyRecords[dateKey]?.blockResults ?? {}).flatMap(
-            (r) => r?.firstTryWrongIds ?? []
-          )
-        )
-      );
-      if (blockId === 'block5_rotate' && state.settings.rotateBlockMode === 'physics') {
-        setFrozenSession(null);
-      } else {
-        setFrozenSession(
-          buildBlockQueue({
-            blockId,
-            fsrsCards: state.fsrsCards,
-            bioGeoMode: state.settings.bioGeoDayMode,
-            mathPaperCode: state.settings.selectedMathPaper,
-            rotateMode: state.settings.rotateBlockMode,
-            todayWrongIds,
-          })
-        );
-      }
-      setActiveBlock(blockId);
+  const handlePhysicsTaskDone = useCallback(
+    (taskId: string) => {
+      commitState((prev) => {
+        const prevDaily = prev.dailyRecords[dateKey] ?? {
+          dateKey,
+          blockResults: {},
+          totalCoinsEarned: 0,
+          goldStarAwarded: false,
+          usedWeeklyShield: false,
+          physicsCheckedIds: [],
+          activeMinutes: 0,
+        };
+        if (prevDaily.physicsCheckedIds.includes(taskId)) return prev;
+        return {
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          dailyRecords: {
+            ...prev.dailyRecords,
+            [dateKey]: {
+              ...prevDaily,
+              physicsCheckedIds: [...prevDaily.physicsCheckedIds, taskId],
+            },
+          },
+        };
+      });
     },
-    [state, dateKey]
+    [dateKey, commitState]
   );
 
-  const handleBlockComplete = useCallback((result: BlockSessionResult) => {
-    setState((prev) => applyBlockCompletion(prev, result));
-    setActiveBlock(null);
-    setFrozenSession(null);
-    setTab('receipt');
+  const handleStartLevel = useCallback((levelId: string) => {
+    if (!LEVEL_BY_ID[levelId]) return;
+    setRevengeSession(null);
+    setActiveLevelId(levelId);
   }, []);
 
-  const handleOpenKnowledgeHub = useCallback((subj?: BioGeoSubject) => {
-    if (subj) {
-      setKnowledgeSubject(subj);
-    }
-    setTab('knowledge');
+  const handleResumeSession = useCallback(() => {
+    const saved = stateRef.current.savedSession;
+    if (!saved || !LEVEL_BY_ID[saved.levelId]) return;
+    setRevengeSession(null);
+    setActiveLevelId(saved.levelId);
   }, []);
+
+  const handleStartRevenge = useCallback((subject: QuestSubjectTab, questionIds: string[]) => {
+    if (questionIds.length === 0) return;
+    setActiveLevelId(null);
+    setRevengeSession({
+      runKey: Date.now(),
+      subject,
+      questionIds,
+    });
+  }, []);
+
+  const handleStartNextLevel = useCallback(
+    (nextLevelId: string) => {
+      const target = LEVEL_BY_ID[nextLevelId];
+      if (!target) {
+        setActiveLevelId(null);
+        setRevengeSession(null);
+        return;
+      }
+      setRevengeSession(null);
+      setActiveLevelId(nextLevelId);
+      if (target.subject !== stateRef.current.lastActiveSubject) {
+        handleSelectSubject(target.subject);
+      }
+    },
+    [handleSelectSubject]
+  );
+
+  const handleExitToMap = useCallback(() => {
+    setActiveLevelId(null);
+    setRevengeSession(null);
+  }, []);
+
+  const handleClaimChest = useCallback(
+    (chest: MilestoneChest) => {
+      commitState((prev) => {
+        const res = claimMilestoneChest(prev, chest.id, chest.coins, dateKey);
+        return res.ok ? res.state : prev;
+      });
+    },
+    [dateKey, commitState]
+  );
+
+  const handleSubmitWishRequest = useCallback(
+    (wishId: string) => {
+      const res = submitWishRequest(stateRef.current, wishId, dateKey);
+      if (res.ok) {
+        stateRef.current = res.state;
+        setState(res.state);
+        setStarHouseNotice('✨ 申请已发送！等家长今晚打开家长中心验收核销吧。');
+      } else {
+        setStarHouseNotice(res.reason ?? '暂时无法提交申请。');
+      }
+    },
+    [dateKey]
+  );
+
+  const handleApproveWishRequest = useCallback(
+    (requestId: string) => {
+      const res = approveWishRequest(stateRef.current, requestId, dateKey);
+      if (res.ok) {
+        stateRef.current = res.state;
+        setState(res.state);
+        setParentNotice('✓ 已批准核销心愿，能量币/金星已扣除并写入兑现记录。');
+      } else {
+        setParentNotice(res.reason ?? '无法批准核销，请检查当前余额。');
+      }
+    },
+    [dateKey]
+  );
+
+  const handleRejectWishRequest = useCallback((requestId: string) => {
+    const res = rejectWishRequest(stateRef.current, requestId);
+    if (res.ok) {
+      stateRef.current = res.state;
+      setState(res.state);
+      setParentNotice('已驳回该条心愿申请，未扣除任何能量币或金星。');
+    } else {
+      setParentNotice(res.reason ?? '处理失败。');
+    }
+  }, []);
+
+  const handleAddWish = useCallback(
+    (item: WishRewardItem) => {
+      commitState((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        wishlist: [...prev.wishlist, item],
+      }));
+      setParentNotice(`已添加新心愿：${item.title}`);
+    },
+    [commitState]
+  );
+
+  const handleDeleteWish = useCallback(
+    (wishId: string) => {
+      commitState((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        wishlist: prev.wishlist.filter((w) => w.id !== wishId),
+      }));
+      setParentNotice('已从心愿单移除该条目。');
+    },
+    [commitState]
+  );
+
+  const handleUseShield = useCallback(() => {
+    const res = useWeeklyShieldForToday(stateRef.current, dateKey);
+    if (res.ok) {
+      stateRef.current = res.state;
+      setState(res.state);
+      setParentNotice('已启用本周容错盾牌！今日真懂金星已点亮。');
+    } else {
+      setParentNotice(res.reason ?? '暂时无法启用容错盾。');
+    }
+  }, [dateKey]);
+
+  const handleChangeParentPin = useCallback(
+    (newPin: string) => {
+      commitState((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        parentPinHash: hashParentPin(newPin),
+        parentPinResetAt: undefined,
+      }));
+    },
+    [commitState]
+  );
+
+  const handleResetPinToDefault = useCallback(() => {
+    const nowIso = new Date().toISOString();
+    commitState((prev) => ({
+      ...prev,
+      updatedAt: nowIso,
+      parentPinHash: hashParentPin(DEFAULT_PARENT_PIN),
+      parentPinResetAt: nowIso,
+    }));
+  }, [commitState]);
+
+  const handleDismissPinResetAlert = useCallback(() => {
+    commitState((prev) => ({
+      ...prev,
+      updatedAt: new Date().toISOString(),
+      parentPinResetAt: undefined,
+    }));
+  }, [commitState]);
 
   const handleStartPractice = useCallback(
     (opts: { title: string; paperTip: string; queue: DrillQuestion[] }) => {
@@ -194,11 +447,6 @@ export const App: React.FC = () => {
     []
   );
 
-  /**
-   * Practice sprints from KnowledgeHub sync FSRS via onCardReviewed,
-   * but intentionally DO NOT call applyBlockCompletion so 6-hour board blocks,
-   * daily coins, and tamper-evident receipt checksums remain strictly isolated.
-   */
   const handlePracticeComplete = useCallback((result: BlockSessionResult) => {
     const pct =
       result.totalQuestions > 0
@@ -206,249 +454,276 @@ export const App: React.FC = () => {
         : 0;
     const wrongSuffix =
       result.firstTryWrongIds.length > 0
-        ? `，${result.firstTryWrongIds.length} 道首作错题已自动排入明日 T+1 复习`
-        : '，全部一次通关';
+        ? `，${result.firstTryWrongIds.length} 道首错题已排入明日顺路复仇`
+        : '，全部一次通过';
     setPracticeNotice(
-      `专测完成！首作 ${result.firstTryCorrectCount}/${result.totalQuestions}（${pct}%），已同步 FSRS 记忆曲线${wrongSuffix}（不影响 6 小时任务板打卡）。`
+      `专测完成！首作 ${result.firstTryCorrectCount}/${result.totalQuestions}（${pct}%），已同步 FSRS 记忆曲线${wrongSuffix}。`
     );
     setPracticeSession(null);
-    setTab('knowledge');
   }, []);
 
-  const handleTogglePhysics = useCallback(
-    (taskId: string) => {
-      setState((prev) => {
-        const prevDaily = prev.dailyRecords[dateKey] ?? {
-          dateKey,
-          blockResults: {},
-          totalCoinsEarned: 0,
-          goldStarAwarded: false,
-          usedWeeklyShield: false,
-          physicsCheckedIds: [],
-          activeMinutes: 0,
-        };
-        const exists = prevDaily.physicsCheckedIds.includes(taskId);
-        const nextIds = exists
-          ? prevDaily.physicsCheckedIds.filter((x) => x !== taskId)
-          : [...prevDaily.physicsCheckedIds, taskId];
-        return {
-          ...prev,
-          updatedAt: new Date().toISOString(),
-          dailyRecords: {
-            ...prev.dailyRecords,
-            [dateKey]: { ...prevDaily, physicsCheckedIds: nextIds },
-          },
-        };
-      });
-    },
-    [dateKey]
-  );
-
-  const handleUseShield = () => {
-    const res = useWeeklyShieldForToday(state, dateKey);
-    if (res.ok) {
-      setState(res.state);
-      setRewardNotice('已启用本周容错盾牌！今日真懂金星已点亮，明天继续加油。');
-    } else {
-      setRewardNotice(res.reason ?? '暂时无法启用容错盾。');
+  const activeLevel: LevelNode | null = useMemo(() => {
+    if (revengeSession) {
+      return {
+        id: `revenge-${revengeSession.subject}-${dateKey}`,
+        subject: revengeSession.subject,
+        stationId: `${revengeSession.subject}-revenge`,
+        stationTitle: `${SUBJECT_NAMES[revengeSession.subject]} · 顺路复仇`,
+        indexInStation: 0,
+        globalIndex: 0,
+        title: `${SUBJECT_NAMES[revengeSession.subject]} · 顺路复仇星点`,
+        subtitle: `${revengeSession.questionIds.length} 题秒清（双倍成长）`,
+        estMinutes: Math.max(3, Math.ceil(revengeSession.questionIds.length * 1.2)),
+        kind: 'lesson',
+        questionIds: revengeSession.questionIds,
+      };
     }
-  };
-
-  const handleRedeem = (wishId: string) => {
-    const res = redeemReward(state, wishId, dateKey);
-    if (res.ok) {
-      setState(res.state);
-      setRewardNotice('兑换成功！已记入下方兑现记录，请家长按约定发放奖励。');
-    } else {
-      setRewardNotice(res.reason ?? '余额不足，无法兑换。');
+    if (activeLevelId) {
+      return LEVEL_BY_ID[activeLevelId] ?? null;
     }
-  };
+    return null;
+  }, [activeLevelId, revengeSession, dateKey]);
 
-  const handleAddWish = (item: WishRewardItem) => {
-    setState((prev) => ({
-      ...prev,
-      updatedAt: new Date().toISOString(),
-      wishlist: [...prev.wishlist, item],
-    }));
-    setRewardNotice(`已添加新心愿：${item.title}`);
-  };
+  const nextLevel: LevelNode | null = useMemo(() => {
+    if (!activeLevel) return null;
+    if (revengeSession) {
+      return getRecommendedNextLevel(state, revengeSession.subject);
+    }
+    return findNextLevelAfter(activeLevel, state);
+  }, [activeLevel, revengeSession, state]);
 
-  const handleDeleteWish = (wishId: string) => {
-    setState((prev) => ({
-      ...prev,
-      updatedAt: new Date().toISOString(),
-      wishlist: prev.wishlist.filter((w) => w.id !== wishId),
-    }));
-  };
+  const isZenMode = Boolean(activeLevel);
 
-  const activeBlockDef = activeBlock
-    ? BLOCK_DEFINITIONS.find((b) => b.id === activeBlock)
-    : undefined;
+  // Zen Full-Screen MicroLesson Mode: completely hides global top bar, 100% viewport to MicroLessonEngine
+  if (isZenMode && activeLevel) {
+    const initialSession =
+      !revengeSession && state.savedSession?.levelId === activeLevel.id
+        ? state.savedSession
+        : null;
 
-  return (
-    <div className="app-shell">
-      <header className="top-bar">
-        <div className="brand">
-          <div className="brand-icon">八</div>
-          <div>
-            <h1 className="brand-title">八上自主学习工作台</h1>
-            <p className="brand-sub">零广告 · 本地 FSRS 记忆曲线 · 蓝牙键盘直达</p>
+    return (
+      <div className="app-shell-zen">
+        {!isOnline && (
+          <div className="offline-strip" role="status">
+            <WifiOff size={13} /> 离线模式 · 进度存本地
           </div>
+        )}
+        <MicroLessonEngine
+          key={
+            revengeSession
+              ? `revenge-${revengeSession.subject}-${revengeSession.runKey}`
+              : activeLevel.id
+          }
+          level={activeLevel}
+          isRevenge={Boolean(revengeSession)}
+          revengeQuestionIds={revengeSession?.questionIds}
+          state={state}
+          dateKey={dateKey}
+          initialSession={initialSession}
+          nextLevel={nextLevel}
+          consecutiveClearsToday={consecutiveClearsToday}
+          onCardReviewed={handleCardReviewed}
+          onSaveSession={handleSaveSession}
+          onToggleMathHelp={handleToggleMathHelp}
+          onToggleSound={handleToggleSound}
+          onLevelComplete={handleLevelComplete}
+          onPhysicsTaskDone={handlePhysicsTaskDone}
+          onStartNextLevel={handleStartNextLevel}
+          onExitToMap={handleExitToMap}
+        />
+      </div>
+    );
+  }
+
+  // Practice sprint launched from ParentCenter's KnowledgeHub dictionary
+  if (practiceSession) {
+    return (
+      <div className="app-shell">
+        {!isOnline && (
+          <div className="offline-strip" role="status">
+            <WifiOff size={13} /> 离线模式 · 进度存本地
+          </div>
+        )}
+        <DrillRunner
+          key={`practice-${practiceSession.id}`}
+          mode="practice"
+          blockId="block1_biogeo"
+          blockTitle={practiceSession.title}
+          paperTip={practiceSession.paperTip}
+          dateKey={dateKey}
+          queue={practiceSession.queue}
+          isT1ReviewBonus={false}
+          soundEnabled={state.settings.soundEnabled}
+          speechRate={state.settings.speechRate}
+          knowledgeById={KNOWLEDGE_BY_ID}
+          onCardReviewed={handleCardReviewed}
+          onComplete={handlePracticeComplete}
+          onExit={() => setPracticeSession(null)}
+        />
+      </div>
+    );
+  }
+
+  // Lazy-loaded Parent Center (unlocked after 4-digit PIN gate)
+  if (parentUnlocked) {
+    return (
+      <div className="app-shell">
+        {!isOnline && (
+          <div className="offline-strip" role="status">
+            <WifiOff size={13} /> 离线模式 · 进度存本地
+          </div>
+        )}
+        <Suspense
+          fallback={
+            <div className="parent-skeleton" data-testid="parent-center-skeleton">
+              <div className="skeleton-bar lg" />
+              <div className="skeleton-bar md" />
+              <div className="skeleton-card" />
+            </div>
+          }
+        >
+          <ParentCenter
+            state={state}
+            dateKey={dateKey}
+            initialSubTab={parentSubTab}
+            onSubTabChange={setParentSubTab}
+            onUpdateSettings={handleUpdateSettings}
+            onRestoreState={(next) => {
+              stateRef.current = next;
+              setState(next);
+            }}
+            onApproveWishRequest={handleApproveWishRequest}
+            onRejectWishRequest={handleRejectWishRequest}
+            onAddWish={handleAddWish}
+            onDeleteWish={handleDeleteWish}
+            onUseShield={handleUseShield}
+            onToggleMathHelp={handleToggleMathHelp}
+            onChangeParentPin={handleChangeParentPin}
+            onDismissPinResetAlert={handleDismissPinResetAlert}
+            onStartPractice={handleStartPractice}
+            practiceNotice={practiceNotice}
+            parentNotice={parentNotice}
+            onExit={() => {
+              setParentUnlocked(false);
+              setParentNotice(null);
+              setFrontTab('map');
+            }}
+          />
+        </Suspense>
+      </div>
+    );
+  }
+
+  // Standard Child Front-end: Ultra-slim 48-56px 3-zone top bar + QuestMap / StarHouse
+  return (
+    <div className="app-root">
+      {!isOnline && (
+        <div className="offline-strip" role="status">
+          <WifiOff size={13} /> 离线模式 · 进度存本地
         </div>
-        <div className="top-actions">
-          <span className="stat-pill coins" data-testid="wallet-coins">
-            🪙 {state.wallet.coins} 币
-          </span>
-          <span className="stat-pill stars" data-testid="wallet-stars">
-            ★ {state.wallet.goldStars} 金星
-          </span>
-          {!isOnline ? (
-            <span className="stat-pill" style={{ background: '#fee2e2', color: '#991b1b' }}>
-              <WifiOff size={15} /> 离线本地模式
-            </span>
-          ) : swReady ? (
-            <span className="stat-pill offline-ok">
-              <CheckCircle2 size={15} /> 离线缓存就绪
-            </span>
-          ) : null}
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ minHeight: 38, padding: '6px 12px', fontSize: '0.84em' }}
-            onClick={() => handleUpdateSettings({ largeText: !state.settings.largeText })}
-          >
-            <Eye size={15} /> {state.settings.largeText ? '大字护眼' : '标准字号'}
-          </button>
+      )}
+
+      <header className="top-bar-slim" data-testid="top-bar-slim">
+        <div className="top-bar-inner">
+          {/* Zone 1: 2 clean primary nav tabs */}
+          <nav className="top-nav-group" aria-label="前台导航">
+            <button
+              type="button"
+              className={`top-nav-btn ${frontTab === 'map' ? 'active' : ''}`}
+              data-testid="nav-tab-map"
+              onClick={() => {
+                playTap(state.settings.soundEnabled);
+                setFrontTab('map');
+              }}
+            >
+              <MapIcon size={17} />
+              <span>闯关地图</span>
+            </button>
+            <button
+              type="button"
+              className={`top-nav-btn ${frontTab === 'stars' ? 'active' : ''}`}
+              data-testid="nav-tab-stars"
+              onClick={() => {
+                playTap(state.settings.soundEnabled);
+                setFrontTab('stars');
+              }}
+            >
+              <Trophy size={17} />
+              <span>我的星屋</span>
+            </button>
+          </nav>
+
+          {/* Zone 2 & 3: Compact Wallet Pill + Discreet Parent Gate Button */}
+          <div className="top-right-group">
+            <div className="wallet-compact-group">
+              <span className="wallet-chip coins" data-testid="wallet-coins">
+                🪙 {state.wallet.coins} 币
+              </span>
+              <span className="wallet-chip stars" data-testid="wallet-stars">
+                ★ {state.wallet.goldStars} 星
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className="parent-gate-trigger"
+              data-testid="btn-parent-gate"
+              aria-label="进入家长中心"
+              onClick={() => {
+                playTap(state.settings.soundEnabled);
+                setShowParentGate(true);
+              }}
+            >
+              <Lock size={14} />
+              <span>家长</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {!activeBlock && !practiceSession && (
-        <nav className="nav-tabs" aria-label="主导航">
-          <button
-            type="button"
-            className={`nav-tab ${tab === 'board' ? 'active' : ''}`}
-            onClick={() => setTab('board')}
-          >
-            <LayoutGrid size={18} /> 6 小时任务板
-          </button>
-          <button
-            type="button"
-            className={`nav-tab ${tab === 'knowledge' ? 'active' : ''}`}
-            data-testid="nav-tab-knowledge"
-            onClick={() => setTab('knowledge')}
-          >
-            <BookOpen size={18} /> 地生知识点库
-          </button>
-          <button
-            type="button"
-            className={`nav-tab ${tab === 'receipt' ? 'active' : ''}`}
-            onClick={() => setTab('receipt')}
-          >
-            <ClipboardCheck size={18} /> 今日下班回执
-          </button>
-          <button
-            type="button"
-            className={`nav-tab ${tab === 'rewards' ? 'active' : ''}`}
-            onClick={() => setTab('rewards')}
-          >
-            <Gift size={18} /> 奖励心愿与图谱
-          </button>
-          <button
-            type="button"
-            className={`nav-tab ${tab === 'settings' ? 'active' : ''}`}
-            onClick={() => setTab('settings')}
-          >
-            <Settings size={18} /> 备份与 iPad 管控
-          </button>
-        </nav>
-      )}
-
-      <main>
-        {practiceSession ? (
-          <DrillRunner
-            key={`practice-${practiceSession.id}`}
-            mode="practice"
-            blockId="block1_biogeo"
-            blockTitle={practiceSession.title}
-            paperTip={practiceSession.paperTip}
-            dateKey={dateKey}
-            queue={practiceSession.queue}
-            isT1ReviewBonus={false}
-            soundEnabled={state.settings.soundEnabled}
-            speechRate={state.settings.speechRate}
-            knowledgeById={KNOWLEDGE_BY_ID}
-            onCardReviewed={handleCardReviewed}
-            onComplete={handlePracticeComplete}
-            onExit={() => setPracticeSession(null)}
-          />
-        ) : activeBlock && activeBlock === 'block5_rotate' && state.settings.rotateBlockMode === 'physics' ? (
-          <PhysicsPhetPanel
-            dateKey={dateKey}
-            checkedIds={state.dailyRecords[dateKey]?.physicsCheckedIds ?? []}
-            alreadyCleared={Boolean(state.dailyRecords[dateKey]?.blockResults.block5_rotate?.cleared)}
-            onToggleChecked={handleTogglePhysics}
-            onComplete={handleBlockComplete}
-            onExit={() => setActiveBlock(null)}
-          />
-        ) : activeBlock && activeBlockDef && frozenSession ? (
-          <DrillRunner
-            key={`${activeBlock}-${state.settings.bioGeoDayMode}-${state.settings.selectedMathPaper}-${state.settings.rotateBlockMode}`}
-            blockId={activeBlock}
-            blockTitle={activeBlockDef.title}
-            paperTip={activeBlockDef.paperTip}
-            dateKey={dateKey}
-            queue={frozenSession.queue}
-            isT1ReviewBonus={frozenSession.isT1ReviewBonus}
-            soundEnabled={state.settings.soundEnabled}
-            speechRate={state.settings.speechRate}
-            knowledgeById={KNOWLEDGE_BY_ID}
-            onCardReviewed={handleCardReviewed}
-            onComplete={handleBlockComplete}
-            onExit={() => {
-              setActiveBlock(null);
-              setFrozenSession(null);
-            }}
-          />
-        ) : tab === 'board' ? (
-          <TodayBoard
+      <main className="app-shell app-shell-front">
+        {frontTab === 'map' ? (
+          <QuestMap
             state={state}
             dateKey={dateKey}
-            onStartBlock={handleStartBlock}
-            onUpdateSettings={handleUpdateSettings}
-            onOpenReceipt={() => setTab('receipt')}
-            onOpenKnowledgeHub={handleOpenKnowledgeHub}
-          />
-        ) : tab === 'knowledge' ? (
-          <KnowledgeHub
-            knowledgePoints={ALL_KNOWLEDGE_POINTS}
-            allQuestions={ALL_QUESTIONS}
-            occlusionsByDiagram={OCCLUSION_BY_DIAGRAM_ID}
-            svgByDiagram={OCCLUSION_SVGS}
-            fsrsCards={state.fsrsCards}
-            initialSubject={knowledgeSubject}
-            practiceNotice={practiceNotice}
-            onStartPractice={handleStartPractice}
-          />
-        ) : tab === 'receipt' ? (
-          <ReceiptView state={state} dateKey={dateKey} />
-        ) : tab === 'rewards' ? (
-          <RewardCenter
-            state={state}
-            dateKey={dateKey}
-            onUseShield={handleUseShield}
-            onRedeem={handleRedeem}
-            onAddWish={handleAddWish}
-            onDeleteWish={handleDeleteWish}
-            notice={rewardNotice}
+            activeSubject={activeSubject}
+            onSelectSubject={handleSelectSubject}
+            onStartLevel={handleStartLevel}
+            onResumeSession={handleResumeSession}
+            onStartRevenge={handleStartRevenge}
+            onClaimChest={handleClaimChest}
+            onOpenTwinBlitz={(subj) => setTwinBlitzSubject(subj)}
           />
         ) : (
-          <SettingsBackup
+          <StarHouse
             state={state}
-            onUpdateSettings={handleUpdateSettings}
-            onRestoreState={(next) => setState(next)}
+            dateKey={dateKey}
+            onSubmitWishRequest={handleSubmitWishRequest}
+            notice={starHouseNotice}
           />
         )}
       </main>
+
+      {showParentGate && (
+        <ParentGate
+          storedPinHash={state.parentPinHash}
+          soundEnabled={state.settings.soundEnabled}
+          onSuccess={() => {
+            setShowParentGate(false);
+            setParentUnlocked(true);
+          }}
+          onResetPinToDefault={handleResetPinToDefault}
+          onClose={() => setShowParentGate(false)}
+        />
+      )}
+
+      {twinBlitzSubject && (
+        <TwinBlitzModal
+          initialSubject={twinBlitzSubject}
+          soundEnabled={state.settings.soundEnabled}
+          onClose={() => setTwinBlitzSubject(null)}
+        />
+      )}
     </div>
   );
 };

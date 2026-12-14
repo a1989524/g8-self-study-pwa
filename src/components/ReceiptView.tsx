@@ -75,13 +75,20 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({ state, dateKey }) => {
           </div>
           <div className="card" style={{ marginBottom: 0 }}>
             <div>今日赚取能量币：<strong>+{receipt.totalCoinsEarned} 币</strong></div>
-            <div style={{ marginTop: 6 }}>今日真懂金星：<strong>{receipt.goldStarAwarded ? '★ 已点亮' : '未点亮（需 6 块全清且 ≥ 65 币）'}</strong></div>
+            <div style={{ marginTop: 6 }}>
+              今日真懂金星：
+              <strong>
+                {receipt.goldStarAwarded
+                  ? '★ 已点亮'
+                  : `未点亮（完成每日 ${Math.max(1, state.settings.dailyLevelTarget ?? 6)} 个微关目标，或传统 6 块全清且 ≥ 65 币即可点亮）`}
+              </strong>
+            </div>
             <div style={{ marginTop: 6 }}>
               今晚权益：
               <strong>
                 {receipt.unlockedEntertainmentMins > 0
                   ? `解锁 ${receipt.unlockedEntertainmentMins} 分钟娱乐`
-                  : '未达 4 主线保底'}
+                  : '未达 40 币或 4 主线保底'}
                 {receipt.unlockedEarlyOff ? ' ＋ 提前下班权' : ''}
               </strong>
             </div>

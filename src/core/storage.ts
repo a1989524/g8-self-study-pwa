@@ -1,7 +1,66 @@
 import { ensureCardDates } from './fsrsEngine';
-import type { AppStateV1, StoredCardRecord, WishRewardItem } from './types';
+import type {
+  AppStateV1,
+  LevelProgressRecord,
+  QuestSubjectTab,
+  SavedQuestSession,
+  StoredCardRecord,
+  WishRequestRecord,
+  WishRewardItem,
+} from './types';
 
 export const STORAGE_KEY = 'g8_self_study_pwa_state_v1';
+export const DEFAULT_PARENT_PIN = '2026';
+
+const PARENT_PIN_SALT_A = 'G8-PARENT-PIN-V1-A::';
+const PARENT_PIN_SALT_B = '::G8-QUEST-LOCK-B-2026';
+
+const VALID_QUEST_SUBJECTS = new Set<QuestSubjectTab>([
+  'bio',
+  'geo',
+  'english',
+  'chinese',
+  'math',
+  'hist_phys',
+]);
+
+const VALID_SESSION_PHASES = new Set<SavedQuestSession['phase']>([
+  'learn',
+  'play',
+  'challenge',
+]);
+
+const VALID_WISH_STATUSES = new Set<WishRequestRecord['status']>([
+  'pending',
+  'approved',
+  'rejected',
+]);
+
+function fnv1a32(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).toUpperCase().padStart(8, '0');
+}
+
+/** Salted FNV-1a parent PIN digest (never stores plaintext PIN in state or JSON backups). */
+export function hashParentPin(pin: string): string {
+  const normalized = pin.trim();
+  const h1 = fnv1a32(`${PARENT_PIN_SALT_A}${normalized}`);
+  const h2 = fnv1a32(`${normalized}${PARENT_PIN_SALT_B}`);
+  return `fnv1a:${h1}${h2}`;
+}
+
+/** Verify a user-entered parent PIN against storedHash (defaults to DEFAULT_PARENT_PIN when omitted). */
+export function verifyParentPin(pin: string, storedHash?: string): boolean {
+  const expected =
+    typeof storedHash === 'string' && storedHash.trim().length > 0
+      ? storedHash.trim()
+      : hashParentPin(DEFAULT_PARENT_PIN);
+  return hashParentPin(pin) === expected;
+}
 
 export const DEFAULT_WISHLIST: WishRewardItem[] = [
   {
@@ -16,7 +75,7 @@ export const DEFAULT_WISHLIST: WishRewardItem[] = [
     title: '周末加时自由娱乐 +30 分钟',
     costStars: 0,
     costCoins: 50,
-    note: '不突破晚间 21:30 收手机红线，仅限周末白天使用',
+    note: '与家长约定好周末白天时段兑换',
   },
   {
     id: 'wish-small-treat',
@@ -70,6 +129,8 @@ export function createInitialState(now: Date = new Date()): AppStateV1 {
       rotateBlockMode: 'history',
       dailyEntertainmentMins: 40,
       weeklyStarTarget: 4,
+      freeJumpUnlocked: false,
+      dailyLevelTarget: 6,
     },
     wallet: {
       coins: 0,
@@ -85,6 +146,14 @@ export function createInitialState(now: Date = new Date()): AppStateV1 {
     dailyRecords: {},
     wishlist: DEFAULT_WISHLIST,
     redemptions: [],
+    parentPinHash: hashParentPin(DEFAULT_PARENT_PIN),
+    levelProgress: {},
+    claimedChests: [],
+    wishRequests: [],
+    mathHelpIds: [],
+    savedSession: null,
+    lastActiveSubject: 'bio',
+    dailyLevelsCleared: {},
   };
 }
 
@@ -113,6 +182,125 @@ function sanitizeWishlist(raw: unknown): WishRewardItem[] {
   return valid.length > 0 ? valid : DEFAULT_WISHLIST;
 }
 
+function sanitizeUniqueStrings(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && item.trim().length > 0 && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function sanitizeLevelProgress(raw: unknown): Record<string, LevelProgressRecord> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, LevelProgressRecord> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!isPlainObject(val)) continue;
+    const rawStars = val['stars'];
+    const stars =
+      typeof rawStars === 'number' && Number.isInteger(rawStars) && rawStars >= 0 && rawStars <= 3
+        ? (rawStars as 0 | 1 | 2 | 3)
+        : 0;
+    const bestAccuracyPct = isNonNegFinite(val['bestAccuracyPct'])
+      ? Math.min(100, Math.round(val['bestAccuracyPct']))
+      : 0;
+    const completedCount = isNonNegFinite(val['completedCount'])
+      ? Math.floor(val['completedCount'])
+      : 0;
+    const levelId =
+      typeof val['levelId'] === 'string' && val['levelId'].trim().length > 0
+        ? val['levelId']
+        : key;
+    const lastPlayedAt =
+      typeof val['lastPlayedAt'] === 'string' ? val['lastPlayedAt'] : '';
+    out[key] = {
+      levelId,
+      stars,
+      bestAccuracyPct,
+      completedCount,
+      lastPlayedAt,
+    };
+  }
+  return out;
+}
+
+function sanitizeWishRequests(raw: unknown): WishRequestRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const out: WishRequestRecord[] = [];
+  for (const item of raw) {
+    if (!isPlainObject(item)) continue;
+    const status = item['status'];
+    if (
+      typeof item['id'] === 'string' &&
+      item['id'].trim().length > 0 &&
+      typeof item['wishId'] === 'string' &&
+      item['wishId'].trim().length > 0 &&
+      typeof item['wishTitle'] === 'string' &&
+      item['wishTitle'].trim().length > 0 &&
+      isNonNegFinite(item['costStars']) &&
+      isNonNegFinite(item['costCoins']) &&
+      typeof item['requestedAt'] === 'string' &&
+      typeof item['dateKey'] === 'string' &&
+      typeof status === 'string' &&
+      VALID_WISH_STATUSES.has(status as WishRequestRecord['status'])
+    ) {
+      out.push({
+        id: item['id'],
+        wishId: item['wishId'],
+        wishTitle: item['wishTitle'],
+        costStars: item['costStars'],
+        costCoins: item['costCoins'],
+        requestedAt: item['requestedAt'],
+        dateKey: item['dateKey'],
+        status: status as WishRequestRecord['status'],
+      });
+    }
+  }
+  return out;
+}
+
+function sanitizeSavedSession(raw: unknown): SavedQuestSession | null {
+  if (!isPlainObject(raw)) return null;
+  const phase = raw['phase'];
+  if (
+    typeof raw['levelId'] !== 'string' ||
+    raw['levelId'].trim().length === 0 ||
+    typeof phase !== 'string' ||
+    !VALID_SESSION_PHASES.has(phase as SavedQuestSession['phase']) ||
+    !isNonNegFinite(raw['stepIndex'])
+  ) {
+    return null;
+  }
+  const answersSoFar: Record<string, boolean> = {};
+  if (isPlainObject(raw['answersSoFar'])) {
+    for (const [k, v] of Object.entries(raw['answersSoFar'])) {
+      if (typeof v === 'boolean') answersSoFar[k] = v;
+    }
+  }
+  return {
+    levelId: raw['levelId'],
+    phase: phase as SavedQuestSession['phase'],
+    stepIndex: Math.floor(raw['stepIndex']),
+    answersSoFar,
+    wrongIds: sanitizeUniqueStrings(raw['wrongIds']),
+    startedAt: typeof raw['startedAt'] === 'string' ? raw['startedAt'] : '',
+    savedAt: typeof raw['savedAt'] === 'string' ? raw['savedAt'] : '',
+  };
+}
+
+function sanitizeDailyLevelsCleared(raw: unknown): Record<string, string[]> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, string[]> = {};
+  for (const [dateKey, ids] of Object.entries(raw)) {
+    out[dateKey] = sanitizeUniqueStrings(ids);
+  }
+  return out;
+}
+
 function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
   const cards: Record<string, StoredCardRecord> = {};
   for (const [k, rec] of Object.entries(parsed.fsrsCards ?? {})) {
@@ -128,16 +316,52 @@ function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
       : { weekKey: currentWeek, remaining: 1 };
 
   const defaults = createInitialState(now);
+  const mergedSettings = {
+    ...defaults.settings,
+    ...(isPlainObject(parsed.settings) ? parsed.settings : {}),
+  };
+  mergedSettings.freeJumpUnlocked = Boolean(mergedSettings.freeJumpUnlocked);
+  mergedSettings.dailyLevelTarget =
+    isNonNegFinite(mergedSettings.dailyLevelTarget) && mergedSettings.dailyLevelTarget >= 1
+      ? Math.floor(mergedSettings.dailyLevelTarget)
+      : defaults.settings.dailyLevelTarget;
+
+  const rawLastSubject = parsed.lastActiveSubject;
+  const lastActiveSubject: QuestSubjectTab =
+    typeof rawLastSubject === 'string' &&
+    VALID_QUEST_SUBJECTS.has(rawLastSubject as QuestSubjectTab)
+      ? (rawLastSubject as QuestSubjectTab)
+      : 'bio';
+
+  const parentPinHash =
+    typeof parsed.parentPinHash === 'string' && parsed.parentPinHash.trim().length > 0
+      ? parsed.parentPinHash.trim()
+      : defaults.parentPinHash;
+
+  const parentPinResetAt =
+    typeof parsed.parentPinResetAt === 'string' && parsed.parentPinResetAt.trim().length > 0
+      ? parsed.parentPinResetAt.trim()
+      : undefined;
+
   return {
     ...defaults,
     ...parsed,
-    settings: { ...defaults.settings, ...(isPlainObject(parsed.settings) ? parsed.settings : {}) },
+    settings: mergedSettings,
     wallet: { ...defaults.wallet, ...parsed.wallet },
     weeklyShield,
     fsrsCards: cards,
     dailyRecords: isPlainObject(parsed.dailyRecords) ? parsed.dailyRecords : {},
     wishlist: sanitizeWishlist(parsed.wishlist),
     redemptions: Array.isArray(parsed.redemptions) ? parsed.redemptions : [],
+    parentPinHash,
+    parentPinResetAt,
+    levelProgress: sanitizeLevelProgress(parsed.levelProgress),
+    claimedChests: sanitizeUniqueStrings(parsed.claimedChests),
+    wishRequests: sanitizeWishRequests(parsed.wishRequests),
+    mathHelpIds: sanitizeUniqueStrings(parsed.mathHelpIds),
+    savedSession: sanitizeSavedSession(parsed.savedSession),
+    lastActiveSubject,
+    dailyLevelsCleared: sanitizeDailyLevelsCleared(parsed.dailyLevelsCleared),
   };
 }
 

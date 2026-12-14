@@ -18,7 +18,14 @@ import { ENGLISH_220_WORDS } from '../src/data/english220';
 import { BIO8A_OCCLUSIONS, BIO8A_OBJECTIVES } from '../src/data/bio8a';
 import { GEO8A_OCCLUSIONS, GEO8A_OBJECTIVES } from '../src/data/geo8a';
 import { CHINESE8A_POETRY_CARDS, CHINESE8A_OBJECTIVES } from '../src/data/chinese8a';
-import { HISTORY8A_HUNTS } from '../src/data/histPhys8a';
+import { HISTORY8A_HUNTS, PHYSICS8A_PHET_TASKS } from '../src/data/histPhys8a';
+import { ALL_LEVEL_NODES, LEVEL_BY_ID } from '../src/data/levelMap';
+import {
+  CHINESE_GUIDE_CARDS,
+  HISTORY_TIMELINE_CARDS,
+  MATH_FORMULA_TIPS,
+  TWIN_CONTRAST_DECKS,
+} from '../src/data/microLessonsExtra';
 import { gradeFill, gradeOcclusionHotspot } from '../src/core/gradingEngine';
 import { scheduleQuestionReview } from '../src/core/fsrsEngine';
 import type { FillQuestion, StoredCardRecord } from '../src/core/types';
@@ -428,5 +435,206 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       now: day2,
     });
     expect(prioritized[0]?.id).toBe(lastQ.id);
+  });
+
+  it('ALL_LEVEL_NODES（171 个标准微关）互斥覆盖 ALL_QUESTIONS 849/849 题（0 遗漏、0 重复）+ 4/4 物理 PhET + 33/33 SVG（含 geo-dl-k10 双图合并）', () => {
+    expect(ALL_LEVEL_NODES.length).toBe(171);
+    expect(ALL_QUESTIONS.length).toBe(849);
+
+    const levelIds = ALL_LEVEL_NODES.map((n) => n.id);
+    expect(new Set(levelIds).size).toBe(171);
+
+    // Every standard level question must be mutually exclusive (0 duplicates, 0 omissions)
+    const seenQIds = new Map<string, string>();
+    const coveredDiagrams = new Set<string>();
+    const coveredPhysicsTasks = new Set<string>();
+
+    for (const lvl of ALL_LEVEL_NODES) {
+      expect(lvl.kind).toBe('lesson');
+      if (lvl.physicsTaskId) {
+        expect(coveredPhysicsTasks.has(lvl.physicsTaskId), `Duplicate PhET task ${lvl.physicsTaskId}`).toBe(false);
+        coveredPhysicsTasks.add(lvl.physicsTaskId);
+      } else {
+        expect(lvl.questionIds.length, `Standard level ${lvl.id} must have >=1 question`).toBeGreaterThan(0);
+      }
+      for (const qId of lvl.questionIds) {
+        expect(QUESTION_BY_ID[qId], `Unknown question ${qId} in level ${lvl.id}`).toBeDefined();
+        expect(
+          seenQIds.has(qId),
+          `Duplicate question ${qId} in ${lvl.id} (already in ${seenQIds.get(qId)})`
+        ).toBe(false);
+        seenQIds.set(qId, lvl.id);
+      }
+      for (const diagId of lvl.diagramIds ?? []) {
+        expect(OCCLUSION_SVGS[diagId], `Missing SVG ${diagId} referenced by ${lvl.id}`).toBeTruthy();
+        coveredDiagrams.add(diagId);
+      }
+    }
+
+    // 849 / 849 exact partition
+    expect(seenQIds.size).toBe(ALL_QUESTIONS.length);
+    for (const q of ALL_QUESTIONS) {
+      expect(seenQIds.has(q.id), `Omitted question ${q.id} from ALL_LEVEL_NODES`).toBe(true);
+    }
+
+    // 4 / 4 Physics PhET tasks
+    expect(PHYSICS8A_PHET_TASKS.length).toBe(4);
+    expect(coveredPhysicsTasks.size).toBe(4);
+    for (const task of PHYSICS8A_PHET_TASKS) {
+      expect(coveredPhysicsTasks.has(task.id), `Omitted PhET task ${task.id}`).toBe(true);
+    }
+
+    // 33 / 33 SVGs including geo-dl-k10 dual-diagram merge
+    const allSvgKeys = Object.keys(OCCLUSION_SVGS);
+    expect(allSvgKeys.length).toBe(33);
+    expect(coveredDiagrams.size).toBe(33);
+    for (const key of allSvgKeys) {
+      expect(coveredDiagrams.has(key), `Omitted SVG ${key} from ALL_LEVEL_NODES`).toBe(true);
+    }
+    const dlK10Level = LEVEL_BY_ID['geo-dl-k10'];
+    expect(dlK10Level).toBeDefined();
+    expect(dlK10Level?.diagramIds).toContain('geo_mountain_grid');
+    expect(dlK10Level?.diagramIds).toContain('geo_mountains_basins');
+    expect(dlK10Level?.diagramIds?.length).toBe(2);
+  });
+
+  it('MATH_FORMULA_TIPS 覆盖 170/170 数学题且 0 泄 V01–V10 原题题号、原题长答案或八下超纲词', () => {
+    expect(MATH_FORMULA_TIPS.length).toBe(15);
+    expect(MATH_V1_V10_OBJECTIVES.length).toBe(170);
+
+    // Every single one of the 170 math questions must match at least one tip via matchTags (not silent fallback)
+    for (const q of MATH_V1_V10_OBJECTIVES) {
+      const tagLower = q.tag.toLowerCase();
+      const matched = MATH_FORMULA_TIPS.some((tip) =>
+        tip.matchTags.some((kw) => tagLower.includes(kw.toLowerCase()))
+      );
+      expect(matched, `Math question ${q.id} (tag: "${q.tag}") did not match any MATH_FORMULA_TIPS`).toBe(true);
+    }
+
+    const forbiddenTerms = [
+      '勾股定理',
+      '二次根式',
+      '一次函数',
+      '正比例函数',
+      '多边形内角和',
+      '十字相乘',
+      '【标答】',
+      '【评分标准】',
+    ];
+    const stripTexLen = (s: string): number =>
+      s.replace(/\$|\\circ|\\text\{[^}]*\}|\\frac|\\times|\\pm|\\le|\\ge|\\neq|\s+/g, '').length;
+    const longOriginalAnswers = MATH_V1_V10_OBJECTIVES.flatMap((q) => {
+      if ('accepted' in q) {
+        return [q.displayAnswer, ...q.accepted].filter((a) => stripTexLen(a) >= 7);
+      }
+      const idx = q.answer.charCodeAt(0) - 65;
+      const opt = q.options[idx] ?? '';
+      return stripTexLen(opt) >= 8 ? [opt] : [];
+    });
+
+    for (const tip of MATH_FORMULA_TIPS) {
+      const combined = `${tip.title}\n${tip.coreFormula}\n${tip.toyExample}\n${tip.firstStepHint}\n${tip.avoidTrap}`;
+      expect(combined, `${tip.id} leaked V01-V10 paper code`).not.toMatch(/\bV(?:0[1-9]|10)\b/i);
+      expect(combined, `${tip.id} leaked MATH-V question ID`).not.toMatch(/MATH-V\d+/i);
+      expect(combined, `${tip.id} leaked exam question number`).not.toMatch(/\bQ(?:0?[1-9]|1[0-7])\b/);
+      for (const word of forbiddenTerms) {
+        expect(combined, `${tip.id} leaked forbidden term "${word}"`).not.toContain(word);
+      }
+      for (const ans of longOriginalAnswers) {
+        expect(combined, `${tip.id} leaked original math answer "${ans}"`).not.toContain(ans);
+      }
+
+      // Explicit anti-collision guards against previously identified V01-V10 overlaps
+      expect(combined, `${tip.id} collided with triangle 4 & 9 prompt`).not.toMatch(/\$4\$[\s\S]{0,16}\$9\$/);
+      expect(combined, `${tip.id} leaked symmetry axis count`).not.toContain('长方形有 $2$ 条');
+      expect(combined, `${tip.id} leaked symmetry axis count`).not.toContain('正方形有 $4$ 条');
+      expect(combined, `${tip.id} leaked symmetry axis count`).not.toContain('等边三角形有 $3$ 条');
+      expect(combined, `${tip.id} collided with V04-Q05 monomial power`).not.toContain('$(2a^2)^3$');
+      expect(combined, `${tip.id} collided with V02-Q03 denominator`).not.toContain('$x^2 + 1$');
+      expect(combined, `${tip.id} collided with V02-Q03 denominator`).not.toContain('x^2+1');
+    }
+
+    // Generic collision check: triangle numeric pairs & concrete toy expressions in MATH_FORMULA_TIPS
+    // must NOT collide with any MATH_V1_V10_OBJECTIVES prompt
+    const allMathPromptsNorm = MATH_V1_V10_OBJECTIVES.map((q) => ({
+      id: q.id,
+      raw: q.prompt,
+      compact: q.prompt.replace(/\s+/g, ''),
+    }));
+    const tip01 = MATH_FORMULA_TIPS.find((t) => t.id === 'math-tip-01')!;
+    const sideMatch = tip01.toyExample.match(/两边长为\s*\$(\d+)\$\s*和\s*\$(\d+)\$/);
+    expect(sideMatch, 'math-tip-01 should declare two numeric side lengths').not.toBeNull();
+    const [, sideA, sideB] = sideMatch!;
+    for (const mp of allMathPromptsNorm) {
+      if (mp.raw.includes('三角形') && mp.raw.includes('两边')) {
+        const hasBothSides =
+          new RegExp(`\\$${sideA}\\$|(?<!\\d)${sideA}(?!\\d)`).test(mp.raw) &&
+          new RegExp(`\\$${sideB}\\$|(?<!\\d)${sideB}(?!\\d)`).test(mp.raw);
+        expect(
+          hasBothSides,
+          `math-tip-01 side pair (${sideA}, ${sideB}) collided with ${mp.id}`
+        ).toBe(false);
+      }
+    }
+
+    // Concrete parameterized toy sub-expressions (containing non-exponent digits + variables, e.g.
+    // (3x^4)^2, 3m^2-12, x^2+kx+9, \frac{x-5}{x+2}, coordinate pairs like (2,-5)) must NOT collide with V01-V10 prompts
+    for (const tip of MATH_FORMULA_TIPS) {
+      const exprs = Array.from(tip.toyExample.matchAll(/\$([^$]+)\$/g)).map((m) => m[1]!.replace(/\s+/g, ''));
+      for (const expr of exprs) {
+        const lhs = expr.split('=')[0] ?? '';
+        const lhsNoCmds = lhs.replace(/\\[a-zA-Z]+/g, '');
+        const hasConcreteCoeff = /(?<!\^)\d/.test(lhsNoCmds);
+        const isCoordPair = /^\(-?\d+,-?\d+\)$/.test(lhsNoCmds);
+        if (
+          (isCoordPair || (lhsNoCmds.length >= 5 && /[a-zA-Z]/.test(lhsNoCmds) && hasConcreteCoeff)) &&
+          !lhs.includes('\\text')
+        ) {
+          const escapedLhs = lhs.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const boundaryRe = new RegExp(`(?<![0-9a-zA-Z])${escapedLhs}(?![0-9a-zA-Z])`);
+          for (const mp of allMathPromptsNorm) {
+            expect(
+              boundaryRe.test(mp.compact),
+              `${tip.id} toy expression "${lhs}" collided with ${mp.id}`
+            ).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it('TWIN_CONTRAST_DECKS 共 8 组且每组 ≥6 项，并校验历史时间轴与语文防坑名片完整对齐', () => {
+    expect(TWIN_CONTRAST_DECKS.length).toBe(8);
+    const deckIds = new Set<string>();
+    for (const deck of TWIN_CONTRAST_DECKS) {
+      expect(deckIds.has(deck.id), `Duplicate twin deck id ${deck.id}`).toBe(false);
+      deckIds.add(deck.id);
+      expect(deck.items.length, `Twin deck ${deck.id} must have >= 6 items`).toBeGreaterThanOrEqual(6);
+      const itemIds = new Set<string>();
+      let leftCount = 0;
+      let rightCount = 0;
+      for (const item of deck.items) {
+        expect(itemIds.has(item.id), `Duplicate item ${item.id} in ${deck.id}`).toBe(false);
+        itemIds.add(item.id);
+        expect(item.text.trim().length).toBeGreaterThan(2);
+        expect(item.why.trim().length).toBeGreaterThan(4);
+        if (item.side === 'left') leftCount++;
+        else if (item.side === 'right') rightCount++;
+      }
+      expect(leftCount, `Twin deck ${deck.id} must have >=1 left item`).toBeGreaterThan(0);
+      expect(rightCount, `Twin deck ${deck.id} must have >=1 right item`).toBeGreaterThan(0);
+    }
+
+    expect(HISTORY_TIMELINE_CARDS.length).toBe(6);
+    for (const card of HISTORY_TIMELINE_CARDS) {
+      expect(LEVEL_BY_ID[card.unitKey], `Missing history level ${card.unitKey}`).toBeDefined();
+      expect(card.events.length).toBeGreaterThanOrEqual(2);
+    }
+
+    expect(CHINESE_GUIDE_CARDS.length).toBe(4);
+    for (const card of CHINESE_GUIDE_CARDS) {
+      expect(LEVEL_BY_ID[card.id], `Missing chinese objective level ${card.id}`).toBeDefined();
+      expect(card.bullets.length).toBeGreaterThanOrEqual(3);
+    }
   });
 });
