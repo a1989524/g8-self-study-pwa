@@ -1,0 +1,14 @@
+image: node:22-alpine
+
+pages:
+  stage: deploy
+  script:
+    - npm ci --ignore-scripts
+    - npm run build
+    - npm run check:pii
+    - rm -rf public_pages && mv dist public_pages && rm -rf public && mv public_pages public
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

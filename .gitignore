@@ -1,0 +1,15 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Local environment & logs
+.env
+.env.*
+*.log
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Parent-only local operation guide (keep local, do not publish)
+iPad安装与防分心1页操作卡.md

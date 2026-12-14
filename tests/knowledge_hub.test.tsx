@@ -1,0 +1,309 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
+import { App } from '../src/App';
+import { DrillRunner } from '../src/components/drills/DrillRunner';
+import { KnowledgeHub } from '../src/components/KnowledgeHub';
+import { buildDailyReceipt } from '../src/core/rewardEngine';
+import { STORAGE_KEY, getLocalDateKey, loadState } from '../src/core/storage';
+import {
+  ALL_KNOWLEDGE_POINTS,
+  ALL_QUESTIONS,
+  KNOWLEDGE_BY_ID,
+  OCCLUSION_BY_DIAGRAM_ID,
+} from '../src/data/catalog';
+import { BIO8A_OBJECTIVES } from '../src/data/bio8a';
+import { OCCLUSION_SVGS } from '../src/data/diagrams';
+import { MATH_V1_V10_OBJECTIVES } from '../src/data/mathV1to10';
+import type { ChoiceQuestion } from '../src/core/types';
+
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('地生知识点库、双态图解预览与答后关联速记卡契约', () => {
+  it('DrillRunner 非数学题答错自动展开关联知识点速记卡，答对默认折叠可点击展开，数学题严禁展示', () => {
+    const bioQ = BIO8A_OBJECTIVES.find((q): q is ChoiceQuestion => q.kind === 'mc' && Boolean(q.kpId))!;
+    const correctIdx = bioQ.answer.charCodeAt(0) - 65;
+    const wrongIdx = (correctIdx + 1) % 4;
+    const mathQ = MATH_V1_V10_OBJECTIVES.find((q): q is ChoiceQuestion => q.kind === 'math_mc')!;
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    act(() => {
+      root.render(
+        React.createElement(DrillRunner, {
+          mode: 'practice',
+          blockId: 'block1_biogeo',
+          blockTitle: '速记卡测试',
+          paperTip: 'tip',
+          dateKey: '2026-12-14',
+          queue: [bioQ, mathQ],
+          isT1ReviewBonus: false,
+          soundEnabled: false,
+          speechRate: 0.85,
+          knowledgeById: KNOWLEDGE_BY_ID,
+          onCardReviewed: vi.fn(),
+          onComplete: vi.fn(),
+          onExit: vi.fn(),
+        })
+      );
+    });
+
+    // Wrong answer on Bio -> linked KP summary card auto-expanded
+    act(() => {
+      container.querySelectorAll<HTMLButtonElement>('.option-btn')[wrongIdx]!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
+    });
+
+    const kpCard = container.querySelector('[data-testid="drill-kp-card"]');
+    expect(kpCard).not.toBeNull();
+    expect(kpCard?.querySelector('.kp-inline-body')).not.toBeNull();
+    expect(kpCard?.textContent).toContain(bioQ.kpId!);
+
+    // Advance to Math question -> MUST NOT render linked KP card even if answered wrong
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
+    });
+    const mathWrongIdx = (mathQ.answer.charCodeAt(0) - 65 + 1) % 4;
+    act(() => {
+      container.querySelectorAll<HTMLButtonElement>('.option-btn')[mathWrongIdx]!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="drill-kp-card"]')).toBeNull();
+
+    // Advance into retry round -> answer Bio RIGHT -> linked KP card present & collapsed by default
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
+    });
+    act(() => {
+      container.querySelectorAll<HTMLButtonElement>('.option-btn')[correctIdx]!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
+    });
+    const kpCardAfterRight = container.querySelector('[data-testid="drill-kp-card"]');
+    expect(kpCardAfterRight).not.toBeNull();
+    expect(kpCardAfterRight?.querySelector('.kp-inline-body')).toBeNull();
+
+    // Click toggle -> expands on demand
+    act(() => {
+      kpCardAfterRight?.querySelector<HTMLButtonElement>('.kp-inline-toggle')!.click();
+    });
+    expect(container.querySelector('[data-testid="drill-kp-card"] .kp-inline-body')).not.toBeNull();
+
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('KnowledgeHub 支持生/地切换、标准图解↔遮挡自测切换并可一键发起按节专测', () => {
+    const onStartPractice = vi.fn();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    act(() => {
+      root.render(
+        React.createElement(KnowledgeHub, {
+          knowledgePoints: ALL_KNOWLEDGE_POINTS,
+          allQuestions: ALL_QUESTIONS,
+          occlusionsByDiagram: OCCLUSION_BY_DIAGRAM_ID,
+          svgByDiagram: OCCLUSION_SVGS,
+          fsrsCards: {},
+          onStartPractice,
+        })
+      );
+    });
+
+    expect(container.textContent).toContain('SW-K01');
+    // Switch to Geography
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="kh-tab-geo"]')!.click();
+    });
+    expect(container.textContent).toContain('DL-K01');
+
+    // Diagram preview in first chapter shows labeled pills and toggles to masked self-test
+    const firstDiag = container.querySelector('[data-testid^="diagram-preview-"]');
+    expect(firstDiag).not.toBeNull();
+    expect(firstDiag?.textContent).toContain('标准图解模式');
+
+    const maskBtn = Array.from(firstDiag!.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('遮挡自测')
+    );
+    expect(maskBtn).toBeDefined();
+    act(() => {
+      maskBtn!.click();
+    });
+    expect(firstDiag?.textContent).toContain('遮挡自测模式');
+
+    // Trigger section drill
+    const sectionBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('按节专测')
+    );
+    expect(sectionBtn).toBeDefined();
+    act(() => {
+      sectionBtn!.click();
+    });
+    expect(onStartPractice).toHaveBeenCalledTimes(1);
+    const callArg = onStartPractice.mock.calls[0]?.[0];
+    expect(callArg.queue.length).toBeGreaterThan(0);
+
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('KnowledgeHub 单卡多图完整渲染 DL-K10 双互动图，且数字热区胶囊用圆圈序号避免小数点歧义', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    act(() => {
+      root.render(
+        React.createElement(KnowledgeHub, {
+          knowledgePoints: ALL_KNOWLEDGE_POINTS,
+          allQuestions: ALL_QUESTIONS,
+          occlusionsByDiagram: OCCLUSION_BY_DIAGRAM_ID,
+          svgByDiagram: OCCLUSION_SVGS,
+          fsrsCards: {},
+          initialSubject: 'geo',
+          onStartPractice: vi.fn(),
+        })
+      );
+    });
+
+    const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="搜索地生知识点"]')!;
+    const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+
+    // Search DL-K10 -> must render BOTH geo_mountain_grid and geo_mountains_basins
+    act(() => {
+      valueSetter.call(searchInput, 'DL-K10');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const dlK10Card = container.querySelector('[data-testid="kp-card-DL-K10"]');
+    expect(dlK10Card).not.toBeNull();
+    expect(dlK10Card!.querySelector('[data-testid="diagram-preview-geo_mountain_grid"]')).not.toBeNull();
+    expect(dlK10Card!.querySelector('[data-testid="diagram-preview-geo_mountains_basins"]')).not.toBeNull();
+
+    // Search DL-K33 -> GEO-OCC-CLIMMAP pills must use circled numerals ("② 400mm", "③ 200mm") not "2.400mm" / "3.200mm"
+    act(() => {
+      valueSetter.call(searchInput, 'DL-K33');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const climDiag = container.querySelector('[data-testid="diagram-preview-geo_climate_overlay"]');
+    expect(climDiag).not.toBeNull();
+    const pillTexts = Array.from(climDiag!.querySelectorAll('.hotspot-pill')).map((el) => el.textContent?.trim() ?? '');
+    expect(pillTexts).toContain('② 400mm');
+    expect(pillTexts).toContain('③ 200mm');
+    expect(pillTexts.some((t) => t.includes('2.400mm') || t.includes('3.200mm'))).toBe(false);
+
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+
+  it('App 级集成回归：从知识点库完成专测仅同步 FSRS，不污染钱包能量币、6 小时打卡与下班回执校验码', () => {
+    window.localStorage.removeItem(STORAGE_KEY);
+    const dateKey = getLocalDateKey();
+    const initialState = loadState();
+    const initialReceipt = buildDailyReceipt(initialState, dateKey);
+    expect(initialReceipt.totalCoinsEarned).toBe(0);
+    expect(initialReceipt.clearedBlockCount).toBe(0);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    act(() => {
+      root.render(React.createElement(App));
+    });
+
+    // Navigate to KnowledgeHub -> Geo -> DL-K01 -> L1 sprint (2 L1 questions: GEO-16 fill + GEO-121 mc)
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-tab-knowledge"]')!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="kh-tab-geo"]')!.click();
+    });
+
+    const l1Btn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('L1 识记专名')
+    );
+    expect(l1Btn).toBeDefined();
+    act(() => {
+      l1Btn!.click();
+    });
+
+    const kpCard = container.querySelector('[data-testid="kp-card-DL-K01"]');
+    expect(kpCard).not.toBeNull();
+    const drillBtn = Array.from(kpCard!.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('只练本点')
+    );
+    expect(drillBtn).toBeDefined();
+    expect(drillBtn?.textContent).toContain('2题');
+    act(() => {
+      drillBtn!.click();
+    });
+
+    expect(container.querySelector('[data-testid="drill-runner"]')).not.toBeNull();
+
+    // Q1: GEO-16 (fill -> "天津市地图")
+    const input = container.querySelector<HTMLInputElement>('input.text-input');
+    expect(input).not.toBeNull();
+    const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+    act(() => {
+      valueSetter.call(input, '天津市地图');
+      input!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="drill-feedback"]')?.textContent).toContain('答对过关');
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
+    });
+
+    // Q2: GEO-121 (mc -> option B)
+    const optionBtns = container.querySelectorAll<HTMLButtonElement>('.option-btn');
+    expect(optionBtns.length).toBe(4);
+    act(() => {
+      optionBtns[1]!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="drill-feedback"]')?.textContent).toContain('答对过关');
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
+    });
+
+    // Returned to KnowledgeHub with completion notice
+    expect(container.querySelector('[data-testid="knowledge-hub"]')?.textContent).toContain('专测完成');
+
+    const afterState = loadState();
+    const afterReceipt = buildDailyReceipt(afterState, dateKey);
+    expect(Object.keys(afterState.fsrsCards)).toContain('GEO-16');
+    expect(Object.keys(afterState.fsrsCards)).toContain('GEO-121');
+    expect(afterState.wallet.coins).toBe(0);
+    expect(afterState.wallet.goldStars).toBe(0);
+    expect(afterReceipt.clearedBlockCount).toBe(0);
+    expect(afterReceipt.totalCoinsEarned).toBe(0);
+    expect(afterReceipt.checksum).toBe(initialReceipt.checksum);
+
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    window.localStorage.removeItem(STORAGE_KEY);
+  });
+});
