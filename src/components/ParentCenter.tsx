@@ -35,6 +35,7 @@ import { KnowledgeHub } from './KnowledgeHub';
 import { MathText } from './MathText';
 import { ReceiptView } from './ReceiptView';
 import { SettingsBackup } from './SettingsBackup';
+import { AppIcon } from './AppIcon';
 
 export type ParentSubTab = 'receipt' | 'wishes' | 'knowledge' | 'settings';
 
@@ -60,6 +61,11 @@ export interface ParentCenterProps {
 }
 
 const DAILY_TARGET_OPTIONS = [3, 6, 9] as const;
+const CABIN_GATE_OPTIONS: ReadonlyArray<{ value: 0 | 3 | 6; label: string }> = [
+  { value: 0, label: '全天可逛（默认）' },
+  { value: 3, label: '满 3 关解锁' },
+  { value: 6, label: '满 6 关解锁' },
+];
 
 function getQuestionPaperBadge(q: DrillQuestion): string {
   if (q.kind === 'math_mc' || q.kind === 'math_fill') {
@@ -123,6 +129,8 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
 
   const todayClearedIds = state.dailyLevelsCleared?.[dateKey] ?? [];
   const dailyTarget = Math.max(1, state.settings.dailyLevelTarget ?? 6);
+  const rawCabinGate = state.settings.cabinUnlockAfterLevels;
+  const cabinGate: 0 | 3 | 6 = rawCabinGate === 3 || rawCabinGate === 6 ? rawCabinGate : 0;
   const totalClearedLevels = useMemo(
     () =>
       ALL_LEVEL_NODES.filter(
@@ -183,7 +191,7 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
     setOldPin('');
     setNewPin('');
     setConfirmPin('');
-    setPinMsg({ ok: true, text: '✓ 4 位家长密码已更新（仅保存加盐哈希，不存明文）。' });
+    setPinMsg({ ok: true, text: '4 位家长密码已更新（仅保存加盐哈希，不存明文）。' });
   };
 
   return (
@@ -217,8 +225,15 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
           role="alert"
           data-testid="parent-pin-reset-alert"
         >
-          <div className="parent-pin-reset-alert-text">
-            ⚠️ 提示：家长密码曾于 <strong>{formatPinResetTime(state.parentPinResetAt)}</strong> 被重置为默认码，请及时修改为新密码。
+          <div
+            className="parent-pin-reset-alert-text"
+            style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+          >
+            <AppIcon name="warn" size={18} />
+            <span>
+              提示：家长密码曾于 <strong>{formatPinResetTime(state.parentPinResetAt)}</strong>{' '}
+              被重置为默认码，请及时修改为新密码。
+            </span>
           </div>
           <div className="parent-pin-reset-alert-actions">
             {subTab !== 'settings' && (
@@ -316,8 +331,17 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
               </div>
               <div className="parent-stat-tile">
                 <div className="parent-stat-lbl">当前能量钱包</div>
-                <div className="parent-stat-val">
-                  🪙 {state.wallet.coins} · ★ {state.wallet.goldStars}
+                <div
+                  className="parent-stat-val"
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <AppIcon name="coin" size={18} /> {state.wallet.coins}
+                  </span>
+                  <span>·</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <AppIcon name="star" size={18} /> {state.wallet.goldStars}
+                  </span>
                 </div>
               </div>
             </div>
@@ -327,15 +351,26 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                 {todayClearedIds.map((lvlId) => {
                   const node = LEVEL_BY_ID[lvlId];
                   const prog = state.levelProgress?.[lvlId];
-                  const label = node
-                    ? node.title
-                    : lvlId.startsWith('revenge-')
-                      ? '⚡ 顺路复仇星点'
-                      : lvlId;
+                  const isRevengeChip = !node && lvlId.startsWith('revenge-');
+                  const label = node ? node.title : isRevengeChip ? '顺路复仇星点' : lvlId;
                   return (
-                    <span key={lvlId} className="parent-level-chip">
+                    <span
+                      key={lvlId}
+                      className="parent-level-chip"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                    >
+                      {isRevengeChip && <AppIcon name="lightning" size={14} />}
                       <span>{label}</span>
-                      {prog && <strong>{'★'.repeat(prog.stars)}</strong>}
+                      {prog && prog.stars > 0 && (
+                        <span
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                          aria-label={`${prog.stars} 星`}
+                        >
+                          {Array.from({ length: prog.stars }).map((_, idx) => (
+                            <AppIcon key={idx} name="star" size={13} />
+                          ))}
+                        </span>
+                      )}
                     </span>
                   );
                 })}
@@ -354,7 +389,7 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
           >
             <div className="star-section-head">
               <h3 className="star-section-title" style={{ color: '#991b1b' }}>
-                <Pin size={19} color="#dc2626" /> 数学「📌 红标签晚间抽查」清单（{mathHelpItems.length} 题）
+                <Pin size={19} color="#dc2626" /> 数学「<AppIcon name="pin" size={16} /> 红标签晚间抽查」清单（{mathHelpItems.length} 题）
               </h3>
               <span className="star-section-meta">讲完一道勾选移出，不熬夜全讲</span>
             </div>
@@ -427,10 +462,21 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                   <div key={req.id} className="wish-req-card">
                     <div className="wish-req-info">
                       <div className="wish-req-title">{req.wishTitle}</div>
-                      <div className="wish-req-meta">
-                        申请日期：{req.dateKey} · 需扣除{' '}
-                        {req.costStars > 0 ? `★ ${req.costStars} 金星 ` : ''}
-                        {req.costCoins > 0 ? `🪙 ${req.costCoins} 能量币` : ''}
+                      <div
+                        className="wish-req-meta"
+                        style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+                      >
+                        <span>申请日期：{req.dateKey} · 需扣除</span>
+                        {req.costStars > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            <AppIcon name="star" size={14} /> {req.costStars} 金星
+                          </span>
+                        )}
+                        {req.costCoins > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            <AppIcon name="coin" size={14} /> {req.costCoins} 能量币
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="wish-req-actions">
@@ -481,7 +527,14 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                     onUpdateSettings({ freeJumpUnlocked: !state.settings.freeJumpUnlocked })
                   }
                 >
-                  {state.settings.freeJumpUnlocked ? '已开启 · 自由跳关 ✓' : '已关闭 · 循序解锁'}
+                  {state.settings.freeJumpUnlocked ? (
+                    <>
+                      <AppIcon name="check" size={16} />
+                      <span>已开启 · 自由跳关</span>
+                    </>
+                  ) : (
+                    '已关闭 · 循序解锁'
+                  )}
                 </button>
               </div>
 
@@ -502,6 +555,34 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                       onClick={() => onUpdateSettings({ dailyLevelTarget: num })}
                     >
                       {num} 关
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-toggle-row">
+                <div>
+                  <div className="setting-toggle-title">星屋装修防分心门槛</div>
+                  <div className="setting-toggle-desc">
+                    限制每日先通关指定微关数量后再开放星屋换装、商店购买与扭蛋抽取，防止一进门光逛小屋。
+                  </div>
+                </div>
+                <div
+                  className="target-choice-group"
+                  role="radiogroup"
+                  aria-label="星屋装修防分心门槛"
+                >
+                  {CABIN_GATE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={cabinGate === opt.value}
+                      data-testid={`cabin-gate-${opt.value}`}
+                      className={`btn ${cabinGate === opt.value ? 'btn-primary' : 'btn-ghost'}`}
+                      onClick={() => onUpdateSettings({ cabinUnlockAfterLevels: opt.value })}
+                    >
+                      {opt.label}
                     </button>
                   ))}
                 </div>
@@ -542,9 +623,28 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                 <div key={w.id} className="wish-manage-row">
                   <div>
                     <div style={{ fontWeight: 800 }}>{w.title}</div>
-                    <div style={{ fontSize: '0.86em', color: 'var(--ink-sub)' }}>
-                      需：{w.costStars > 0 ? `★ ${w.costStars} 金星 ` : ''}
-                      {w.costCoins > 0 ? `🪙 ${w.costCoins} 能量币` : ''} · {w.note}
+                    <div
+                      style={{
+                        fontSize: '0.86em',
+                        color: 'var(--ink-sub)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span>需：</span>
+                      {w.costStars > 0 && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                          <AppIcon name="star" size={14} /> {w.costStars} 金星
+                        </span>
+                      )}
+                      {w.costCoins > 0 && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                          <AppIcon name="coin" size={14} /> {w.costCoins} 能量币
+                        </span>
+                      )}
+                      <span>· {w.note}</span>
                     </div>
                   </div>
                   <button
@@ -631,12 +731,26 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                 <div className="wish-history-title">近期核销与审批记录</div>
                 {state.redemptions.slice(0, 6).map((r) => (
                   <div key={r.id} className="wish-history-row">
-                    <span>
-                      ✓ {r.dateKey} · <strong>{r.rewardTitle}</strong>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <AppIcon name="check" size={14} />
+                      <span>
+                        {r.dateKey} · <strong>{r.rewardTitle}</strong>
+                      </span>
                     </span>
-                    <span className="wish-history-cost">
-                      {r.costStars > 0 ? `★${r.costStars} ` : ''}
-                      {r.costCoins > 0 ? `🪙${r.costCoins}` : ''}
+                    <span
+                      className="wish-history-cost"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                    >
+                      {r.costStars > 0 && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                          <AppIcon name="star" size={14} /> {r.costStars}
+                        </span>
+                      )}
+                      {r.costCoins > 0 && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                          <AppIcon name="coin" size={14} /> {r.costCoins}
+                        </span>
+                      )}
                     </span>
                   </div>
                 ))}
@@ -645,8 +759,11 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                   .slice(0, 4)
                   .map((r) => (
                     <div key={r.id} className="wish-history-row">
-                      <span>
-                        ✕ {r.dateKey} · {r.wishTitle}（已驳回）
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <AppIcon name="cross" size={14} />
+                        <span>
+                          {r.dateKey} · {r.wishTitle}（已驳回）
+                        </span>
                       </span>
                     </div>
                   ))}
@@ -726,8 +843,12 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
               </button>
             </form>
             {pinMsg && (
-              <div className={`feedback-banner ${pinMsg.ok ? 'ok' : 'err'}`}>
-                {pinMsg.text}
+              <div
+                className={`feedback-banner ${pinMsg.ok ? 'ok' : 'err'}`}
+                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                {pinMsg.ok && <AppIcon name="check" size={16} />}
+                <span>{pinMsg.text}</span>
               </div>
             )}
           </section>

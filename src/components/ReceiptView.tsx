@@ -3,6 +3,7 @@ import { Copy, Check, ShieldCheck } from 'lucide-react';
 import type { AppStateV1 } from '../core/types';
 import { buildDailyReceipt, verifyReceiptChecksum } from '../core/rewardEngine';
 import { BLOCK_DEFINITIONS } from '../data/catalog';
+import { AppIcon } from './AppIcon';
 
 interface ReceiptViewProps {
   state: AppStateV1;
@@ -15,17 +16,18 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({ state, dateKey }) => {
   const daily = state.dailyRecords[dateKey];
   const [copied, setCopied] = useState(false);
   const [verifyInput, setVerifyInput] = useState('');
-  const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+  const [verifyResult, setVerifyResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const handleParentVerify = () => {
     const code = verifyInput.trim().toUpperCase();
     if (!code) return;
     const matched = verifyReceiptChecksum({ ...receipt, checksum: code });
-    setVerifyMsg(
-      matched
-        ? '✓ 核验通过：微信收到的 4 位校验码与本机当日数据完全一致，无篡改。'
-        : '✗ 核验不通过：该校验码与本机当日回执数据不匹配，请当面核对 iPad 屏幕。'
-    );
+    setVerifyResult({
+      ok: matched,
+      msg: matched
+        ? '核验通过：微信收到的 4 位校验码与本机当日数据完全一致，无篡改。'
+        : '核验不通过：该校验码与本机当日回执数据不匹配，请当面核对 iPad 屏幕。',
+    });
   };
 
   const summaryText = [
@@ -33,7 +35,7 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({ state, dateKey }) => {
     `日期：${receipt.dateKey}`,
     `通关块数：${receipt.clearedBlockCount}/6（主线 ${receipt.totalMainBlocksCleared}/4）`,
     `首作正确率：${receipt.firstTryAccuracyPct}%｜累计作答：${receipt.activeMinutes} 分钟`,
-    `今日能量币：+${receipt.totalCoinsEarned} 币｜真懂金星：${receipt.goldStarAwarded ? '已点亮 ★' : '未点亮'}`,
+    `今日能量币：+${receipt.totalCoinsEarned} 币｜真懂金星：${receipt.goldStarAwarded ? '已点亮' : '未点亮'}`,
     `解锁权益：${receipt.unlockedEntertainmentMins > 0 ? `今晚娱乐 ${receipt.unlockedEntertainmentMins} 分钟` : '待达标'}${receipt.unlockedEarlyOff ? ' ＋ 提前下班权' : ''}`,
     `首作错题号（晚间抽检用）：${receipt.firstTryWrongIds.length > 0 ? receipt.firstTryWrongIds.join(', ') : '无（全部一次通过！）'}`,
     `防改校验码：${receipt.checksum}`,
@@ -78,9 +80,13 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({ state, dateKey }) => {
             <div style={{ marginTop: 6 }}>
               今日真懂金星：
               <strong>
-                {receipt.goldStarAwarded
-                  ? '★ 已点亮'
-                  : `未点亮（完成每日 ${Math.max(1, state.settings.dailyLevelTarget ?? 6)} 个微关目标，或传统 6 块全清且 ≥ 65 币即可点亮）`}
+                {receipt.goldStarAwarded ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <AppIcon name="star" size={15} /> 已点亮
+                  </span>
+                ) : (
+                  `未点亮（完成每日 ${Math.max(1, state.settings.dailyLevelTarget ?? 6)} 个微关目标，或传统 6 块全清且 ≥ 65 币即可点亮）`
+                )}
               </strong>
             </div>
             <div style={{ marginTop: 6 }}>
@@ -114,9 +120,15 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({ state, dateKey }) => {
               >
                 <strong>{b.title}</strong>
                 <span>
-                  {r?.cleared
-                    ? `✓ 首作 ${r.firstTryCorrectCount}/${r.totalQuestions} · 用时 ${Math.max(1, Math.round(r.durationSec / 60))} 分 · +${r.coinsAwarded} 币`
-                    : '未通关'}
+                  {r?.cleared ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <AppIcon name="check" size={15} /> 首作 {r.firstTryCorrectCount}/
+                      {r.totalQuestions} · 用时 {Math.max(1, Math.round(r.durationSec / 60))} 分 · +
+                      {r.coinsAwarded} 币
+                    </span>
+                  ) : (
+                    '未通关'
+                  )}
                 </span>
               </div>
             );
@@ -124,7 +136,9 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({ state, dateKey }) => {
         </div>
 
         <div className="card" style={{ marginBottom: 14, background: '#fffbeb', borderColor: '#fcd34d' }}>
-          <strong>📌 今日首作错题清单（晚间重点抽查对象）：</strong>
+          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <AppIcon name="pin" size={16} /> 今日首作错题清单（晚间重点抽查对象）：
+          </strong>
           <div style={{ marginTop: 6, wordBreak: 'break-word', fontFamily: 'ui-monospace, Consolas, monospace' }}>
             {receipt.firstTryWrongIds.length > 0
               ? receipt.firstTryWrongIds.join(' 、 ')
@@ -153,19 +167,22 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({ state, dateKey }) => {
               value={verifyInput}
               onChange={(e) => {
                 setVerifyInput(e.target.value);
-                setVerifyMsg(null);
+                setVerifyResult(null);
               }}
             />
             <button type="button" className="btn btn-ghost" onClick={handleParentVerify}>
               核验防改码
             </button>
           </div>
-          {verifyMsg && (
+          {verifyResult && (
             <div
-              className={`feedback-banner ${verifyMsg.startsWith('✓') ? 'ok' : 'err'}`}
+              className={`feedback-banner ${verifyResult.ok ? 'ok' : 'err'}`}
               style={{ marginTop: 10 }}
             >
-              {verifyMsg}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <AppIcon name={verifyResult.ok ? 'check' : 'cross'} size={16} />
+                <span>{verifyResult.msg}</span>
+              </span>
             </div>
           )}
         </details>

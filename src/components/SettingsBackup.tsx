@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Download, Upload, Eye, ShieldAlert, Volume2 } from 'lucide-react';
 import type { AppStateV1 } from '../core/types';
 import { exportStateJson, importStateJson } from '../core/storage';
+import { AppIcon } from './AppIcon';
 
 interface SettingsBackupProps {
   state: AppStateV1;
@@ -67,7 +68,14 @@ export const SettingsBackup: React.FC<SettingsBackupProps> = ({
             className={`btn ${state.settings.largeText ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => onUpdateSettings({ largeText: !state.settings.largeText })}
           >
-            {state.settings.largeText ? '当前：大字护眼模式 ✓（点击切标准）' : '当前：标准字号（点击切大字护眼）'}
+            {state.settings.largeText ? (
+              <>
+                <AppIcon name="check" size={16} />
+                <span>当前：大字护眼模式（点击切标准）</span>
+              </>
+            ) : (
+              '当前：标准字号（点击切大字护眼）'
+            )}
           </button>
           <button
             className={`btn ${state.settings.soundEnabled ? 'btn-primary' : 'btn-ghost'}`}

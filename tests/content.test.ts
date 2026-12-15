@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { CABIN_CATALOG, STARTER_CABIN_ITEM_IDS } from '../src/data/cabinCatalog';
+import { ICON_PATHS, MASCOT_PATHS } from '../src/data/iconManifest';
 import {
   ALL_KNOWLEDGE_POINTS,
   ALL_QUESTIONS,
@@ -180,6 +182,14 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
           gradeOcclusionHotspot(h, h.displayAnswer),
           `${q.id} hotspot #${h.num} displayAnswer "${h.displayAnswer}" must pass gradeOcclusionHotspot`
         ).toBe(true);
+        for (const acc of h.accepted) {
+          if (acc.length >= 3) {
+            expect(
+              visibleSvgText,
+              `SVG ${q.diagramId} leaked hotspot #${h.num} accepted variant "${acc}"`
+            ).not.toContain(acc);
+          }
+        }
         const primaryAnswer = h.accepted[0]!;
         if (primaryAnswer.length >= 2) {
           expect(
@@ -877,6 +887,46 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     for (const card of CHINESE_GUIDE_CARDS) {
       expect(LEVEL_BY_ID[card.id], `Missing chinese objective level ${card.id}`).toBeDefined();
       expect(card.bullets.length).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('[CABIN-MANIFEST-CONTRACT] 44 图标 + 5 吉祥物 + 24 星屋图鉴坐标合法、0 第三方版权词且数据层 0 Emoji', () => {
+    const iconEntries = Object.entries(ICON_PATHS);
+    const mascotEntries = Object.entries(MASCOT_PATHS);
+    expect(iconEntries.length).toBe(44);
+    expect(mascotEntries.length).toBe(5);
+    expect(CABIN_CATALOG.length).toBe(24);
+    expect(new Set(CABIN_CATALOG.map((i) => i.id)).size).toBe(24);
+    expect(STARTER_CABIN_ITEM_IDS.length).toBe(4);
+
+    const allArtPaths = new Set<string>([
+      ...iconEntries.map(([, p]) => p),
+      ...mascotEntries.map(([, p]) => p),
+      ...CABIN_CATALOG.map((i) => i.assetPath),
+    ]);
+    expect(allArtPaths.size).toBe(73);
+    for (const rel of allArtPaths) {
+      expect(rel, `Asset path must be relative ./art/*.webp: ${rel}`).toMatch(/^\.\/art\/[a-z]+\/[a-z0-9-]+\.webp$/);
+    }
+
+    const forbiddenIp = /蛋仔|米家|米哈游|原神|尘歌壶|多邻国|Duolingo|Eggy|Miga|Genshin/i;
+    const emojiRegex = /[\u2600-\u27BF\u2300-\u23FF\u2B50\u2B55\u25B6\u25C0\uFE0F]|\p{Extended_Pictographic}/gu;
+    for (const item of CABIN_CATALOG) {
+      expect(item.posPct.left).toBeGreaterThanOrEqual(0);
+      expect(item.posPct.left).toBeLessThanOrEqual(100);
+      expect(item.posPct.top).toBeGreaterThanOrEqual(0);
+      expect(item.posPct.top).toBeLessThanOrEqual(100);
+      expect(item.posPct.width).toBeGreaterThan(0);
+      expect(item.posPct.width).toBeLessThanOrEqual(100);
+      const text = `${item.name} ${item.description} ${item.interactQuote}`;
+      expect(text).not.toMatch(forbiddenIp);
+      expect((text.match(emojiRegex) ?? []).filter((ch) => ch !== '↔')).toEqual([]);
+    }
+
+    // All 49 scientific SVGs must have 0 emoji characters
+    for (const [diagId, svg] of Object.entries(OCCLUSION_SVGS)) {
+      const hits = (svg.match(emojiRegex) ?? []).filter((ch) => ch !== '↔');
+      expect(hits, `Emoji found in SVG ${diagId}`).toEqual([]);
     }
   });
 });

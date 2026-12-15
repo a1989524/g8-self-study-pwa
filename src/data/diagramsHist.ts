@@ -137,11 +137,11 @@ export const HISTORY_OCCLUSION_SVGS: Record<string, string> = {
     <!-- Hotspot #3 anchor -->
     <text x="492" y="214" text-anchor="middle" font-size="10.5" font-weight="700" fill="#991B1B">1934.10 · 长征出发地</text>
     <!-- Hotspot #4 anchor (Star) -->
-    <text x="288" y="208" text-anchor="middle" font-size="10.5" font-weight="700" fill="#B91C1C">1935.1 ★ 生死攸关转折</text>
+    <text x="288" y="208" text-anchor="middle" font-size="10.5" font-weight="700" fill="#B91C1C">1935.1 · 生死攸关转折</text>
     <!-- Hotspot #5 anchor -->
     <text x="114" y="212" text-anchor="middle" font-size="10.5" font-weight="700" fill="#991B1B">大渡河铁索桥激战</text>
     <!-- Hotspot #6 anchor (Star) -->
-    <text x="218" y="60" text-anchor="middle" font-size="10.5" font-weight="700" fill="#166534">1936.10 ★ 三大主力胜利结束</text>
+    <text x="218" y="60" text-anchor="middle" font-size="10.5" font-weight="700" fill="#166534">1936.10 · 三大主力胜利结束</text>
     <text x="20" y="302" font-size="12" fill="#64748B">看图定位：①武装第一枪、②农村根据地、③出发地、④转折会议、⑤铁索桥、⑥胜利结束</text>
   </svg>`,
 
@@ -252,7 +252,7 @@ export const HISTORY_OCCLUSION_SVGS: Record<string, string> = {
     <text x="489" y="133" text-anchor="middle" font-size="10" font-weight="700" fill="#991B1B">新民主主义革命开端</text>
     <!-- Center Watershed Bar -->
     <rect x="22" y="148" width="554" height="20" rx="10" fill="#991B1B"/>
-    <text x="299" y="162" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">1919 历史分水岭：上排旧民主主义革命 ➔ 下排新民主主义革命（无产阶级领导）</text>
+    <text x="299" y="162" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">1919 历史分水岭：上排旧民主主义革命 → 下排新民主主义革命（无产阶级领导）</text>
     <!-- Row 2: New Democratic Era -->
     <line x1="196" y1="226" x2="208" y2="226" stroke="#DC2626" stroke-width="3.5"/>
     <polygon points="212,226 203,221 203,231" fill="#DC2626"/>

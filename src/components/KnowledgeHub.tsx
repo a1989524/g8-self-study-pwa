@@ -24,6 +24,7 @@ import type {
   StoredCardRecord,
 } from '../core/types';
 import { ensureCardDates, getDueQuestionIds } from '../core/fsrsEngine';
+import { AppIcon } from './AppIcon';
 import { DiagramPreview } from './DiagramPreview';
 
 export interface KnowledgeHubProps {
@@ -769,7 +770,9 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
                                     data-testid={`kp-coord-${kp.id}`}
                                   >
                                     <div className="open-book-coord-head">
-                                      <span>📖 开卷速查坐标</span>
+                                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                        <AppIcon name="open-book" size={16} /> 开卷速查坐标
+                                      </span>
                                       <span className="open-book-coord-tip">记目录书签、不背整段课文</span>
                                     </div>
                                     <div className="open-book-coord-body">{kp.openBookCoord}</div>
@@ -783,7 +786,9 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
                                     data-testid={`kp-formula-${kp.id}`}
                                   >
                                     <div className="physics-formula-head">
-                                      <span>📐 公式与零竖式单位阶梯</span>
+                                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                        <AppIcon name="ruler" size={16} /> 公式与零竖式单位阶梯
+                                      </span>
                                     </div>
                                     <div className="physics-formula-body">{kp.formulaCard}</div>
                                   </div>

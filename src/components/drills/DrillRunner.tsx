@@ -32,6 +32,7 @@ import {
 } from '../../core/gradingEngine';
 import { computeBlockCoins, detectBlindGuess } from '../../core/rewardEngine';
 import { OCCLUSION_SVGS } from '../../data/diagrams';
+import { AppIcon } from '../AppIcon';
 import { MathText } from '../MathText';
 
 export interface DrillRunnerProps {
@@ -954,8 +955,12 @@ const PoetrySelfCheckView: React.FC<{
 
       {!flipped ? (
         <div className="feedback-banner info">
-          <div style={{ marginBottom: 10 }}>
-            ✍️ <strong>防输入法放水铁律</strong>：先在<strong>语文横线本</strong>上完整默写一遍（严禁靠键盘拼音提示！），写完再点下方按钮核对偏旁部首。
+          <div style={{ marginBottom: 10, display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+            <AppIcon name="pencil" size={18} />
+            <span>
+              <strong>防输入法放水铁律</strong>：先在<strong>语文横线本</strong>
+              上完整默写一遍（严禁靠键盘拼音提示！），写完再点下方按钮核对偏旁部首。
+            </span>
           </div>
           <button className="btn btn-primary" data-testid="btn-poetry-flip" onClick={onFlip}>
             已在纸上写完，翻面放大核对偏旁

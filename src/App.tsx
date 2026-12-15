@@ -1,8 +1,9 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Map as MapIcon, Trophy, WifiOff } from 'lucide-react';
+import { WifiOff } from 'lucide-react';
 import type {
   AppStateV1,
   BlockSessionResult,
+  CabinSlotId,
   DrillQuestion,
   KnowledgeSubject,
   LevelNode,
@@ -26,9 +27,13 @@ import {
   type LevelCompletionPayload,
   applyLevelCompletion,
   approveWishRequest,
+  buyCabinItem,
   claimMilestoneChest,
+  equipCabinItem,
   rejectWishRequest,
+  rollCabinGacha,
   submitWishRequest,
+  toggleCabinLamp,
   toggleMathHelpId,
   useWeeklyShieldForToday,
 } from './core/rewardEngine';
@@ -40,6 +45,7 @@ import {
   isLevelUnlocked,
 } from './data/levelMap';
 import { playTap } from './core/soundEngine';
+import { AppIcon } from './components/AppIcon';
 import { QuestMap } from './components/QuestMap';
 import { StarHouse } from './components/StarHouse';
 import { ParentGate } from './components/ParentGate';
@@ -336,7 +342,7 @@ export const App: React.FC = () => {
       if (res.ok) {
         stateRef.current = res.state;
         setState(res.state);
-        setStarHouseNotice('✨ 申请已发送！等家长今晚打开家长中心验收核销吧。');
+        setStarHouseNotice('申请已发送！等家长今晚打开家长中心验收核销吧。');
       } else {
         setStarHouseNotice(res.reason ?? '暂时无法提交申请。');
       }
@@ -344,13 +350,56 @@ export const App: React.FC = () => {
     [dateKey]
   );
 
+  const handleBuyCabinItem = useCallback(
+    (itemId: string): { ok: boolean; reason?: string } => {
+      const res = buyCabinItem(stateRef.current, itemId);
+      if (res.ok) {
+        stateRef.current = res.state;
+        setState(res.state);
+        return { ok: true };
+      }
+      return { ok: false, reason: res.reason };
+    },
+    []
+  );
+
+  const handleRollCabinGacha = useCallback(
+    (): { ok: boolean; itemId?: string; reason?: string } => {
+      const res = rollCabinGacha(stateRef.current);
+      if (res.ok) {
+        stateRef.current = res.state;
+        setState(res.state);
+        return { ok: true, itemId: res.item?.id };
+      }
+      return { ok: false, reason: res.reason };
+    },
+    []
+  );
+
+  const handleEquipCabinItem = useCallback(
+    (slot: CabinSlotId, itemId: string | null): { ok: boolean; reason?: string } => {
+      const res = equipCabinItem(stateRef.current, slot, itemId);
+      if (res.ok) {
+        stateRef.current = res.state;
+        setState(res.state);
+        return { ok: true };
+      }
+      return { ok: false, reason: res.reason };
+    },
+    []
+  );
+
+  const handleToggleCabinLamp = useCallback(() => {
+    commitState((prev) => toggleCabinLamp(prev));
+  }, [commitState]);
+
   const handleApproveWishRequest = useCallback(
     (requestId: string) => {
       const res = approveWishRequest(stateRef.current, requestId, dateKey);
       if (res.ok) {
         stateRef.current = res.state;
         setState(res.state);
-        setParentNotice('✓ 已批准核销心愿，能量币/金星已扣除并写入兑现记录。');
+        setParentNotice('已批准核销心愿，能量币/金星已扣除并写入兑现记录。');
       } else {
         setParentNotice(res.reason ?? '无法批准核销，请检查当前余额。');
       }
@@ -530,6 +579,11 @@ export const App: React.FC = () => {
           onLevelComplete={handleLevelComplete}
           onPhysicsTaskDone={handlePhysicsTaskDone}
           onStartNextLevel={handleStartNextLevel}
+          onGoToStarHouse={() => {
+            setActiveLevelId(null);
+            setRevengeSession(null);
+            setFrontTab('stars');
+          }}
           onExitToMap={handleExitToMap}
         />
       </div>
@@ -637,7 +691,7 @@ export const App: React.FC = () => {
                 setFrontTab('map');
               }}
             >
-              <MapIcon size={17} />
+              <AppIcon name="map" size={18} />
               <span>闯关地图</span>
             </button>
             <button
@@ -649,7 +703,7 @@ export const App: React.FC = () => {
                 setFrontTab('stars');
               }}
             >
-              <Trophy size={17} />
+              <AppIcon name="cabin" size={18} />
               <span>我的星屋</span>
             </button>
           </nav>
@@ -658,11 +712,26 @@ export const App: React.FC = () => {
           <div className="top-right-group">
             <div className="wallet-compact-group">
               <span className="wallet-chip coins" data-testid="wallet-coins">
-                🪙 {state.wallet.coins} 币
+                <AppIcon name="coin" size={17} /> {state.wallet.coins} 币
               </span>
               <span className="wallet-chip stars" data-testid="wallet-stars">
-                ★ {state.wallet.goldStars} 星
+                <AppIcon name="star" size={17} /> {state.wallet.goldStars} 星
               </span>
+              {(state.wallet.gachaTokens ?? 0) > 0 && (
+                <button
+                  type="button"
+                  className="wallet-chip gacha"
+                  data-testid="wallet-gacha"
+                  aria-label={`当前有 ${state.wallet.gachaTokens} 枚扭蛋币，前往星屋扭蛋`}
+                  onClick={() => {
+                    playTap(state.settings.soundEnabled);
+                    setFrontTab('stars');
+                  }}
+                >
+                  <AppIcon name="gacha" size={16} />
+                  <span>{state.wallet.gachaTokens} 蛋</span>
+                </button>
+              )}
             </div>
 
             <button
@@ -675,7 +744,7 @@ export const App: React.FC = () => {
                 setShowParentGate(true);
               }}
             >
-              <Lock size={14} />
+              <AppIcon name="lock" size={15} />
               <span>家长</span>
             </button>
           </div>
@@ -700,6 +769,10 @@ export const App: React.FC = () => {
             state={state}
             dateKey={dateKey}
             onSubmitWishRequest={handleSubmitWishRequest}
+            onBuyCabinItem={handleBuyCabinItem}
+            onRollCabinGacha={handleRollCabinGacha}
+            onEquipCabinItem={handleEquipCabinItem}
+            onToggleCabinLamp={handleToggleCabinLamp}
             notice={starHouseNotice}
           />
         )}

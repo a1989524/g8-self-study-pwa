@@ -1,10 +1,19 @@
+import {
+  CABIN_CATALOG,
+  CABIN_ITEM_BY_ID,
+  DEFAULT_STAR_CABIN,
+  STARTER_CABIN_ITEM_IDS,
+} from '../data/cabinCatalog';
 import type {
   AppStateV1,
   BlockSessionResult,
+  CabinItemDef,
+  CabinSlotId,
   DailyReceipt,
   DailyRecord,
   LevelProgressRecord,
   QuestSubjectTab,
+  StarCabinState,
   StudyBlockId,
   WishRequestRecord,
 } from './types';
@@ -167,14 +176,19 @@ export function applyBlockCompletion(
     activeMinutes: nextActiveMinutes,
   };
 
+  const blockGachaTokensAwarded = newlyAwardedStar ? 1 : 0;
+
   return {
     ...state,
     updatedAt: new Date().toISOString(),
     wallet: {
+      ...state.wallet,
       coins: state.wallet.coins + deltaCoins,
       goldStars: state.wallet.goldStars + (newlyAwardedStar ? 1 : 0),
       lifetimeCoins: state.wallet.lifetimeCoins + deltaCoins,
       lifetimeStars: state.wallet.lifetimeStars + (newlyAwardedStar ? 1 : 0),
+      gachaTokens: (state.wallet.gachaTokens ?? 0) + blockGachaTokensAwarded,
+      lifetimeGachaTokens: (state.wallet.lifetimeGachaTokens ?? 0) + blockGachaTokensAwarded,
     },
     dailyRecords: {
       ...state.dailyRecords,
@@ -197,12 +211,14 @@ export interface LevelCompletionPayload {
   usedHintsCount: number;
   skippedCount: number;
   isRevenge?: boolean;
+  isBoss?: boolean;
 }
 
 export interface LevelCompletionOutcome {
   state: AppStateV1;
   starsEarned: 1 | 2 | 3;
   coinsAwarded: number;
+  gachaTokensAwarded: number;
   isFirstClear: boolean;
   dailyLevelsCount: number;
 }
@@ -311,6 +327,11 @@ export function applyLevelCompletion(
   const qualifiesForStar = dailyLevelsCount >= dailyTarget;
   const newlyAwardedStar = qualifiesForStar && !prevDaily.goldStarAwarded;
 
+  const gachaTokensAwarded =
+    (isFirstClear && payload.isBoss ? 1 : 0) +
+    (isFirstClear && payload.isRevenge ? 1 : 0) +
+    (newlyAwardedStar ? 1 : 0);
+
   const nextDaily: DailyRecord = {
     ...prevDaily,
     blockResults: nextBlockResults,
@@ -324,10 +345,13 @@ export function applyLevelCompletion(
     updatedAt: new Date().toISOString(),
     lastActiveSubject: payload.subject,
     wallet: {
+      ...state.wallet,
       coins: state.wallet.coins + coinsAwarded,
       goldStars: state.wallet.goldStars + (newlyAwardedStar ? 1 : 0),
       lifetimeCoins: state.wallet.lifetimeCoins + coinsAwarded,
       lifetimeStars: state.wallet.lifetimeStars + (newlyAwardedStar ? 1 : 0),
+      gachaTokens: (state.wallet.gachaTokens ?? 0) + gachaTokensAwarded,
+      lifetimeGachaTokens: (state.wallet.lifetimeGachaTokens ?? 0) + gachaTokensAwarded,
     },
     levelProgress: {
       ...prevProgressMap,
@@ -347,6 +371,7 @@ export function applyLevelCompletion(
     state: nextState,
     starsEarned,
     coinsAwarded,
+    gachaTokensAwarded,
     isFirstClear,
     dailyLevelsCount,
   };
@@ -357,12 +382,13 @@ export function claimMilestoneChest(
   chestId: string,
   coins: number,
   dateKey: string
-): { ok: boolean; state: AppStateV1; coinsAwarded: number } {
+): { ok: boolean; state: AppStateV1; coinsAwarded: number; gachaTokensAwarded: number } {
   const claimed = state.claimedChests ?? [];
   if (!chestId || claimed.includes(chestId)) {
-    return { ok: false, state, coinsAwarded: 0 };
+    return { ok: false, state, coinsAwarded: 0, gachaTokensAwarded: 0 };
   }
   const safeCoins = Math.max(0, Math.round(coins));
+  const gachaTokensAwarded = 1;
   const prevDaily = state.dailyRecords[dateKey] ?? createEmptyDailyRecord(dateKey);
   const nextDaily: DailyRecord = {
     ...prevDaily,
@@ -372,6 +398,7 @@ export function claimMilestoneChest(
   return {
     ok: true,
     coinsAwarded: safeCoins,
+    gachaTokensAwarded,
     state: {
       ...state,
       updatedAt: new Date().toISOString(),
@@ -380,6 +407,8 @@ export function claimMilestoneChest(
         ...state.wallet,
         coins: state.wallet.coins + safeCoins,
         lifetimeCoins: state.wallet.lifetimeCoins + safeCoins,
+        gachaTokens: (state.wallet.gachaTokens ?? 0) + gachaTokensAwarded,
+        lifetimeGachaTokens: (state.wallet.lifetimeGachaTokens ?? 0) + gachaTokensAwarded,
       },
       dailyRecords: {
         ...state.dailyRecords,
@@ -650,5 +679,207 @@ export function redeemReward(
       },
       redemptions: [rec, ...state.redemptions],
     },
+  };
+}
+
+function getSafeCabin(state: AppStateV1): StarCabinState {
+  const raw = state.starCabin;
+  if (!raw) {
+    return {
+      ownedItemIds: [...STARTER_CABIN_ITEM_IDS],
+      equipped: { ...DEFAULT_STAR_CABIN.equipped },
+      lampOn: DEFAULT_STAR_CABIN.lampOn,
+      mascotName: DEFAULT_STAR_CABIN.mascotName,
+    };
+  }
+  const owned = Array.from(
+    new Set([
+      ...STARTER_CABIN_ITEM_IDS,
+      ...raw.ownedItemIds.filter((id) => Boolean(CABIN_ITEM_BY_ID[id])),
+    ])
+  );
+  const ownedSet = new Set(owned);
+  const safeEquipped: Partial<Record<CabinSlotId, string>> = {};
+  for (const [slotKey, itemId] of Object.entries(raw.equipped ?? {})) {
+    if (typeof itemId !== 'string' || !ownedSet.has(itemId)) continue;
+    const def = CABIN_ITEM_BY_ID[itemId];
+    if (def && def.slot === slotKey) {
+      safeEquipped[def.slot] = itemId;
+    }
+  }
+  if (!safeEquipped.room) {
+    safeEquipped.room = DEFAULT_STAR_CABIN.equipped.room;
+  }
+  return {
+    ownedItemIds: owned,
+    equipped: safeEquipped,
+    lampOn: raw.lampOn,
+    mascotName: raw.mascotName,
+  };
+}
+
+export function buyCabinItem(
+  state: AppStateV1,
+  itemId: string
+): { ok: boolean; state: AppStateV1; item?: CabinItemDef; reason?: string } {
+  const item = CABIN_ITEM_BY_ID[itemId];
+  if (!item) {
+    return { ok: false, state, reason: '找不到该星屋物品。' };
+  }
+  const cabin = getSafeCabin(state);
+  if (cabin.ownedItemIds.includes(item.id)) {
+    return { ok: false, state, reason: '你已经拥有这件物品啦，可以直接装扮！' };
+  }
+  if (state.wallet.coins < item.priceCoins) {
+    return {
+      ok: false,
+      state,
+      reason: `能量币不足（还差 ${item.priceCoins - state.wallet.coins} 币）。`,
+    };
+  }
+
+  const nextCabin: StarCabinState = {
+    ...cabin,
+    ownedItemIds: [...cabin.ownedItemIds, item.id],
+  };
+
+  return {
+    ok: true,
+    item,
+    state: {
+      ...state,
+      updatedAt: new Date().toISOString(),
+      wallet: {
+        ...state.wallet,
+        coins: state.wallet.coins - item.priceCoins,
+      },
+      starCabin: nextCabin,
+    },
+  };
+}
+
+export function rollCabinGacha(
+  state: AppStateV1,
+  rng: () => number = Math.random
+): { ok: boolean; state: AppStateV1; item?: CabinItemDef; reason?: string } {
+  const cabin = getSafeCabin(state);
+  const owned = new Set(cabin.ownedItemIds);
+  const pool = CABIN_CATALOG.filter((i) => !owned.has(i.id));
+
+  if (pool.length === 0) {
+    return { ok: false, state, reason: '星屋图鉴已全部集齐，没有可抽取的新物品啦！' };
+  }
+  const tokens = state.wallet.gachaTokens ?? 0;
+  if (tokens < 1) {
+    return {
+      ok: false,
+      state,
+      reason: '扭蛋币不足（击败守关 Boss、复仇错题、开启宝箱或达成每日金星可得）。',
+    };
+  }
+
+  const rawRand = rng();
+  const safeRand = Number.isFinite(rawRand)
+    ? Math.min(0.999999999999, Math.max(0, rawRand))
+    : 0;
+  const idx = Math.floor(safeRand * pool.length);
+  const won = pool[idx]!;
+
+  const nextCabin: StarCabinState = {
+    ...cabin,
+    ownedItemIds: [...cabin.ownedItemIds, won.id],
+  };
+
+  return {
+    ok: true,
+    item: won,
+    state: {
+      ...state,
+      updatedAt: new Date().toISOString(),
+      wallet: {
+        ...state.wallet,
+        gachaTokens: tokens - 1,
+      },
+      starCabin: nextCabin,
+    },
+  };
+}
+
+export function equipCabinItem(
+  state: AppStateV1,
+  slot: CabinSlotId,
+  itemId: string | null
+): { ok: boolean; state: AppStateV1; reason?: string } {
+  const cabin = getSafeCabin(state);
+  if (itemId === null || itemId === '') {
+    if (slot === 'room') {
+      return { ok: false, state, reason: '房间主题至少需要保留一套背景哦。' };
+    }
+    const nextEquipped = { ...cabin.equipped };
+    delete nextEquipped[slot];
+    return {
+      ok: true,
+      state: {
+        ...state,
+        updatedAt: new Date().toISOString(),
+        starCabin: {
+          ...cabin,
+          equipped: nextEquipped,
+        },
+      },
+    };
+  }
+
+  const item = CABIN_ITEM_BY_ID[itemId];
+  if (!item) {
+    return { ok: false, state, reason: '找不到该星屋物品。' };
+  }
+  if (item.slot !== slot) {
+    return { ok: false, state, reason: '该物品与目标装扮槽位不匹配。' };
+  }
+  if (!cabin.ownedItemIds.includes(item.id)) {
+    return { ok: false, state, reason: '你还没有解锁这件物品哦。' };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      updatedAt: new Date().toISOString(),
+      starCabin: {
+        ...cabin,
+        equipped: {
+          ...cabin.equipped,
+          [slot]: item.id,
+        },
+      },
+    },
+  };
+}
+
+export function toggleCabinLamp(state: AppStateV1): AppStateV1 {
+  const cabin = getSafeCabin(state);
+  return {
+    ...state,
+    updatedAt: new Date().toISOString(),
+    starCabin: {
+      ...cabin,
+      lampOn: !cabin.lampOn,
+    },
+  };
+}
+
+export function isCabinDecorUnlocked(
+  state: AppStateV1,
+  dateKey: string
+): { unlocked: boolean; remainingLevels: number; required: number } {
+  const rawReq = state.settings.cabinUnlockAfterLevels ?? 0;
+  const required = rawReq === 3 || rawReq === 6 ? rawReq : 0;
+  const clearedToday = state.dailyLevelsCleared?.[dateKey]?.length ?? 0;
+  const remainingLevels = Math.max(0, required - clearedToday);
+  return {
+    unlocked: remainingLevels === 0,
+    remainingLevels,
+    required,
   };
 }

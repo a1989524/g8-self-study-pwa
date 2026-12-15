@@ -25,7 +25,13 @@ import {
   approveWishRequest,
   rejectWishRequest,
   toggleMathHelpId,
+  buyCabinItem,
+  rollCabinGacha,
+  equipCabinItem,
+  toggleCabinLamp,
+  isCabinDecorUnlocked,
 } from '../src/core/rewardEngine';
+import { CABIN_CATALOG, STARTER_CABIN_ITEM_IDS } from '../src/data/cabinCatalog';
 import {
   DEFAULT_PARENT_PIN,
   createInitialState,
@@ -466,7 +472,11 @@ describe('[FEAT-LOCAL-FSRS] 本地状态备份导出与校验恢复', () => {
       goldStars: 3,
       lifetimeCoins: 240,
       lifetimeStars: 7,
+      gachaTokens: 1,
+      lifetimeGachaTokens: 1,
     });
+    expect(parsed.state.starCabin?.ownedItemIds).toEqual([...STARTER_CABIN_ITEM_IDS]);
+    expect(parsed.state.settings.cabinUnlockAfterLevels).toBe(0);
     expect(parsed.state.settings.selectedMathPaper).toBe('V03');
     expect(parsed.state.settings.soundEnabled).toBe(false);
     expect(parsed.state.settings.dailyEntertainmentMins).toBe(45);
@@ -603,7 +613,10 @@ describe('[FEAT-LOCAL-FSRS] 本地状态备份导出与校验恢复', () => {
       goldStars: 4,
       lifetimeCoins: 360,
       lifetimeStars: 9,
+      gachaTokens: 1,
+      lifetimeGachaTokens: 1,
     });
+    expect(parsed.state.starCabin?.equipped.room).toBe('room-cream');
     expect(parsed.state.fsrsCards['LS-HUNT-01']?.wrongCount).toBe(1);
     expect(parsed.state.fsrsCards['LS-HUNT-01']?.card.due instanceof Date).toBe(true);
     expect(parsed.state.fsrsCards['BIO-01']?.card.reps).toBe(2);
@@ -868,6 +881,208 @@ describe('[STYLE-A-QUEST] 微关星级、防刷币汇总、宝箱幂等、心愿
     expect(parsedClean.ok).toBe(true);
     if (parsedClean.ok) {
       expect(parsedClean.state.parentPinResetAt).toBeUndefined();
+    }
+  });
+});
+
+describe('[STAR-CABIN-GACHA] 互动星屋、白帽 0 重复扭蛋机、防刷币与家长防分心闸门', () => {
+  it('buyCabinItem 严格隔离真懂金星、防重复购、余额不足不扣款；equipCabinItem 禁止卸空房间主题', () => {
+    const base = createInitialState(new Date('2026-12-15T09:00:00+08:00'));
+    base.wallet.coins = 50;
+    base.wallet.goldStars = 3;
+
+    // 1) Insufficient coins for pet-cat (55 coins) -> fails without mutating wallet or goldStars
+    const failBuy = buyCabinItem(base, 'pet-cat');
+    expect(failBuy.ok).toBe(false);
+    expect(failBuy.state.wallet.coins).toBe(50);
+    expect(failBuy.state.wallet.goldStars).toBe(3);
+
+    // 2) Affordable item: lamp-mushroom (25 coins) -> succeeds, goldStars untouched, does not auto-equip
+    const okBuy = buyCabinItem(base, 'lamp-mushroom');
+    expect(okBuy.ok).toBe(true);
+    expect(okBuy.item?.id).toBe('lamp-mushroom');
+    expect(okBuy.state.wallet.coins).toBe(25);
+    expect(okBuy.state.wallet.goldStars).toBe(3);
+    expect(okBuy.state.starCabin?.ownedItemIds).toContain('lamp-mushroom');
+
+    // 3) Duplicate purchase rejected
+    const dupBuy = buyCabinItem(okBuy.state, 'lamp-mushroom');
+    expect(dupBuy.ok).toBe(false);
+    expect(dupBuy.state.wallet.coins).toBe(25);
+
+    // 4) Equip unowned item rejected; mismatched slot rejected; unequipping 'room' rejected
+    expect(equipCabinItem(okBuy.state, 'pet', 'pet-cat').ok).toBe(false);
+    expect(equipCabinItem(okBuy.state, 'desk', 'lamp-mushroom').ok).toBe(false);
+    expect(equipCabinItem(okBuy.state, 'room', null).ok).toBe(false);
+
+    // 5) Equip owned lamp, toggle lamp off/on, then unequip lamp cleanly
+    const eq = equipCabinItem(okBuy.state, 'lamp', 'lamp-mushroom');
+    expect(eq.ok).toBe(true);
+    expect(eq.state.starCabin?.equipped.lamp).toBe('lamp-mushroom');
+    const lampOff = toggleCabinLamp(eq.state);
+    expect(lampOff.starCabin?.lampOn).toBe(false);
+    const lampOn = toggleCabinLamp(lampOff);
+    expect(lampOn.starCabin?.lampOn).toBe(true);
+
+    const uneq = equipCabinItem(lampOn, 'lamp', null);
+    expect(uneq.ok).toBe(true);
+    expect(uneq.state.starCabin?.equipped.lamp).toBeUndefined();
+  });
+
+  it('rollCabinGacha 100% 不抽重：连抽 20 次集齐全部 24 件且 0 重复，集齐后再抽拒绝且绝不扣扭蛋币', () => {
+    let st = createInitialState(new Date('2026-12-15T09:00:00+08:00'));
+    const unlockableCount = CABIN_CATALOG.length - STARTER_CABIN_ITEM_IDS.length;
+    expect(unlockableCount).toBe(20);
+
+    // 0 tokens -> rejected
+    st.wallet.gachaTokens = 0;
+    expect(rollCabinGacha(st).ok).toBe(false);
+
+    // Give 22 tokens so we can roll all 20 unlockables + verify 21st roll preserves remaining 2 tokens
+    st.wallet.gachaTokens = unlockableCount + 2;
+    const wonIds = new Set<string>();
+
+    for (let i = 0; i < unlockableCount; i++) {
+      const res = rollCabinGacha(st, () => (i * 0.37) % 1);
+      expect(res.ok, `Roll #${i + 1} should succeed`).toBe(true);
+      expect(res.item).toBeDefined();
+      expect(wonIds.has(res.item!.id), `Duplicate gacha drop: ${res.item!.id}`).toBe(false);
+      expect(STARTER_CABIN_ITEM_IDS.includes(res.item!.id)).toBe(false);
+      wonIds.add(res.item!.id);
+      st = res.state;
+    }
+
+    expect(wonIds.size).toBe(unlockableCount);
+    expect(st.starCabin?.ownedItemIds.length).toBe(CABIN_CATALOG.length);
+    expect(st.wallet.gachaTokens).toBe(2);
+
+    // Pool exhausted -> MUST reject AND keep gachaTokens === 2 untouched!
+    const afterFull = rollCabinGacha(st);
+    expect(afterFull.ok).toBe(false);
+    expect(afterFull.state.wallet.gachaTokens).toBe(2);
+  });
+
+  it('扭蛋币防刷闭环（Boss首通/复仇首通/宝箱/每日金星各+1，重玩全为0）+ 家长防分心闸门(0/3/6) + JSON 往返保真', () => {
+    const now = new Date('2026-12-15T09:00:00+08:00');
+    const dateKey = '2026-12-15';
+    const base = createInitialState(now);
+    expect(base.wallet.gachaTokens).toBe(1); // Welcome token
+
+    // Boss first clear -> +1 gachaToken; replay -> 0 coins & 0 gachaTokens
+    const bossFirst = applyLevelCompletion(base, {
+      levelId: 'bio-st-1-boss',
+      subject: 'bio',
+      blockId: 'block1_biogeo',
+      dateKey,
+      startedAt: '2026-12-15T09:00:00Z',
+      completedAt: '2026-12-15T09:04:00Z',
+      durationSec: 240,
+      totalQuestions: 5,
+      firstTryCorrectCount: 5,
+      firstTryWrongIds: [],
+      usedHintsCount: 0,
+      skippedCount: 0,
+      isBoss: true,
+    });
+    expect(bossFirst.gachaTokensAwarded).toBe(1);
+    expect(bossFirst.state.wallet.gachaTokens).toBe(2);
+
+    const bossReplay = applyLevelCompletion(bossFirst.state, {
+      levelId: 'bio-st-1-boss',
+      subject: 'bio',
+      blockId: 'block1_biogeo',
+      dateKey,
+      startedAt: '2026-12-15T09:05:00Z',
+      completedAt: '2026-12-15T09:07:00Z',
+      durationSec: 120,
+      totalQuestions: 5,
+      firstTryCorrectCount: 5,
+      firstTryWrongIds: [],
+      usedHintsCount: 0,
+      skippedCount: 0,
+      isBoss: true,
+    });
+    expect(bossReplay.coinsAwarded).toBe(0);
+    expect(bossReplay.gachaTokensAwarded).toBe(0);
+    expect(bossReplay.state.wallet.gachaTokens).toBe(2);
+
+    // Revenge first clear -> +1 gachaToken
+    const revFirst = applyLevelCompletion(bossReplay.state, {
+      levelId: 'revenge-bio-2026-12-15',
+      subject: 'bio',
+      blockId: 'block6_review',
+      dateKey,
+      startedAt: '2026-12-15T09:10:00Z',
+      completedAt: '2026-12-15T09:12:00Z',
+      durationSec: 120,
+      totalQuestions: 2,
+      firstTryCorrectCount: 2,
+      firstTryWrongIds: [],
+      usedHintsCount: 0,
+      skippedCount: 0,
+      isRevenge: true,
+    });
+    expect(revFirst.gachaTokensAwarded).toBe(1);
+    expect(revFirst.state.wallet.gachaTokens).toBe(3);
+
+    // Milestone chest claim -> +1 gachaToken, second claim -> 0
+    const chest1 = claimMilestoneChest(revFirst.state, 'chest-bio-1', 15, dateKey);
+    expect(chest1.ok).toBe(true);
+    expect(chest1.gachaTokensAwarded).toBe(1);
+    expect(chest1.state.wallet.gachaTokens).toBe(4);
+    const chestDup = claimMilestoneChest(chest1.state, 'chest-bio-1', 15, dateKey);
+    expect(chestDup.ok).toBe(false);
+    expect(chestDup.gachaTokensAwarded).toBe(0);
+
+    // Parent anti-distraction gate: 0 (open), 3 (needs 1 more since 2 cleared today), 6 (needs 4 more)
+    const gateState = {
+      ...chest1.state,
+      settings: { ...chest1.state.settings, cabinUnlockAfterLevels: 3 as const },
+    };
+    expect(isCabinDecorUnlocked(chest1.state, dateKey)).toEqual({
+      unlocked: true,
+      remainingLevels: 0,
+      required: 0,
+    });
+    expect(isCabinDecorUnlocked(gateState, dateKey)).toEqual({
+      unlocked: false,
+      remainingLevels: 1,
+      required: 3,
+    });
+
+    // Export -> Import lossless fidelity for starCabin + gachaTokens + cabinUnlockAfterLevels
+    const roundTrip = importStateJson(exportStateJson(gateState), now);
+    expect(roundTrip.ok).toBe(true);
+    if (roundTrip.ok) {
+      expect(roundTrip.state.wallet.gachaTokens).toBe(4);
+      expect(roundTrip.state.settings.cabinUnlockAfterLevels).toBe(3);
+      expect(roundTrip.state.starCabin).toEqual(gateState.starCabin);
+    }
+
+    // Malformed starCabin backup: mismatched room slot, unowned room, empty equipped, negative gachaTokens
+    const malformedCases = [
+      { room: 'desk-oak', pet: 'pet-cat' },
+      { room: 'room-starry' },
+      {},
+    ];
+    for (const badEquipped of malformedCases) {
+      const malformed = JSON.stringify({
+        ...gateState,
+        wallet: { ...gateState.wallet, gachaTokens: -5, lifetimeGachaTokens: -2 },
+        starCabin: {
+          ownedItemIds: ['room-cream', 'unknown-item'],
+          equipped: badEquipped,
+          lampOn: 'invalid',
+          mascotName: '   ',
+        },
+      });
+      const res = importStateJson(malformed, now);
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.state.starCabin?.equipped.room).toBe('room-cream');
+        expect(res.state.starCabin?.equipped.pet).toBeUndefined();
+        expect(res.state.wallet.gachaTokens).toBe(0);
+      }
     }
   });
 });

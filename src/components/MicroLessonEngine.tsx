@@ -10,7 +10,6 @@ import {
   Lightbulb,
   Map as MapIcon,
   MousePointerClick,
-  Pin,
   RotateCcw,
   Sparkles,
   Star,
@@ -63,6 +62,8 @@ import {
   getChineseGuideForLevel,
   getMathTipForQuestions,
 } from '../data/microLessonsExtra';
+import { MASCOT_PATHS } from '../data/iconManifest';
+import { AppIcon } from './AppIcon';
 import { DiagramPreview } from './DiagramPreview';
 import { MathText } from './MathText';
 
@@ -87,6 +88,7 @@ export interface MicroLessonEngineProps {
   onLevelComplete: (payload: LevelCompletionPayload) => LevelCompletionOutcome;
   onPhysicsTaskDone?: (taskId: string) => void;
   onStartNextLevel?: (nextLevelId: string) => void;
+  onGoToStarHouse?: () => void;
   onExitToMap: () => void;
 }
 
@@ -502,6 +504,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   onLevelComplete,
   onPhysicsTaskDone,
   onStartNextLevel,
+  onGoToStarHouse,
   onExitToMap,
 }) => {
   const soundEnabled = state.settings.soundEnabled;
@@ -1071,6 +1074,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         usedHintsCount: overrideStats?.usedHintsCount ?? usedHintsCountRef.current,
         skippedCount: overrideStats?.skippedCount ?? skippedCountRef.current,
         isRevenge: Boolean(isRevenge),
+        isBoss: level.kind === 'boss',
       };
 
       const outcome = onLevelComplete(payload);
@@ -1085,6 +1089,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       questions,
       level.id,
       level.subject,
+      level.kind,
       dateKey,
       startedAt,
       isRevenge,
@@ -1265,7 +1270,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         };
         setOccStatus(nextStatus);
         setOccInput('');
-        setOccFeedback({ ok: true, msg: `✨ ${circled} ${hs.displayAnswer} 填对啦！` });
+        setOccFeedback({ ok: true, msg: `${circled} ${hs.displayAnswer} 填对啦！` });
 
         const nextPendingIdx = q.hotspots.findIndex((h) => nextStatus[h.num] !== 'solved');
         if (nextPendingIdx >= 0) {
@@ -2033,7 +2038,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 color: isRevenge ? '#d97706' : '#0f766e',
               }}
             >
-              <span>{isRevenge ? '⚡ 顺路复仇冲关' : '🛡️ 守关 Boss 冲关'}</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <AppIcon name={isRevenge ? 'lightning' : 'boss-shield'} size={15} />
+                <span>{isRevenge ? '顺路复仇冲关' : '守关 Boss 冲关'}</span>
+              </span>
               <span>
                 {isCelebrateView
                   ? Math.max(1, activeChallengeList.length)
@@ -2142,6 +2150,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               overflow: 'hidden',
             }}
           >
+            <img
+              src={MASCOT_PATHS.cheer}
+              className="celebrate-mascot-hero"
+              width={120}
+              height={120}
+              alt="星团子欢呼"
+            />
             <div
               className="celebrate-stars"
               aria-label={`获得 ${stars} 颗星`}
@@ -2218,12 +2233,48 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                     marginTop: completionOutcome.isFirstClear ? 0 : 4,
                   }}
                 >
-                  {completionOutcome.isFirstClear && completionOutcome.coinsAwarded > 0
-                    ? `🪙 +${completionOutcome.coinsAwarded} 币`
-                    : '巩固完成，记忆更稳固！'}
+                  {completionOutcome.isFirstClear && completionOutcome.coinsAwarded > 0 ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <AppIcon name="coin" size={20} />
+                      <span>+{completionOutcome.coinsAwarded} 币</span>
+                    </span>
+                  ) : (
+                    '巩固完成，记忆更稳固！'
+                  )}
                 </div>
               </div>
             </div>
+
+            {(completionOutcome.gachaTokensAwarded ?? 0) > 0 && (
+              <div
+                className="celebrate-gacha-pill"
+                data-testid="celebrate-gacha-reward"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  padding: '8px 16px',
+                  marginBottom: 14,
+                  borderRadius: 999,
+                  background: '#fef3c7',
+                  border: '1.5px solid #f59e0b',
+                  color: '#92400e',
+                  fontWeight: 800,
+                  fontSize: '0.95em',
+                }}
+              >
+                <AppIcon name="gacha" size={18} />
+                <span>+{completionOutcome.gachaTokensAwarded} 扭蛋币</span>
+              </div>
+            )}
 
             {wrongIds.length > 0 && (
               <div
@@ -2236,9 +2287,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   border: '1.5px solid #bfdbfe',
                   color: '#1e3a8a',
                   fontSize: '0.9em',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
                 }}
               >
-                ✨ 刚才卡壳的 {wrongIds.length} 题已放进明日顺路复仇星点，明天 30 秒拿下！
+                <AppIcon name="sparkle" size={16} />
+                <span>
+                  刚才卡壳的 {wrongIds.length} 题已放进明日顺路复仇星点，明天 30 秒拿下！
+                </span>
               </div>
             )}
 
@@ -2246,8 +2304,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               <div
                 className="celebrate-rest-banner"
                 data-testid="rest-reminder-banner"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                }}
               >
-                🌿 已连续闯过 3 关，起身远眺窗外 2 分钟让眼睛放松一下吧
+                <img src={MASCOT_PATHS.rest} width={44} height={44} alt="" aria-hidden="true" />
+                <AppIcon name="eye-rest" size={18} />
+                <span>已连续闯过 3 关，起身远眺窗外 2 分钟让眼睛放松一下吧</span>
               </div>
             )}
 
@@ -2271,7 +2337,29 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   }}
                   style={{ minHeight: 52, padding: '12px 24px', fontSize: '1.02em' }}
                 >
-                  ▶ 直接开下一关：{nextLevel.title}
+                  <AppIcon name="play" size={18} />
+                  <span>直接开下一关：{nextLevel.title}</span>
+                </button>
+              )}
+              {onGoToStarHouse && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  data-testid="btn-celebrate-star-house"
+                  onClick={() => {
+                    playTap(soundEnabled);
+                    onGoToStarHouse();
+                  }}
+                  style={{
+                    minHeight: 52,
+                    padding: '12px 20px',
+                    borderColor: '#fcd34d',
+                    background: '#fffbeb',
+                    color: '#92400e',
+                  }}
+                >
+                  <AppIcon name="cabin" size={18} />
+                  <span>去星屋摆家具</span>
                 </button>
               )}
               <button
@@ -2318,7 +2406,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         level.subject === 'history' && levelKp.openBookCoord ? (
           <div className="open-book-coord-card" data-testid="open-book-coord-card">
             <div className="open-book-coord-head">
-              <span>📖 开卷速查坐标卡</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <AppIcon name="open-book" size={16} /> 开卷速查坐标卡
+              </span>
               <span className="open-book-coord-tip">开卷考记目录书签、不背整段课文</span>
             </div>
             <div className="open-book-coord-body">{levelKp.openBookCoord}</div>
@@ -2344,9 +2434,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                     color: 'var(--ink-sub)',
                     marginBottom: 12,
                     fontSize: '0.96em',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
                   }}
                 >
-                  🤔 先凭直觉快猜一下：下面哪句话说得更靠谱？（猜错 0 惩罚）
+                  <AppIcon name="think" size={18} />
+                  <span>先凭直觉快猜一下：下面哪句话说得更靠谱？（猜错 0 惩罚）</span>
                 </div>
                 <div className="option-list" style={{ marginBottom: 14 }}>
                   {bioGeoGuessOptions.options.map((opt, idx) => {
@@ -2386,10 +2480,27 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                       }`}
                       style={{ marginTop: 0 }}
                     >
-                      <strong>
-                        {bioGeoGuessOptions.options[learnGuessChoice]?.isRight
-                          ? '✨ 直觉真准！'
-                          : '💡 抓住一个高频易混坑！'}
+                      <strong
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          verticalAlign: 'middle',
+                        }}
+                      >
+                        <AppIcon
+                          name={
+                            bioGeoGuessOptions.options[learnGuessChoice]?.isRight
+                              ? 'sparkle'
+                              : 'bulb'
+                          }
+                          size={16}
+                        />
+                        <span>
+                          {bioGeoGuessOptions.options[learnGuessChoice]?.isRight
+                            ? '直觉真准！'
+                            : '抓住一个高频易混坑！'}
+                        </span>
                       </strong>{' '}
                       {bioGeoGuessOptions.pair.why}
                     </div>
@@ -2402,7 +2513,17 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                         color: '#78350f',
                       }}
                     >
-                      <div style={{ fontWeight: 800, marginBottom: 4 }}>💡 一句话打通直觉</div>
+                      <div
+                        style={{
+                          fontWeight: 800,
+                          marginBottom: 4,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <AppIcon name="bulb" size={17} /> 一句话打通直觉
+                      </div>
                       <div>{levelKp.intuition}</div>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -2471,9 +2592,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           {level.subject === 'physics' && levelKp.formulaCard && (
             <div className="physics-formula-card" data-testid="physics-formula-card">
               <div className="physics-formula-head">
-                <span>📐 公式与零竖式单位阶梯卡</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <AppIcon name="ruler" size={16} /> 公式与零竖式单位阶梯卡
+                </span>
                 {physicsTask && (
-                  <span className="physics-phet-hint">🧪 下一步可动手点开 PhET 仿真实验</span>
+                  <span
+                    className="physics-phet-hint"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                  >
+                    <AppIcon name="flask" size={15} /> 下一步可动手点开 PhET 仿真实验
+                  </span>
                 )}
               </div>
               <div className="physics-formula-body">{levelKp.formulaCard}</div>
@@ -2652,9 +2780,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               border: '1.5px solid #fde68a',
               color: '#78350f',
               fontSize: '0.92em',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
             }}
           >
-            💡 {w.example}
+            <AppIcon name="bulb" size={16} />
+            <span>{w.example}</span>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>
@@ -2684,8 +2817,18 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           </div>
 
           {(speechNotice || !soundEnabled) && (
-            <div style={{ marginTop: 12, fontSize: '0.82em', color: 'var(--ink-muted)' }}>
-              🔊 未听到声音请检查 iPad 侧边静音键，先按彩色音节跟读
+            <div
+              style={{
+                marginTop: 12,
+                fontSize: '0.82em',
+                color: 'var(--ink-muted)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
+              <AppIcon name="speaker" size={15} />
+              <span>未听到声音请检查 iPad 侧边静音键，先按彩色音节跟读</span>
             </div>
           )}
         </div>
@@ -2866,9 +3009,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   fontWeight: 800,
                   color: '#0f766e',
                   marginBottom: 14,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
                 }}
               >
-                ✨ 秒记口诀：{chineseGuide.mnemonic}
+                <AppIcon name="sparkle" size={17} />
+                <span>秒记口诀：{chineseGuide.mnemonic}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <button
@@ -2923,8 +3070,18 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   marginBottom: 12,
                 }}
               >
-                <div style={{ fontSize: '0.82em', fontWeight: 800, color: '#1d4ed8', marginBottom: 4 }}>
-                  📐 核心通法公式
+                <div
+                  style={{
+                    fontSize: '0.82em',
+                    fontWeight: 800,
+                    color: '#1d4ed8',
+                    marginBottom: 4,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <AppIcon name="ruler" size={15} /> 核心通法公式
                 </div>
                 <div>
                   <MathText text={tip.coreFormula} />
@@ -2939,8 +3096,18 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   marginBottom: 12,
                 }}
               >
-                <div style={{ fontSize: '0.82em', fontWeight: 800, color: '#15803d', marginBottom: 4 }}>
-                  ✨ 自编极简小母题
+                <div
+                  style={{
+                    fontSize: '0.82em',
+                    fontWeight: 800,
+                    color: '#15803d',
+                    marginBottom: 4,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <AppIcon name="sparkle" size={15} /> 自编极简小母题
                 </div>
                 <div>
                   <MathText text={tip.toyExample} />
@@ -2957,7 +3124,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   marginBottom: 16,
                 }}
               >
-                <strong>💡 避坑提醒：</strong>
+                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
+                  <AppIcon name="bulb" size={15} /> 避坑提醒：
+                </strong>
                 <MathText text={tip.avoidTrap} />
               </div>
             </>
@@ -2965,8 +3134,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             <p>准备好草稿纸和笔，我们直接开始演练本关数学题！</p>
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>
-              📝 备好草稿纸，卡壳可贴红标签留晚上一起看
+            <span
+              style={{
+                fontSize: '0.84em',
+                color: 'var(--ink-muted)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
+              <AppIcon name="pencil" size={15} /> 备好草稿纸，卡壳可贴红标签留晚上一起看
             </span>
             <button
               type="button"
@@ -3146,7 +3323,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           <div className="lesson-slide-card card phet-play-card" data-testid="play-phet-lab">
             <div className="phet-play-head">
               <span className="badge badge-bonus">
-                ② 互动玩 · 🧪 PhET 仿真实验（{stepIndex + 1}/{kpPlaySteps.length}）
+                ② 互动玩 · <AppIcon name="flask" size={14} /> PhET 仿真实验（{stepIndex + 1}/
+                {kpPlaySteps.length}）
               </span>
               <a
                 href={task.simUrl}
@@ -3196,15 +3374,25 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             </div>
 
             <div className="phet-poe-list">
-              <div className="phet-poe-label">🔍 POE 现象预测与观察揭示</div>
+              <div
+                className="phet-poe-label"
+                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                <AppIcon name="magnifier" size={16} /> POE 现象预测与观察揭示
+              </div>
               {task.questions.map((item, idx) => {
                 const shown = Boolean(physRevealed[idx]);
                 return (
                   <div key={idx} className="phet-poe-item">
                     <div className="phet-poe-q">{item.q}</div>
                     {shown && (
-                      <div className="phet-poe-expected" data-testid={`phet-poe-reveal-${idx}`}>
-                        ✨ 观察结论：{item.expected}
+                      <div
+                        className="phet-poe-expected"
+                        data-testid={`phet-poe-reveal-${idx}`}
+                        style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                      >
+                        <AppIcon name="sparkle" size={16} />
+                        <span>观察结论：{item.expected}</span>
                       </div>
                     )}
                     <button
@@ -3244,16 +3432,18 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
       if (step.kind === 'bug') {
         const isLast = stepIndex + 1 >= kpPlaySteps.length;
-        const bugBadge =
+        const bugBadgeLabel =
           level.subject === 'history'
-            ? '② 互动玩 · 🚦 1 秒抓抄书陷阱'
+            ? '1 秒抓抄书陷阱'
             : level.subject === 'physics'
-              ? '② 互动玩 · 🚦 1 秒破物理迷思'
-              : '② 互动玩 · 🚦 1 秒红绿灯抓虫';
+              ? '1 秒破物理迷思'
+              : '1 秒红绿灯抓虫';
         return (
           <div className="lesson-slide-card card" data-testid="play-bug-hunter">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <span className="badge badge-bonus">{bugBadge}</span>
+              <span className="badge badge-bonus">
+                ② 互动玩 · <AppIcon name="traffic-light" size={14} /> {bugBadgeLabel}
+              </span>
               <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>
                 {stepIndex + 1} / {kpPlaySteps.length}
               </span>
@@ -3293,7 +3483,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   fontSize: '1.05em',
                 }}
               >
-                <span className="kbd-cap">1</span> 🚦 红灯！有坑
+                <span className="kbd-cap">1</span> <AppIcon name="traffic-light" size={17} /> 红灯！有坑
               </button>
               <button
                 type="button"
@@ -3317,18 +3507,37 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   fontSize: '1.05em',
                 }}
               >
-                <span className="kbd-cap">2</span> ✅ 绿灯！说得对
+                <span className="kbd-cap">2</span> <AppIcon name="check" size={17} /> 绿灯！说得对
               </button>
             </div>
 
             {playPickedIdx !== null && (
               <>
                 <div className={`feedback-banner ${playAnswerOk ? 'ok' : 'info'}`}>
-                  <strong>{playAnswerOk ? '✨ 抓虫成功！' : '💡 差一点！记好因果：'}</strong>
+                  <strong
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      marginRight: 4,
+                    }}
+                  >
+                    <AppIcon name={playAnswerOk ? 'sparkle' : 'bulb'} size={16} />
+                    <span>{playAnswerOk ? '抓虫成功！' : '差一点！记好因果：'}</span>
+                  </strong>
                   {step.why}
                   {step.isTrap && (
-                    <div style={{ marginTop: 6, fontWeight: 700 }}>
-                      ✅ 正确说法：{step.rightText}
+                    <div
+                      style={{
+                        marginTop: 6,
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <AppIcon name="check" size={15} />
+                      <span>正确说法：{step.rightText}</span>
                     </div>
                   )}
                 </div>
@@ -3357,7 +3566,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       return (
         <div className="lesson-slide-card card" data-testid="play-typo-picker">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <span className="badge badge-bonus">② 互动玩 · 👀 火眼金睛选对字</span>
+            <span className="badge badge-bonus">
+              ② 互动玩 · <AppIcon name="magnifier" size={14} /> 火眼金睛选对字
+            </span>
             <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>
               {stepIndex + 1} / {kpPlaySteps.length}
             </span>
@@ -3402,7 +3613,17 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           {playPickedIdx !== null && (
             <>
               <div className={`feedback-banner ${playAnswerOk ? 'ok' : 'info'}`}>
-                <strong>{playAnswerOk ? '✨ 火眼金睛！' : '💡 记住偏旁拆解：'}</strong>
+                <strong
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    marginRight: 4,
+                  }}
+                >
+                  <AppIcon name={playAnswerOk ? 'sparkle' : 'bulb'} size={16} />
+                  <span>{playAnswerOk ? '火眼金睛！' : '记住偏旁拆解：'}</span>
+                </strong>
                 {step.tip}
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
@@ -3654,8 +3875,21 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
-              <div className="feedback-banner ok" style={{ width: '100%', marginTop: 0 }}>
-                ✨ 拼对啦！<strong>{step.word.word}</strong>（{step.word.syllables}）
+              <div
+                className="feedback-banner ok"
+                style={{
+                  width: '100%',
+                  marginTop: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                }}
+              >
+                <AppIcon name="sparkle" size={17} />
+                <span>
+                  拼对啦！<strong>{step.word.word}</strong>（{step.word.syllables}）
+                </span>
               </div>
               <button
                 type="button"
@@ -3748,7 +3982,17 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           {playPickedIdx !== null && (
             <>
               <div className={`feedback-banner ${playAnswerOk ? 'ok' : 'info'}`} style={{ textAlign: 'left' }}>
-                <strong>{playAnswerOk ? '✨ 选对啦！' : `💡 正确字是「${step.char}」：`}</strong>
+                <strong
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    marginRight: 4,
+                  }}
+                >
+                  <AppIcon name={playAnswerOk ? 'sparkle' : 'bulb'} size={16} />
+                  <span>{playAnswerOk ? '选对啦！' : `正确字是「${step.char}」：`}</span>
+                </strong>
                 {step.note}
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
@@ -3816,7 +4060,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 color: playPickedIdx === 0 ? '#ffffff' : '#991b1b',
               }}
             >
-              <span className="kbd-cap">1</span> 🚦 有坑（错）
+              <span className="kbd-cap">1</span> <AppIcon name="traffic-light" size={17} /> 有坑（错）
             </button>
             <button
               type="button"
@@ -3839,13 +4083,23 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 color: playPickedIdx === 1 ? '#ffffff' : '#166534',
               }}
             >
-              <span className="kbd-cap">2</span> ✅ 没坑（对）
+              <span className="kbd-cap">2</span> <AppIcon name="check" size={17} /> 没坑（对）
             </button>
           </div>
           {playPickedIdx !== null && (
             <>
               <div className={`feedback-banner ${playAnswerOk ? 'ok' : 'info'}`}>
-                <strong>{playAnswerOk ? '✨ 判断精准！' : '💡 记住这点：'}</strong>
+                <strong
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    marginRight: 4,
+                  }}
+                >
+                  <AppIcon name={playAnswerOk ? 'sparkle' : 'bulb'} size={16} />
+                  <span>{playAnswerOk ? '判断精准！' : '记住这点：'}</span>
+                </strong>
                 {warmup.why}
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
@@ -3940,12 +4194,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             }}
           >
             <div>
-              <strong>💡 1 阶口诀：</strong>
+              <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
+                <AppIcon name="bulb" size={15} /> 1 阶口诀：
+              </strong>
               {tier1Text}
             </div>
             {hintTier >= 2 && (
               <div>
-                <strong>🔍 2 阶要点：</strong>
+                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
+                  <AppIcon name="magnifier" size={15} /> 2 阶要点：
+                </strong>
                 {tier2Text}
               </div>
             )}
@@ -3957,7 +4215,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 }}
               >
                 <div>
-                  <strong>📖 3 阶解析：</strong>
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
+                    <AppIcon name="open-book" size={15} /> 3 阶解析：
+                  </strong>
                   {answerText}
                   {q.explanation ? ` —— ${q.explanation}` : ''}
                 </div>
@@ -4017,9 +4277,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                       color: '#0f766e',
                       fontWeight: 700,
                       marginBottom: 10,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
                     }}
                   >
-                    ✨ 参考现象结论：{item.expected}
+                    <AppIcon name="sparkle" size={15} />
+                    <span>参考现象结论：{item.expected}</span>
                   </div>
                 )}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -4045,8 +4309,17 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                     }}
                     style={{ minHeight: 40, padding: '6px 14px', fontSize: '0.86em' }}
                   >
-                    <CheckCircle2 size={16} />
-                    {checked ? '已观察并记录 ✓' : '我观察到这个现象了'}
+                    {checked ? (
+                      <>
+                        <AppIcon name="check" size={15} />
+                        <span>已观察并记录</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={16} />
+                        <span>我观察到这个现象了</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -4070,9 +4343,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               });
             }}
           >
-            {allChecked
-              ? '✅ 完成实验观察，点亮星星！'
-              : `请先勾选上面 ${task.questions.length} 条观察记录`}
+            {allChecked ? (
+              <>
+                <AppIcon name="check" size={17} />
+                <span>完成实验观察，点亮星星！</span>
+              </>
+            ) : (
+              `请先勾选上面 ${task.questions.length} 条观察记录`
+            )}
           </button>
         </div>
       </div>
@@ -4103,9 +4381,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       <div className="lesson-slide-card card" data-testid="challenge-card">
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <span className={`badge ${isRetryRound ? 'badge-bonus' : 'badge-main'}`}>
-            {isRetryRound
-              ? `✨ 温和复盘（${retryIndex + 1}/${retryQueue.length}）`
-              : `③ 小闯关 · 第 ${stepIndex + 1} / ${questions.length} 题`}
+            {isRetryRound ? (
+              <>
+                <AppIcon name="sparkle" size={14} /> 温和复盘（{retryIndex + 1}/{retryQueue.length}）
+              </>
+            ) : (
+              `③ 小闯关 · 第 ${stepIndex + 1} / ${questions.length} 题`
+            )}
           </span>
           {q.level && (
             <span className={`badge badge-level-${q.level.toLowerCase()}`}>{q.level}</span>
@@ -4128,7 +4410,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               marginBottom: 12,
             }}
           >
-            <strong>💡 降阶口诀助攻：</strong>
+            <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
+              <AppIcon name="bulb" size={15} /> 降阶口诀助攻：
+            </strong>
             {q.subject === 'math' ? (
               <MathText text={mathTipForQ?.firstStepHint ?? '先标已知条件，逐步列式检验符号！'} />
             ) : q.kind === 'english_type' ? (
@@ -4220,7 +4504,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   data-testid="occ-hotspot-feedback"
                   style={{ marginTop: 0, marginBottom: 12 }}
                 >
-                  {occFeedback.msg}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {occFeedback.ok && <AppIcon name="sparkle" size={16} />}
+                    <span>{occFeedback.msg}</span>
+                  </span>
                   {activeHs && activeMisses >= 2 && !occRevealedSingle[activeHs.num] && (
                     <button
                       type="button"
@@ -4232,7 +4519,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                       }}
                       style={{ marginLeft: 10, minHeight: 34, padding: '2px 10px', fontSize: '0.84em' }}
                     >
-                      💡 揭开 {activeCircled} 的名称
+                      <AppIcon name="bulb" size={15} />
+                      <span>揭开 {activeCircled} 的名称</span>
                     </button>
                   )}
                   {activeHs && occRevealedSingle[activeHs.num] && (
@@ -4275,7 +4563,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                               opacity: used ? 0.55 : 1,
                             }}
                           >
-                            {used ? `✓ ${item.label}` : item.label}
+                            {used ? (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <AppIcon name="check" size={14} /> {item.label}
+                              </span>
+                            ) : (
+                              item.label
+                            )}
                           </button>
                         );
                       })}
@@ -4451,8 +4745,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 }}
                 style={{ minHeight: 42, padding: '6px 14px', fontSize: '0.88em' }}
               >
-                <Pin size={16} />
-                {isMathPinned ? '已贴红标签 · 留晚上一起看 ✓' : '📌 贴红标签留晚上一起看'}
+                <AppIcon name="pin" size={16} />
+                {isMathPinned ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    已贴红标签 · 留晚上一起看 <AppIcon name="check" size={14} />
+                  </span>
+                ) : (
+                  '贴红标签留晚上一起看'
+                )}
               </button>
             </div>
 
@@ -4470,11 +4770,15 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 }}
               >
                 <div>
-                  <strong>💡 第一步思路（通法指引）：</strong>
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
+                    <AppIcon name="bulb" size={15} /> 第一步思路（通法指引）：
+                  </strong>
                   <MathText text={mathTipForQ.firstStepHint} />
                 </div>
                 <div style={{ marginTop: 6, color: '#1e40af' }}>
-                  <strong>🔍 常见避坑：</strong>
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
+                    <AppIcon name="magnifier" size={15} /> 常见避坑：
+                  </strong>
                   <MathText text={mathTipForQ.avoidTrap} />
                 </div>
               </div>
@@ -4508,7 +4812,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                     }}
                     style={{ minHeight: 42, padding: '6px 14px', fontSize: '0.88em' }}
                   >
-                    📌 贴红标签并继续下一题 <ArrowRight size={16} />
+                    <AppIcon name="pin" size={16} /> 贴红标签并继续下一题 <ArrowRight size={16} />
                   </button>
                   <button
                     type="button"
@@ -4590,7 +4894,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
               {engFirstLetterHint && !challengeSubmitted && (
                 <div className="hint-kit-box" style={{ marginBottom: 12, padding: '10px 14px', borderRadius: 12, background: '#fffbeb', border: '1.5px solid #fcd34d' }}>
-                  💡 首字母提示：
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <AppIcon name="bulb" size={16} /> 首字母提示：
+                  </span>
                   <strong style={{ fontSize: '1.2em', letterSpacing: '0.14em', color: '#0f766e', marginLeft: 6 }}>
                     {eq.word[0]}
                     {eq.word.length > 1 ? ` ${'_ '.repeat(eq.word.length - 1).trim()}` : ''}
@@ -4646,15 +4952,34 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                       </span>
                     ))}
                   </div>
-                  <div style={{ fontSize: '0.9em', color: 'var(--ink-sub)' }}>
-                    💡 {eq.example}
+                  <div
+                    style={{
+                      fontSize: '0.9em',
+                      color: 'var(--ink-sub)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <AppIcon name="bulb" size={15} />
+                    <span>{eq.example}</span>
                   </div>
                 </div>
               )}
 
               {(speechNotice || !soundEnabled) && (
-                <div style={{ marginTop: 10, fontSize: '0.82em', color: 'var(--ink-muted)' }}>
-                  🔊 未听到声音请检查 iPad 侧边静音键
+                <div
+                  style={{
+                    marginTop: 10,
+                    fontSize: '0.82em',
+                    color: 'var(--ink-muted)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <AppIcon name="speaker" size={15} />
+                  <span>未听到声音请检查 iPad 侧边静音键</span>
                 </div>
               )}
             </div>
@@ -4674,8 +4999,12 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
               {!poetryFlipped ? (
                 <div className="feedback-banner info" style={{ marginTop: 0 }}>
-                  <div style={{ marginBottom: 12 }}>
-                    ✍️ 请在<strong>语文横线本</strong>上完整手写默写一遍（不靠输入法提示），写完后点下方按钮大字核对偏旁！
+                  <div style={{ marginBottom: 12, display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                    <AppIcon name="pencil" size={18} />
+                    <span>
+                      请在<strong>语文横线本</strong>
+                      上完整手写默写一遍（不靠输入法提示），写完后点下方按钮大字核对偏旁！
+                    </span>
                   </div>
                   <button
                     type="button"
@@ -4755,9 +5084,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                         recordChallengeOutcome(pq, res.passed, { wrongChars: res.wrongChars });
                       }}
                     >
-                      {poetryWrongChars.length === 0
-                        ? '✨ 确认：纸上全字无误！'
-                        : `登记 ${poetryWrongChars.length} 个错字（${poetryWrongChars.join('、')}）并顺手再练一次`}
+                      {poetryWrongChars.length === 0 ? (
+                        <>
+                          <AppIcon name="sparkle" size={16} />
+                          <span>确认：纸上全字无误！</span>
+                        </>
+                      ) : (
+                        `登记 ${poetryWrongChars.length} 个错字（${poetryWrongChars.join('、')}）并顺手再练一次`
+                      )}
                     </button>
                   )}
                 </div>
@@ -4815,14 +5149,21 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                             playCorrect(soundEnabled, beatTarget ? 3 : 1);
                           }}
                         >
-                          🎉 我找到了！
+                          <AppIcon name="celebrate" size={16} />
+                          <span>我找到了！</span>
                         </button>
                       )}
                       {histFound && (
-                        <span className="hist-timer-badge">
-                          {beatTarget
-                            ? `🏆 ${hq.targetSeconds} 秒内翻到！`
-                            : '🌿 稳稳翻到课本定位！'}
+                        <span
+                          className="hist-timer-badge"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        >
+                          <AppIcon name={beatTarget ? 'trophy' : 'check'} size={15} />
+                          <span>
+                            {beatTarget
+                              ? `${hq.targetSeconds} 秒内翻到！`
+                              : '稳稳翻到课本定位！'}
+                          </span>
                         </span>
                       )}
                     </div>
@@ -4863,7 +5204,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               {challengeSubmitted && (
                 <div className="open-book-reveal-card" data-testid="hist-hunt-reveal">
                   <div>
-                    <strong>📖 课本标准定位：</strong>
+                    <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
+                      <AppIcon name="open-book" size={15} /> 课本标准定位：
+                    </strong>
                     {hq.unitLesson}（{hq.yearOrPeriod}）
                   </div>
                   <div style={{ marginTop: 6 }}>
@@ -4871,7 +5214,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                     {hq.keyFact}
                   </div>
                   <div style={{ marginTop: 6, color: '#92400e' }}>
-                    <strong>💡 开卷防坑提示：</strong>
+                    <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
+                      <AppIcon name="bulb" size={15} /> 开卷防坑提示：
+                    </strong>
                     {hq.trapNote}
                   </div>
                 </div>
@@ -4893,13 +5238,18 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <CheckCircle2 size={20} />
                 <strong>
-                  {challengePassed
-                    ? '✨ 答对啦！记忆又牢固了一层！'
-                    : isRetryRound
-                      ? '已放进明日顺路复仇星点，明天 30 秒拿下！'
-                      : challengeGuidedSkip
-                        ? '没关系，看懂思路就好，已记入明日顺路复仇！'
-                        : '先记住这一步，本关末尾顺手稳固 1 次！'}
+                  {challengePassed ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <AppIcon name="sparkle" size={16} />
+                      <span>答对啦！记忆又牢固了一层！</span>
+                    </span>
+                  ) : isRetryRound ? (
+                    '已放进明日顺路复仇星点，明天 30 秒拿下！'
+                  ) : challengeGuidedSkip ? (
+                    '没关系，看懂思路就好，已记入明日顺路复仇！'
+                  ) : (
+                    '先记住这一步，本关末尾顺手稳固 1 次！'
+                  )}
                 </strong>
               </div>
 

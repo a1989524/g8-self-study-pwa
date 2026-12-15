@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Play, RotateCcw, Sparkles } from 'lucide-react';
 import type { OcclusionQuestion } from '../core/types';
 import { playCorrect, playTap } from '../core/soundEngine';
+import { AppIcon } from './AppIcon';
 
 const CIRCLED_NUMS = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫';
 
@@ -118,9 +119,13 @@ export const DiagramPreview: React.FC<DiagramPreviewProps> = ({
             className={`badge ${allExploreDone ? 'badge-done' : 'badge-main'}`}
             data-testid="explore-progress-badge"
           >
-            {allExploreDone
-              ? `✨ 全部 ${totalHotspots} 处已点亮！`
-              : `已探秘 ${revealedCount} / ${totalHotspots}`}
+            {allExploreDone ? (
+              <>
+                <AppIcon name="sparkle" size={15} /> 全部 {totalHotspots} 处已点亮！
+              </>
+            ) : (
+              `已探秘 ${revealedCount} / ${totalHotspots}`
+            )}
           </span>
         </div>
 
@@ -196,8 +201,15 @@ export const DiagramPreview: React.FC<DiagramPreviewProps> = ({
               </span>
             </>
           ) : (
-            <span style={{ color: 'var(--ink-sub)' }}>
-              👆 点击图上闪动的编号气泡，逐个翻开结构名称
+            <span
+              style={{
+                color: 'var(--ink-sub)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <AppIcon name="pointer" size={16} /> 点击图上闪动的编号气泡，逐个翻开结构名称
             </span>
           )}
         </div>

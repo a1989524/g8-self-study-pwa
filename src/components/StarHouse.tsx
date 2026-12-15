@@ -1,44 +1,41 @@
-import React, { useMemo } from 'react';
-import {
-  Award,
-  Calendar,
-  Compass,
-  Flame,
-  Gift,
-  Shield,
-  Sparkles,
-  Star,
-  Trophy,
-} from 'lucide-react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { State } from 'ts-fsrs';
-import type { AppStateV1, QuestSubjectTab } from '../core/types';
+import type { AppStateV1, CabinSlotId, QuestSubjectTab } from '../core/types';
+import type { AppIconName } from '../data/iconManifest';
 import {
   ALL_LEVEL_NODES,
   ALL_STATIONS,
   computeSubjectMastery,
 } from '../data/levelMap';
 import { playTap } from '../core/soundEngine';
+import { AppIcon } from './AppIcon';
+import { CabinShopModal } from './CabinShopModal';
+import { StarCabinStage } from './StarCabinStage';
 
 export interface StarHouseProps {
   state: AppStateV1;
   dateKey: string;
   onSubmitWishRequest: (wishId: string) => void;
+  onBuyCabinItem: (itemId: string) => { ok: boolean; reason?: string };
+  onRollCabinGacha: () => { ok: boolean; itemId?: string; reason?: string };
+  onEquipCabinItem: (slot: CabinSlotId, itemId: string | null) => { ok: boolean; reason?: string };
+  onToggleCabinLamp: () => void;
   notice?: string | null;
 }
 
 const SUBJECT_RING_META: Array<{
   key: QuestSubjectTab;
-  emoji: string;
+  icon: AppIconName;
   label: string;
   color: string;
 }> = [
-  { key: 'bio', emoji: '🌿', label: '生物', color: '#0F766E' },
-  { key: 'geo', emoji: '🌏', label: '地理', color: '#0284C7' },
-  { key: 'history', emoji: '📜', label: '历史', color: '#9A3412' },
-  { key: 'physics', emoji: '⚡', label: '物理', color: '#1E40AF' },
-  { key: 'english', emoji: '🔤', label: '英语', color: '#7C3AED' },
-  { key: 'chinese', emoji: '📖', label: '语文', color: '#D97706' },
-  { key: 'math', emoji: '📐', label: '数学', color: '#1D4ED8' },
+  { key: 'bio', icon: 'subj-bio', label: '生物', color: '#0F766E' },
+  { key: 'geo', icon: 'subj-geo', label: '地理', color: '#0284C7' },
+  { key: 'history', icon: 'subj-history', label: '历史', color: '#9A3412' },
+  { key: 'physics', icon: 'subj-physics', label: '物理', color: '#1E40AF' },
+  { key: 'english', icon: 'subj-english', label: '英语', color: '#7C3AED' },
+  { key: 'chinese', icon: 'subj-chinese', label: '语文', color: '#D97706' },
+  { key: 'math', icon: 'subj-math', label: '数学', color: '#1D4ED8' },
 ];
 
 const RING_RADIUS = 36;
@@ -86,8 +83,14 @@ export const StarHouse: React.FC<StarHouseProps> = ({
   state,
   dateKey,
   onSubmitWishRequest,
+  onBuyCabinItem,
+  onRollCabinGacha,
+  onEquipCabinItem,
+  onToggleCabinLamp,
   notice,
 }) => {
+  const [shopModalTab, setShopModalTab] = useState<'gacha' | 'shop' | null>(null);
+  const handleCloseShopModal = useCallback(() => setShopModalTab(null), []);
   const dailyTarget = Math.max(1, state.settings.dailyLevelTarget ?? 6);
   const recentDays = useMemo(() => buildRecentSevenDays(dateKey), [dateKey]);
 
@@ -157,49 +160,55 @@ export const StarHouse: React.FC<StarHouseProps> = ({
     };
   }, [state, recentDays]);
 
-  const badges = useMemo(
+  const badges: Array<{
+    id: string;
+    title: string;
+    desc: string;
+    unlocked: boolean;
+    icon: AppIconName;
+  }> = useMemo(
     () => [
       {
         id: 'first-clear',
         title: '初探首关',
         desc: '通关任意 1 个探险微关',
         unlocked: stats.standardCleared >= 1,
-        icon: Compass,
+        icon: 'badge-first',
       },
       {
         id: 'three-in-day',
         title: '连闯 3 关',
         desc: '单日完成至少 3 个微关',
         unlocked: stats.maxDailyClears >= 3,
-        icon: Flame,
+        icon: 'badge-streak3',
       },
       {
         id: 'full-station',
         title: '单站全通',
         desc: '任一探险站标准关全部点亮',
         unlocked: stats.fullStationsCleared >= 1,
-        icon: Trophy,
+        icon: 'badge-station',
       },
       {
         id: 'revenge-clear',
         title: '复仇清零',
         desc: '把曾经的错题攻克转稳',
         unlocked: stats.hasRevengeCleared,
-        icon: Sparkles,
+        icon: 'badge-revenge',
       },
       {
         id: 'boss-hunter',
         title: '守关克星',
         desc: '击败任意 1 个单元守关 Boss',
         unlocked: stats.bossCleared >= 1,
-        icon: Shield,
+        icon: 'badge-boss',
       },
       {
         id: 'chest-finder',
         title: '宝箱猎人',
         desc: '开启 1 个阶段能量宝箱',
         unlocked: stats.claimedChestsCount >= 1,
-        icon: Gift,
+        icon: 'badge-chest',
       },
     ],
     [stats]
@@ -213,6 +222,8 @@ export const StarHouse: React.FC<StarHouseProps> = ({
     return set;
   }, [state.wishRequests]);
 
+  const gachaTokens = state.wallet.gachaTokens ?? 0;
+
   return (
     <div className="star-house" data-testid="star-house">
       {/* Compact Wallet & Exploration Overview */}
@@ -220,7 +231,8 @@ export const StarHouse: React.FC<StarHouseProps> = ({
         <div className="star-hero-top">
           <div>
             <div className="star-eyebrow">
-              <Award size={16} /> 我的探险星屋
+              <AppIcon name="cabin" size={18} />
+              <span>我的探险星屋</span>
             </div>
             <h2 className="star-hero-title">
               已攻克 {stats.standardCleared} / {stats.totalStandard} 个微关
@@ -231,28 +243,50 @@ export const StarHouse: React.FC<StarHouseProps> = ({
           </div>
           <div className="star-wallet-pills">
             <div className="star-wallet-chip coins">
-              <span className="star-wallet-num">🪙 {state.wallet.coins}</span>
+              <span className="star-wallet-num">
+                <AppIcon name="coin" size={20} />
+                <span>{state.wallet.coins}</span>
+              </span>
               <span className="star-wallet-lbl">当前能量币</span>
             </div>
             <div className="star-wallet-chip stars">
-              <span className="star-wallet-num">★ {state.wallet.goldStars}</span>
+              <span className="star-wallet-num">
+                <AppIcon name="star" size={20} />
+                <span>{state.wallet.goldStars}</span>
+              </span>
               <span className="star-wallet-lbl">当前真懂金星</span>
+            </div>
+            <div className="star-wallet-chip gacha">
+              <span className="star-wallet-num">
+                <AppIcon name="gacha" size={20} />
+                <span>{gachaTokens}</span>
+              </span>
+              <span className="star-wallet-lbl">当前扭蛋币</span>
             </div>
           </div>
         </div>
       </section>
 
+      {/* Interactive Star Cabin Stage */}
+      <StarCabinStage
+        state={state}
+        dateKey={dateKey}
+        onEquipCabinItem={onEquipCabinItem}
+        onToggleCabinLamp={onToggleCabinLamp}
+        onOpenShop={(tab) => setShopModalTab(tab)}
+      />
+
       {/* 7-Subject 4-Tier Mastery Star Rings */}
       <section className="card">
         <div className="star-section-head">
           <h3 className="star-section-title">
-            <Star size={19} color="#d97706" fill="#f59e0b" /> 7 科四阶熟练度星环
+            <AppIcon name="star" size={20} /> 7 科四阶熟练度星环
           </h3>
-          <span className="star-section-meta">探索中 → 熟悉 → 稳固</span>
+          <span className="star-section-meta">探索中 · 熟悉 · 稳固</span>
         </div>
 
         <div className="mastery-grid">
-          {subjectMasteries.map(({ key, emoji, label, color, summary }) => {
+          {subjectMasteries.map(({ key, icon, label, color, summary }) => {
             const stage = getMasteryStageLabel(summary.pct);
             const dashOffset = RING_CIRCUMFERENCE * (1 - Math.min(100, summary.pct) / 100);
             return (
@@ -299,7 +333,8 @@ export const StarHouse: React.FC<StarHouseProps> = ({
                 <div className="mastery-ring-info">
                   <div className="mastery-ring-head">
                     <span className="mastery-ring-name">
-                      {emoji} {label}
+                      <AppIcon name={icon} size={22} />
+                      <span>{label}</span>
                     </span>
                     <span className={`mastery-stage-tag ${stage.tone}`}>{stage.text}</span>
                   </div>
@@ -321,10 +356,10 @@ export const StarHouse: React.FC<StarHouseProps> = ({
       <section className="card">
         <div className="star-section-head">
           <h3 className="star-section-title">
-            <Calendar size={19} color="#0f766e" /> 最近 7 天探险足迹
+            <AppIcon name="calendar" size={20} /> 最近 7 天探险足迹
           </h3>
           <span className="star-streak-pill">
-            <Flame size={15} color="#ea580c" /> 连续活跃 {stats.streakDays} 天
+            <AppIcon name="flame" size={16} /> 连续活跃 {stats.streakDays} 天
           </span>
         </div>
 
@@ -335,13 +370,17 @@ export const StarHouse: React.FC<StarHouseProps> = ({
             return (
               <div
                 key={day.dateKey}
-                className={`streak-day ${count > 0 ? 'active' : ''} ${
-                  metTarget ? 'gold' : ''
-                } ${day.isToday ? 'today' : ''}`}
+                className={`streak-day ${count > 0 ? (metTarget ? 'active gold' : 'active flame') : ''} ${day.isToday ? 'today' : ''}`}
               >
                 <span className="streak-weekday">{day.isToday ? '今天' : day.weekday}</span>
                 <span className="streak-circle">
-                  {metTarget ? '★' : count > 0 ? count : '·'}
+                  {metTarget ? (
+                    <AppIcon name="star" size={19} />
+                  ) : count > 0 ? (
+                    <AppIcon name="flame" size={18} />
+                  ) : (
+                    '·'
+                  )}
                 </span>
                 <span className="streak-count">{count > 0 ? `${count} 关` : day.shortLabel}</span>
               </div>
@@ -354,7 +393,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
       <section className="card">
         <div className="star-section-head">
           <h3 className="star-section-title">
-            <Trophy size={19} color="#0f766e" /> 探险阶段勋章
+            <AppIcon name="trophy" size={20} /> 探险阶段勋章
           </h3>
           <span className="star-section-meta">
             已点亮 {badges.filter((b) => b.unlocked).length} / {badges.length}
@@ -362,23 +401,27 @@ export const StarHouse: React.FC<StarHouseProps> = ({
         </div>
 
         <div className="badge-wall">
-          {badges.map((badge) => {
-            const Icon = badge.icon;
-            return (
+          {badges.map((badge) => (
+            <div
+              key={badge.id}
+              className={`explorer-badge ${badge.unlocked ? 'unlocked' : 'locked'}`}
+            >
               <div
-                key={badge.id}
-                className={`explorer-badge ${badge.unlocked ? 'unlocked' : 'locked'}`}
+                className="explorer-badge-icon"
+                style={badge.unlocked ? undefined : { filter: 'grayscale(0.9) opacity(0.6)' }}
               >
-                <div className="explorer-badge-icon">
-                  <Icon size={22} />
-                </div>
-                <div className="explorer-badge-body">
-                  <div className="explorer-badge-title">{badge.title}</div>
-                  <div className="explorer-badge-desc">{badge.desc}</div>
-                </div>
+                <AppIcon
+                  name={badge.icon}
+                  size={44}
+                  className={`cabin-badge-img ${badge.unlocked ? 'unlocked' : 'locked'}`}
+                />
               </div>
-            );
-          })}
+              <div className="explorer-badge-body">
+                <div className="explorer-badge-title">{badge.title}</div>
+                <div className="explorer-badge-desc">{badge.desc}</div>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -386,7 +429,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
       <section className="card" data-testid="star-house-wishlist">
         <div className="star-section-head">
           <h3 className="star-section-title">
-            <Gift size={19} color="#d97706" /> 心愿进度条
+            <AppIcon name="chest" size={20} /> 心愿进度条
           </h3>
           <span className="star-section-meta">达标后提交申请，由家长晚间验收核销</span>
         </div>
@@ -415,14 +458,8 @@ export const StarHouse: React.FC<StarHouseProps> = ({
 
             const canAfford =
               state.wallet.goldStars >= starNeed && state.wallet.coins >= coinNeed;
-
-            const lackParts: string[] = [];
-            if (state.wallet.goldStars < starNeed) {
-              lackParts.push(`★ ${starNeed - state.wallet.goldStars} 金星`);
-            }
-            if (state.wallet.coins < coinNeed) {
-              lackParts.push(`🪙 ${coinNeed - state.wallet.coins} 币`);
-            }
+            const starLack = Math.max(0, starNeed - state.wallet.goldStars);
+            const coinLack = Math.max(0, coinNeed - state.wallet.coins);
 
             return (
               <div key={wish.id} className="wish-progress-card">
@@ -430,8 +467,16 @@ export const StarHouse: React.FC<StarHouseProps> = ({
                   <div className="wish-progress-info">
                     <div className="wish-progress-title">{wish.title}</div>
                     <div className="wish-progress-req">
-                      {starNeed > 0 && <span>★ {starNeed} 金星</span>}
-                      {coinNeed > 0 && <span>🪙 {coinNeed} 能量币</span>}
+                      {starNeed > 0 && (
+                        <span className="wish-inline-cost">
+                          <AppIcon name="star" size={14} /> {starNeed} 金星
+                        </span>
+                      )}
+                      {coinNeed > 0 && (
+                        <span className="wish-inline-cost">
+                          <AppIcon name="coin" size={14} /> {coinNeed} 能量币
+                        </span>
+                      )}
                       {wish.note && <span className="wish-progress-note">· {wish.note}</span>}
                     </div>
                   </div>
@@ -442,7 +487,8 @@ export const StarHouse: React.FC<StarHouseProps> = ({
                         className="wish-pending-pill"
                         data-testid={`wish-pending-${wish.id}`}
                       >
-                        ⏳ 已申请，等家长今晚验收核销
+                        <AppIcon name="hourglass" size={15} />
+                        <span>已申请，等家长今晚验收核销</span>
                       </span>
                     ) : canAfford ? (
                       <button
@@ -454,10 +500,24 @@ export const StarHouse: React.FC<StarHouseProps> = ({
                           onSubmitWishRequest(wish.id);
                         }}
                       >
-                        ✨ 申请今晚兑现
+                        <AppIcon name="sparkle" size={16} />
+                        <span>申请今晚兑现</span>
                       </button>
                     ) : (
-                      <span className="wish-lack-pill">还差 {lackParts.join(' / ')}</span>
+                      <span className="wish-lack-pill">
+                        <span>还差</span>
+                        {starLack > 0 && (
+                          <span className="wish-inline-cost">
+                            <AppIcon name="star" size={14} /> {starLack} 金星
+                          </span>
+                        )}
+                        {starLack > 0 && coinLack > 0 && <span aria-hidden="true">/</span>}
+                        {coinLack > 0 && (
+                          <span className="wish-inline-cost">
+                            <AppIcon name="coin" size={14} /> {coinLack} 币
+                          </span>
+                        )}
+                      </span>
                     )}
                   </div>
                 </div>
@@ -481,18 +541,42 @@ export const StarHouse: React.FC<StarHouseProps> = ({
             <div className="wish-history-title">最近已兑现的心愿</div>
             {state.redemptions.slice(0, 5).map((r) => (
               <div key={r.id} className="wish-history-row">
-                <span>
-                  ✓ {r.dateKey} · <strong>{r.rewardTitle}</strong>
+                <span className="wish-inline-cost">
+                  <AppIcon name="check" size={14} />
+                  <span>
+                    {r.dateKey} · <strong>{r.rewardTitle}</strong>
+                  </span>
                 </span>
                 <span className="wish-history-cost">
-                  {r.costStars > 0 ? `★${r.costStars} ` : ''}
-                  {r.costCoins > 0 ? `🪙${r.costCoins}` : ''}
+                  {r.costStars > 0 && (
+                    <span className="wish-inline-cost">
+                      <AppIcon name="star" size={14} />
+                      <span>{r.costStars}</span>
+                    </span>
+                  )}
+                  {r.costCoins > 0 && (
+                    <span className="wish-inline-cost">
+                      <AppIcon name="coin" size={14} />
+                      <span>{r.costCoins}</span>
+                    </span>
+                  )}
                 </span>
               </div>
             ))}
           </div>
         )}
       </section>
+
+      {shopModalTab !== null && (
+        <CabinShopModal
+          state={state}
+          initialTab={shopModalTab}
+          onBuyCabinItem={onBuyCabinItem}
+          onRollCabinGacha={onRollCabinGacha}
+          onEquipCabinItem={onEquipCabinItem}
+          onClose={handleCloseShopModal}
+        />
+      )}
     </div>
   );
 };

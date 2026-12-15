@@ -6,6 +6,7 @@ import { BIO8A_OBJECTIVES, BIO8A_OCCLUSIONS } from '../data/bio8a';
 import { GEO8A_OBJECTIVES, GEO8A_OCCLUSIONS } from '../data/geo8a';
 import { getDueQuestionIds } from '../core/fsrsEngine';
 import { buildDailyReceipt } from '../core/rewardEngine';
+import { AppIcon } from './AppIcon';
 
 interface TodayBoardProps {
   state: AppStateV1;
@@ -176,8 +177,20 @@ export const TodayBoard: React.FC<TodayBoardProps> = ({
           </div>
         )}
 
-        <div style={{ fontSize: '0.8em', color: 'var(--ink-muted)', background: 'var(--bg-soft)', padding: '8px 10px', borderRadius: 10 }}>
-          📝 {block.paperTip}
+        <div
+          style={{
+            fontSize: '0.8em',
+            color: 'var(--ink-muted)',
+            background: 'var(--bg-soft)',
+            padding: '8px 10px',
+            borderRadius: 10,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          <AppIcon name="pencil" size={15} />
+          <span>{block.paperTip}</span>
         </div>
 
         <div style={{ marginTop: 'auto', paddingTop: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -206,18 +219,52 @@ export const TodayBoard: React.FC<TodayBoardProps> = ({
       <div className="card" style={{ background: 'linear-gradient(135deg, #f0fdfa 0%, #fffdf9 100%)', borderColor: '#99f6e4' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
-            <div style={{ fontSize: '0.85em', fontWeight: 700, color: 'var(--emerald)' }}>
-              📅 {dateKey} · 6 小时独自在家 3＋3 短跑作战板
+            <div
+              style={{
+                fontSize: '0.85em',
+                fontWeight: 700,
+                color: 'var(--emerald)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <AppIcon name="calendar" size={16} />
+              <span>{dateKey} · 6 小时独自在家 3＋3 短跑作战板</span>
             </div>
             <h2 style={{ margin: '4px 0 6px' }}>
               已完成 {receipt.clearedBlockCount} / 6 块 · 今日能量 {receipt.totalCoinsEarned} 币
             </h2>
-            <div style={{ fontSize: '0.88em', color: 'var(--ink-sub)' }}>
-              {receipt.unlockedEarlyOff
-                ? '🎉 全部 6 块高质量通关！已解锁【提前下班权】＋【真懂金星】＋今晚 40 分钟娱乐！'
-                : receipt.unlockedEntertainmentMins > 0
-                  ? `✅ 4 个主线块已达标，解锁今晚 ${receipt.unlockedEntertainmentMins} 分钟正当娱乐！再清剩余块即可拿今日真懂金星。`
-                  : '完成 4 个主线块（或满 40 币）解锁今晚 40 分钟娱乐；全清 6 块且 ≥ 65 币解锁【提前下班＋真懂金星】！'}
+            <div
+              style={{
+                fontSize: '0.88em',
+                color: 'var(--ink-sub)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              {receipt.unlockedEarlyOff ? (
+                <>
+                  <AppIcon name="celebrate" size={17} />
+                  <span>
+                    全部 6 块高质量通关！已解锁【提前下班权】＋【真懂金星】＋今晚 40 分钟娱乐！
+                  </span>
+                </>
+              ) : receipt.unlockedEntertainmentMins > 0 ? (
+                <>
+                  <AppIcon name="check" size={17} />
+                  <span>
+                    4 个主线块已达标，解锁今晚 {receipt.unlockedEntertainmentMins}{' '}
+                    分钟正当娱乐！再清剩余块即可拿今日真懂金星。
+                  </span>
+                </>
+              ) : (
+                <span>
+                  完成 4 个主线块（或满 40 币）解锁今晚 40 分钟娱乐；全清 6 块且 ≥ 65
+                  币解锁【提前下班＋真懂金星】！
+                </span>
+              )}
             </div>
           </div>
           <button className="btn btn-amber" onClick={onOpenReceipt}>

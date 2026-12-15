@@ -11,6 +11,8 @@ import {
 import type { KnowledgeSubject, TwinContrastDeck } from '../core/types';
 import { TWIN_CONTRAST_DECKS } from '../data/microLessonsExtra';
 import { playCorrect, playGentleWrong, playLevelClear, playTap } from '../core/soundEngine';
+import type { AppIconName } from '../data/iconManifest';
+import { AppIcon } from './AppIcon';
 
 export interface TwinBlitzModalProps {
   initialSubject?: KnowledgeSubject;
@@ -18,11 +20,11 @@ export interface TwinBlitzModalProps {
   onClose: () => void;
 }
 
-const DECK_SUBJECT_BADGE: Record<KnowledgeSubject, string> = {
-  bio: '🌿 生物',
-  geo: '🌏 地理',
-  history: '📜 历史',
-  physics: '⚡ 物理',
+const DECK_SUBJECT_META: Record<KnowledgeSubject, { icon: AppIconName; label: string }> = {
+  bio: { icon: 'subj-bio', label: '生物' },
+  geo: { icon: 'subj-geo', label: '地理' },
+  history: { icon: 'subj-history', label: '历史' },
+  physics: { icon: 'subj-physics', label: '物理' },
 };
 
 type TwinItem = TwinContrastDeck['items'][number];
@@ -192,13 +194,13 @@ export const TwinBlitzModal: React.FC<TwinBlitzModalProps> = ({
               <div className="twin-filter-pills">
                 {(
                   [
-                    ['bio', '🌿 生物（5 组）'],
-                    ['geo', '🌏 地理（3 组）'],
-                    ['history', '📜 历史（4 组）'],
-                    ['physics', '⚡ 物理（4 组）'],
-                    ['all', '全部（16 组）'],
-                  ] as const
-                ).map(([key, label]) => (
+                    ['bio', '生物（5 组）', 'subj-bio'],
+                    ['geo', '地理（3 组）', 'subj-geo'],
+                    ['history', '历史（4 组）', 'subj-history'],
+                    ['physics', '物理（4 组）', 'subj-physics'],
+                    ['all', '全部（16 组）', null],
+                  ] as ReadonlyArray<readonly ['all' | KnowledgeSubject, string, AppIconName | null]>
+                ).map(([key, label, iconName]) => (
                   <button
                     key={key}
                     type="button"
@@ -209,7 +211,8 @@ export const TwinBlitzModal: React.FC<TwinBlitzModalProps> = ({
                       setFilterSubj(key);
                     }}
                   >
-                    {label}
+                    {iconName && <AppIcon name={iconName} size={16} />}
+                    <span>{label}</span>
                   </button>
                 ))}
               </div>
@@ -233,8 +236,14 @@ export const TwinBlitzModal: React.FC<TwinBlitzModalProps> = ({
                   data-testid={`twin-deck-${deck.id}`}
                   onClick={() => startDeck(deck)}
                 >
-                  <span className="twin-deck-badge">
-                    {DECK_SUBJECT_BADGE[deck.subject]} · {deck.items.length} 卡
+                  <span
+                    className="twin-deck-badge"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                  >
+                    <AppIcon name={DECK_SUBJECT_META[deck.subject].icon} size={15} />
+                    <span>
+                      {DECK_SUBJECT_META[deck.subject].label} · {deck.items.length} 卡
+                    </span>
                   </span>
                   <div className="twin-deck-title">{deck.title.replace(/^闪电分拣\s*·\s*/, '')}</div>
                   <div className="twin-deck-vs">
@@ -326,10 +335,12 @@ export const TwinBlitzModal: React.FC<TwinBlitzModalProps> = ({
               >
                 <div className="twin-why-head">
                   {pickedSide === currentCard.side ? (
-                    <span>✓ 秒分正确！</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <AppIcon name="check" size={16} /> 秒分正确！
+                    </span>
                   ) : (
-                    <span>
-                      💡 这条属于【
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <AppIcon name="bulb" size={16} /> 这条属于【
                       {currentCard.side === 'left' ? activeDeck.leftLabel : activeDeck.rightLabel}】
                     </span>
                   )}

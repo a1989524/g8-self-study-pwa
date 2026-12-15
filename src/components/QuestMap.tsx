@@ -6,7 +6,6 @@ import {
   Lock,
   Play,
   Shield,
-  Sparkles,
   Star,
   Zap,
 } from 'lucide-react';
@@ -25,7 +24,9 @@ import {
   getStationsBySubject,
   isLevelUnlocked,
 } from '../data/levelMap';
+import { type AppIconName, MASCOT_PATHS } from '../data/iconManifest';
 import { playChestOpen, playTap } from '../core/soundEngine';
+import { AppIcon } from './AppIcon';
 
 export interface QuestMapProps {
   state: AppStateV1;
@@ -41,17 +42,17 @@ export interface QuestMapProps {
 
 const SUBJECT_TABS: Array<{
   key: QuestSubjectTab;
-  emoji: string;
+  icon: AppIconName;
   label: string;
   accent: string;
 }> = [
-  { key: 'bio', emoji: '🌿', label: '生物', accent: '#0F766E' },
-  { key: 'geo', emoji: '🌏', label: '地理', accent: '#0284C7' },
-  { key: 'history', emoji: '📜', label: '历史', accent: '#9A3412' },
-  { key: 'physics', emoji: '⚡', label: '物理', accent: '#1E40AF' },
-  { key: 'english', emoji: '🔤', label: '英语', accent: '#7C3AED' },
-  { key: 'chinese', emoji: '📖', label: '语文', accent: '#D97706' },
-  { key: 'math', emoji: '📐', label: '数学', accent: '#1D4ED8' },
+  { key: 'bio', icon: 'subj-bio', label: '生物', accent: '#0F766E' },
+  { key: 'geo', icon: 'subj-geo', label: '地理', accent: '#0284C7' },
+  { key: 'history', icon: 'subj-history', label: '历史', accent: '#9A3412' },
+  { key: 'physics', icon: 'subj-physics', label: '物理', accent: '#1E40AF' },
+  { key: 'english', icon: 'subj-english', label: '英语', accent: '#7C3AED' },
+  { key: 'chinese', icon: 'subj-chinese', label: '语文', accent: '#D97706' },
+  { key: 'math', icon: 'subj-math', label: '数学', accent: '#1D4ED8' },
 ];
 
 const SERPENTINE_OFFSETS = [0, 48, 64, 0, -48, -64] as const;
@@ -171,7 +172,7 @@ export const QuestMap: React.FC<QuestMapProps> = ({
   const handleChestClick = (chest: MilestoneChest, isReady: boolean, isClaimed: boolean) => {
     if (isClaimed) {
       playTap(soundEnabled);
-      showToast(`${chest.title} 已开启过啦（+${chest.coins} 能量币已入账）`, 'info');
+      showToast(`${chest.title} 已开启过啦（+${chest.coins} 能量币 +1 扭蛋币已入账）`, 'info');
       return;
     }
     if (!isReady) {
@@ -186,7 +187,7 @@ export const QuestMap: React.FC<QuestMapProps> = ({
     burstTimerRef.current = window.setTimeout(() => {
       setBurstChestId(null);
     }, 1050);
-    showToast(`🎁 能量宝箱开启！获得 +${chest.coins} 能量币`, 'gold');
+    showToast(`能量宝箱开启！获得 +${chest.coins} 能量币 +1 扭蛋币`, 'gold');
   };
 
   const claimedChestsSet = useMemo(
@@ -243,8 +244,13 @@ export const QuestMap: React.FC<QuestMapProps> = ({
 
           <div className="quest-node-meta">
             <div className="quest-node-title">
-              {isBoss ? '🛡️ ' : `第 ${node.indexInStation} 关 · `}
-              {node.title}
+              {isBoss ? (
+                <>
+                  <AppIcon name="boss-shield" size={16} /> {node.title}
+                </>
+              ) : (
+                `第 ${node.indexInStation} 关 · ${node.title}`
+              )}
             </div>
             {isCleared ? (
               <div className="quest-node-sub">
@@ -336,13 +342,15 @@ export const QuestMap: React.FC<QuestMapProps> = ({
             )}
           </div>
           <div className="quest-node-meta">
-            <div className="quest-node-title">🎁 {chest.title}</div>
+            <div className="quest-node-title">
+              <AppIcon name="chest" size={16} /> {chest.title}
+            </div>
             <div className="quest-node-sub">
               {isReady
-                ? `点一下领 +${chest.coins} 能量币！`
+                ? `点一下领 +${chest.coins} 币 +1 扭蛋币！`
                 : isClaimed
-                  ? `已开启 · +${chest.coins} 币`
-                  : `通关前 3 关可领 +${chest.coins} 币`}
+                  ? `已开启 · +${chest.coins} 币 +1 蛋`
+                  : `通关前 3 关可领 +${chest.coins} 币 +1 蛋`}
             </div>
           </div>
         </div>
@@ -374,7 +382,7 @@ export const QuestMap: React.FC<QuestMapProps> = ({
                 onSelectSubject(item.key);
               }}
             >
-              <span aria-hidden="true">{item.emoji}</span>
+              <AppIcon name={item.icon} size={20} />
               <span>{item.label}</span>
             </button>
           );
@@ -385,13 +393,23 @@ export const QuestMap: React.FC<QuestMapProps> = ({
       <div className="quest-goal-bar" data-testid="daily-goal-bar">
         <div className="quest-goal-top">
           <span className="quest-goal-text">
-            <Zap size={16} color="#d97706" fill="#f59e0b" />
+            <img
+              src={MASCOT_PATHS.wave}
+              width={34}
+              height={34}
+              className="quest-goal-mascot"
+              alt=""
+              aria-hidden="true"
+            />
             <span>
               今日轻目标：已完成 <strong>{dailyClearedCount}</strong> / {dailyTarget} 关 · 每关约 5 分钟
             </span>
           </span>
           {dailyGoalMet && (
-            <span className="quest-goal-star-pill">★ 今日金星已点亮</span>
+            <span className="quest-goal-star-pill" style={{ gap: 4 }}>
+              <AppIcon name="star" size={14} />
+              <span>今日金星已点亮</span>
+            </span>
           )}
         </div>
         <div className="progress-track quest-goal-track">
@@ -422,7 +440,10 @@ export const QuestMap: React.FC<QuestMapProps> = ({
                 <Play size={18} fill="currentColor" />
                 <span>继续未完成的关卡：{savedLevel.title}（一键续传）</span>
               </span>
-              <span className="quest-quick-tag">继续 ▶</span>
+              <span className="quest-quick-tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span>继续</span>
+                <AppIcon name="play" size={13} />
+              </span>
             </button>
           )}
 
@@ -440,10 +461,13 @@ export const QuestMap: React.FC<QuestMapProps> = ({
               }}
             >
               <span className="quest-quick-main">
-                <Sparkles size={18} />
+                <AppIcon name="sparkle" size={18} />
                 <span>顺路复仇 · {revengeQueue.length} 题秒清（双倍成长）</span>
               </span>
-              <span className="quest-quick-tag">去秒清 ⚡</span>
+              <span className="quest-quick-tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span>去秒清</span>
+                <AppIcon name="lightning" size={14} />
+              </span>
             </button>
           )}
 
@@ -512,7 +536,13 @@ export const QuestMap: React.FC<QuestMapProps> = ({
                 </div>
                 <div className="quest-station-right">
                   {bossCleared && (
-                    <span className="quest-station-boss-badge">🛡️ 金章已亮</span>
+                    <span
+                      className="quest-station-boss-badge"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    >
+                      <AppIcon name="boss-shield" size={14} />
+                      <span>金章已亮</span>
+                    </span>
                   )}
                   <span className="quest-station-progress">
                     已通 {clearedInStation} / {station.levels.length} 关

@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { ArrowLeft, Award, CheckCircle2, ExternalLink, FlaskConical } from 'lucide-react';
 import type { BlockSessionResult } from '../core/types';
 import { PHYSICS8A_PHET_TASKS } from '../data/histPhys8a';
+import { AppIcon } from './AppIcon';
 
 interface PhysicsPhetPanelProps {
   dateKey: string;
@@ -124,8 +125,17 @@ export const PhysicsPhetPanel: React.FC<PhysicsPhetPanelProps> = ({
                 className={`btn ${done ? 'btn-primary' : 'btn-amber'}`}
                 onClick={() => onToggleChecked(task.id)}
               >
-                <CheckCircle2 size={18} />
-                {done ? '已完成本实验观察 ✓' : '标记本实验观察已完成'}
+                {done ? (
+                  <>
+                    <AppIcon name="check" size={16} />
+                    <span>已完成本实验观察</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 size={18} />
+                    <span>标记本实验观察已完成</span>
+                  </>
+                )}
               </button>
             </div>
           </div>

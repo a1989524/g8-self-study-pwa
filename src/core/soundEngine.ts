@@ -145,3 +145,42 @@ export function playChestOpen(enabled: boolean): void {
     { freq: 1174.66, durationSec: 0.22, delaySec: 0.2, type: 'sine', peakGain: 0.1 },
   ]);
 }
+
+/** Playful capsule rattle when shaking the Star Cabin gacha machine. */
+export function playGachaShake(enabled: boolean): void {
+  if (!enabled) return;
+  scheduleTones([
+    { freq: 380, endFreq: 490, durationSec: 0.055, delaySec: 0, type: 'triangle', peakGain: 0.06 },
+    { freq: 440, endFreq: 350, durationSec: 0.055, delaySec: 0.075, type: 'triangle', peakGain: 0.065 },
+    { freq: 520, endFreq: 420, durationSec: 0.06, delaySec: 0.15, type: 'triangle', peakGain: 0.06 },
+  ]);
+}
+
+/** Bright celebratory pop and chime when a gacha capsule opens. */
+export function playGachaPop(enabled: boolean): void {
+  if (!enabled) return;
+  scheduleTones([
+    { freq: 420, endFreq: 840, durationSec: 0.07, delaySec: 0, type: 'sine', peakGain: 0.085 },
+    { freq: 783.99, durationSec: 0.09, delaySec: 0.07, type: 'triangle', peakGain: 0.09 },
+    { freq: 1046.5, durationSec: 0.11, delaySec: 0.14, type: 'triangle', peakGain: 0.095 },
+    { freq: 1318.51, durationSec: 0.22, delaySec: 0.21, type: 'sine', peakGain: 0.1 },
+  ]);
+}
+
+/** Soft tactile thud and chime when placing furniture or equipping an outfit. */
+export function playPlaceFurniture(enabled: boolean): void {
+  if (!enabled) return;
+  scheduleTones([
+    { freq: 240, endFreq: 180, durationSec: 0.06, delaySec: 0, type: 'sine', peakGain: 0.075 },
+    { freq: 587.33, durationSec: 0.1, delaySec: 0.045, type: 'triangle', peakGain: 0.065 },
+  ]);
+}
+
+/** Cute bouncy chirp when tapping the Star Dango mascot. */
+export function playMascotBoop(enabled: boolean): void {
+  if (!enabled) return;
+  scheduleTones([
+    { freq: 520, endFreq: 780, durationSec: 0.07, delaySec: 0, type: 'sine', peakGain: 0.07 },
+    { freq: 880, endFreq: 1046.5, durationSec: 0.08, delaySec: 0.06, type: 'triangle', peakGain: 0.06 },
+  ]);
+}

@@ -323,11 +323,11 @@ export const BIO_OCCLUSION_SVGS: Record<string, string> = {
     <!-- Left column: 3 bleeding types -->
     <rect x="24" y="54" width="302" height="66" rx="10" fill="#FEF2F2" stroke="#DC2626" stroke-width="2.5"/>
     <text x="38" y="76" font-size="13" font-weight="700" fill="#991B1B">鲜红·喷射状 → 动脉出血</text>
-    <text x="38" y="102" font-size="12" fill="#7F1D1D">心脏 ──▶ 伤口（需压迫）：</text>
+    <text x="38" y="102" font-size="12" fill="#7F1D1D">心脏 → 伤口（需压迫）：</text>
 
     <rect x="24" y="130" width="302" height="66" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="2.5"/>
     <text x="38" y="152" font-size="13" font-weight="700" fill="#1E3A8A">暗红·连续流出 → 静脉出血</text>
-    <text x="38" y="178" font-size="12" fill="#1E40AF">心脏 ◀── 伤口（需压迫）：</text>
+    <text x="38" y="178" font-size="12" fill="#1E40AF">心脏 ← 伤口（需压迫）：</text>
 
     <rect x="24" y="206" width="302" height="66" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="2.5"/>
     <text x="38" y="228" font-size="13" font-weight="700" fill="#065F46">红色·缓慢渗出 → 消毒贴创可贴</text>
@@ -358,7 +358,7 @@ export const BIO_OCCLUSION_SVGS: Record<string, string> = {
     <text x="108" y="74" text-anchor="middle" font-size="12.5" font-weight="700" fill="#854D0E">阳光·水·空气</text>
     <!-- Consumers (Fish/Shrimp -> Stork) -->
     <rect x="184" y="48" width="158" height="86" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="2.2"/>
-    <text x="263" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1E40AF">鱼虾 ──▶ 东方白鹳</text>
+    <text x="263" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1E40AF">鱼虾 → 东方白鹳</text>
     <!-- Producers (Reeds) -->
     <rect x="26" y="192" width="136" height="84" rx="10" fill="#DCFCE7" stroke="#15803D" stroke-width="2.5"/>
     <text x="94" y="216" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">芦苇 · 水草</text>

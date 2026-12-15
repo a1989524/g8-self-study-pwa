@@ -1,9 +1,16 @@
 import { ensureCardDates } from './fsrsEngine';
+import {
+  CABIN_ITEM_BY_ID,
+  DEFAULT_STAR_CABIN,
+  STARTER_CABIN_ITEM_IDS,
+} from '../data/cabinCatalog';
 import type {
   AppStateV1,
+  CabinSlotId,
   LevelProgressRecord,
   QuestSubjectTab,
   SavedQuestSession,
+  StarCabinState,
   StoredCardRecord,
   WishRequestRecord,
   WishRewardItem,
@@ -95,6 +102,10 @@ function isNonNegFinite(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0;
 }
 
+function isNonNegInt(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0;
+}
+
 function isValidDateInput(v: unknown): boolean {
   if (typeof v !== 'string' && typeof v !== 'number') return false;
   const d = new Date(v);
@@ -132,12 +143,15 @@ export function createInitialState(now: Date = new Date()): AppStateV1 {
       weeklyStarTarget: 4,
       freeJumpUnlocked: false,
       dailyLevelTarget: 6,
+      cabinUnlockAfterLevels: 0,
     },
     wallet: {
       coins: 0,
       goldStars: 0,
       lifetimeCoins: 0,
       lifetimeStars: 0,
+      gachaTokens: 1,
+      lifetimeGachaTokens: 1,
     },
     weeklyShield: {
       weekKey: getIsoWeekKey(now),
@@ -155,6 +169,7 @@ export function createInitialState(now: Date = new Date()): AppStateV1 {
     savedSession: null,
     lastActiveSubject: 'bio',
     dailyLevelsCleared: {},
+    starCabin: cloneDefaultStarCabin(),
   };
 }
 
@@ -293,6 +308,62 @@ function sanitizeSavedSession(raw: unknown): SavedQuestSession | null {
   };
 }
 
+function cloneDefaultStarCabin(): StarCabinState {
+  return {
+    ownedItemIds: [...DEFAULT_STAR_CABIN.ownedItemIds],
+    equipped: { ...DEFAULT_STAR_CABIN.equipped },
+    lampOn: DEFAULT_STAR_CABIN.lampOn,
+    mascotName: DEFAULT_STAR_CABIN.mascotName,
+  };
+}
+
+function sanitizeStarCabin(raw: unknown): StarCabinState {
+  if (!isPlainObject(raw)) {
+    return cloneDefaultStarCabin();
+  }
+  const ownedSet = new Set<string>(STARTER_CABIN_ITEM_IDS);
+  if (Array.isArray(raw['ownedItemIds'])) {
+    for (const itemId of raw['ownedItemIds']) {
+      if (typeof itemId === 'string' && CABIN_ITEM_BY_ID[itemId]) {
+        ownedSet.add(itemId);
+      }
+    }
+  }
+
+  let equipped: Partial<Record<CabinSlotId, string>> = {};
+  const rawEquipped = raw['equipped'];
+  if (rawEquipped === undefined || rawEquipped === null) {
+    equipped = { ...DEFAULT_STAR_CABIN.equipped };
+  } else if (isPlainObject(rawEquipped)) {
+    for (const [slotKey, itemId] of Object.entries(rawEquipped)) {
+      if (typeof itemId !== 'string' || !ownedSet.has(itemId)) continue;
+      const def = CABIN_ITEM_BY_ID[itemId];
+      if (def && def.slot === slotKey) {
+        equipped[def.slot] = itemId;
+      }
+    }
+  } else {
+    equipped = { ...DEFAULT_STAR_CABIN.equipped };
+  }
+  if (!equipped.room) {
+    equipped.room = DEFAULT_STAR_CABIN.equipped.room;
+  }
+
+  const lampOn =
+    typeof raw['lampOn'] === 'boolean' ? raw['lampOn'] : DEFAULT_STAR_CABIN.lampOn;
+  const mascotName =
+    typeof raw['mascotName'] === 'string' && raw['mascotName'].trim().length > 0
+      ? raw['mascotName'].trim().slice(0, 24)
+      : DEFAULT_STAR_CABIN.mascotName;
+
+  return {
+    ownedItemIds: Array.from(ownedSet),
+    equipped,
+    lampOn,
+    mascotName,
+  };
+}
+
 function sanitizeDailyLevelsCleared(raw: unknown): Record<string, string[]> {
   if (!isPlainObject(raw)) return {};
   const out: Record<string, string[]> = {};
@@ -326,6 +397,28 @@ function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
     isNonNegFinite(mergedSettings.dailyLevelTarget) && mergedSettings.dailyLevelTarget >= 1
       ? Math.floor(mergedSettings.dailyLevelTarget)
       : defaults.settings.dailyLevelTarget;
+  const rawCabinUnlock = mergedSettings.cabinUnlockAfterLevels;
+  mergedSettings.cabinUnlockAfterLevels =
+    rawCabinUnlock === 0 || rawCabinUnlock === 3 || rawCabinUnlock === 6
+      ? rawCabinUnlock
+      : 0;
+
+  const rawWallet: Record<string, unknown> = isPlainObject(parsed.wallet) ? parsed.wallet : {};
+  const hasRawGacha = Object.prototype.hasOwnProperty.call(rawWallet, 'gachaTokens');
+  const gachaTokens = isNonNegInt(rawWallet['gachaTokens'])
+    ? rawWallet['gachaTokens']
+    : hasRawGacha
+      ? 0
+      : 1;
+  const hasRawLifetimeGacha = Object.prototype.hasOwnProperty.call(
+    rawWallet,
+    'lifetimeGachaTokens'
+  );
+  const lifetimeGachaTokens = isNonNegInt(rawWallet['lifetimeGachaTokens'])
+    ? rawWallet['lifetimeGachaTokens']
+    : hasRawLifetimeGacha
+      ? gachaTokens
+      : Math.max(1, gachaTokens);
 
   const rawLastSubject = parsed.lastActiveSubject as unknown;
   const lastActiveSubject: QuestSubjectTab =
@@ -350,7 +443,12 @@ function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
     ...defaults,
     ...parsed,
     settings: mergedSettings,
-    wallet: { ...defaults.wallet, ...parsed.wallet },
+    wallet: {
+      ...defaults.wallet,
+      ...parsed.wallet,
+      gachaTokens,
+      lifetimeGachaTokens,
+    },
     weeklyShield,
     fsrsCards: cards,
     dailyRecords: isPlainObject(parsed.dailyRecords) ? parsed.dailyRecords : {},
@@ -365,6 +463,7 @@ function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
     savedSession: sanitizeSavedSession(parsed.savedSession),
     lastActiveSubject,
     dailyLevelsCleared: sanitizeDailyLevelsCleared(parsed.dailyLevelsCleared),
+    starCabin: sanitizeStarCabin(parsed.starCabin),
   };
 }
 

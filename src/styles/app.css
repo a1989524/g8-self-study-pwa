@@ -3589,6 +3589,1370 @@ textarea {
 }
 
 /* ==========================================================================
+   3D Toy Icons, Mascot Heroes, Interactive Star Cabin & Gacha Shop (Style A)
+   ========================================================================== */
+
+.app-icon-img {
+  display: inline-block;
+  vertical-align: -0.18em;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.14));
+}
+
+.btn-primary .app-icon-img,
+.top-nav-btn.active .app-icon-img,
+.subject-pill.active .app-icon-img,
+.quest-btn-3d.primary .app-icon-img,
+.quest-btn-3d.amber .app-icon-img,
+.quest-btn-3d.blue .app-icon-img,
+.quest-btn-3d.danger .app-icon-img {
+  filter: drop-shadow(0 1.5px 3px rgba(0, 0, 0, 0.28));
+}
+
+.wallet-chip.gacha {
+  min-height: 44px;
+  height: auto;
+  padding: 0 12px;
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(135deg, #f0fdfa 0%, #fff7ed 100%) padding-box,
+    linear-gradient(135deg, #5eead4 0%, #fdba74 100%) border-box;
+  color: var(--emerald-dark);
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(15, 118, 110, 0.08);
+  transition:
+    transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.16s ease,
+    filter 0.16s ease;
+}
+
+.wallet-chip.gacha:hover {
+  transform: translateY(-1.5px);
+  box-shadow: 0 5px 12px rgba(15, 118, 110, 0.15);
+}
+
+.wallet-chip.gacha:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.wallet-chip.gacha:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 2px;
+}
+
+.quest-goal-mascot {
+  display: inline-block;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: contain;
+  flex-shrink: 0;
+  background: #fffbeb;
+  border: 1.5px solid #fde68a;
+  padding: 2px;
+  box-shadow: 0 2px 6px rgba(217, 119, 6, 0.14);
+  pointer-events: none;
+  user-select: none;
+}
+
+.quest-goal-mascot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.celebrate-mascot-hero {
+  display: block;
+  width: 112px;
+  height: 112px;
+  margin: 2px auto 10px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 16px rgba(217, 119, 6, 0.18));
+  pointer-events: none;
+  user-select: none;
+  animation:
+    mascot-enter 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    mascot-float 2.6s ease-in-out 0.45s infinite;
+}
+
+.celebrate-mascot-hero img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+@keyframes mascot-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.82);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mascot-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-7px) rotate(-1.5deg);
+  }
+}
+
+.celebrate-gacha-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #5eead4;
+  background: linear-gradient(135deg, #f0fdfa 0%, #fff7ed 100%);
+  color: var(--emerald-dark);
+  font-size: 0.92em;
+  font-weight: 800;
+  box-shadow: 0 3px 10px rgba(15, 118, 110, 0.12);
+}
+
+.star-wallet-chip.gacha {
+  background: linear-gradient(135deg, #f0fdfa 0%, #fff7ed 100%);
+  border: 1.5px solid #5eead4;
+  color: var(--emerald-dark);
+}
+
+.star-wallet-num,
+.star-eyebrow,
+.star-section-title,
+.star-streak-pill,
+.mastery-ring-name,
+.wish-inline-cost,
+.wish-pending-pill,
+.wish-lack-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wish-progress-req {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+/* === Interactive Star Cabin Stage === */
+
+.cabin-card,
+.cabin-stage-card {
+  background: linear-gradient(180deg, #fffdf9 0%, var(--bg-card) 100%);
+  border: 1.5px solid #dfd7c5;
+  border-radius: 22px;
+  padding: 18px 20px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.cabin-header,
+.cabin-stage-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.cabin-header-info,
+.cabin-stage-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cabin-header-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.08em;
+  font-weight: 800;
+  color: var(--ink-main);
+}
+
+.cabin-warmth-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84em;
+  font-weight: 700;
+  color: var(--ink-sub);
+}
+
+.cabin-warmth-track {
+  width: 112px;
+  height: 8px;
+  border-radius: 999px;
+  background: #ece5d8;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.cabin-warmth-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #14b8a6 0%, #f59e0b 100%);
+  transition: width 0.25s ease;
+}
+
+.cabin-header-actions,
+.cabin-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cabin-header-actions button,
+.cabin-stage-actions button,
+.cabin-action-btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.cabin-token-badge,
+.cabin-owned-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  font-size: 0.82em;
+  font-weight: 800;
+}
+
+.cabin-token-badge.has-tokens {
+  background: #ffffff;
+  color: #b45309;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
+}
+
+.cabin-stage-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.cabin-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 3px solid #e7dfd0;
+  background: #f6efe2;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 10px 28px rgba(15, 23, 42, 0.08);
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.cabin-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.cabin-lamp-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  background: radial-gradient(
+    circle at 89% 33%,
+    rgba(255, 240, 175, 0.92) 0%,
+    rgba(254, 215, 102, 0.52) 26%,
+    rgba(253, 230, 138, 0.16) 58%,
+    rgba(253, 230, 138, 0) 85%
+  );
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+  mix-blend-mode: soft-light;
+}
+
+.cabin-lamp-glow.off,
+.cabin-lamp-glow.is-off {
+  opacity: 0;
+}
+
+.cabin-slot-layer {
+  position: absolute;
+  display: block;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  cursor: pointer;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 0.2s ease,
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+
+.cabin-slot-layer:hover {
+  transform: scale(1.045);
+  filter: brightness(1.03);
+}
+
+.cabin-slot-layer:active {
+  transform: scale(0.97);
+}
+
+.cabin-slot-layer:focus-visible {
+  outline: none;
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.28);
+}
+
+.cabin-slot-layer img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 5px 8px rgba(15, 23, 42, 0.16));
+}
+
+.cabin-stage.is-dim .cabin-bg-img {
+  filter: brightness(0.84) saturate(0.92);
+  transition: filter 0.35s ease;
+}
+
+.cabin-slot-layer.is-lamp-off img {
+  filter: brightness(0.78) drop-shadow(0 5px 8px rgba(15, 23, 42, 0.22));
+}
+
+.cabin-slot-layer.cabin-slot-active,
+.cabin-slot-layer.is-active,
+.cabin-slot-active {
+  border: 2px dashed #f59e0b;
+  background: rgba(254, 243, 199, 0.16);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
+}
+
+.cabin-mascot-wrap {
+  position: absolute;
+  left: 39%;
+  top: 37%;
+  width: 22%;
+  z-index: 45;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 18px;
+  cursor: pointer;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  transform-origin: center bottom;
+  transition:
+    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 0.2s ease;
+}
+
+.cabin-mascot-wrap:hover:not(.cabin-mascot-boop) {
+  transform: scale(1.035);
+}
+
+.cabin-mascot-wrap:focus-visible {
+  outline: none;
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.28);
+}
+
+.cabin-mascot-base {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 6px 10px rgba(15, 23, 42, 0.18));
+}
+
+.cabin-mascot-acc {
+  position: absolute;
+  display: block;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.14));
+}
+
+.cabin-mascot-boop {
+  animation: jelly-bounce 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes jelly-bounce {
+  0% {
+    transform: scale(1, 1);
+  }
+  22% {
+    transform: scale(1.16, 0.84) translateY(3%);
+  }
+  48% {
+    transform: scale(0.9, 1.13) translateY(-6%);
+  }
+  72% {
+    transform: scale(1.05, 0.95);
+  }
+  88% {
+    transform: scale(0.98, 1.02);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+.cabin-speech-bubble {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  width: max-content;
+  max-width: min(82%, 380px);
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1.5px solid #e7dfd0;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+  color: var(--ink-main);
+  font-size: clamp(12px, 0.84em, 15px);
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: center;
+  word-break: break-word;
+  pointer-events: none;
+  transform-origin: center bottom;
+  animation: bubble-pop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.cabin-speech-bubble::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-top: 8px solid #e7dfd0;
+}
+
+.cabin-speech-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 7px solid rgba(255, 255, 255, 0.96);
+}
+
+@keyframes bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.86);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+.cabin-mascot-wrap .cabin-speech-bubble {
+  top: auto;
+  bottom: calc(100% + 6px);
+  min-width: 180px;
+  max-width: 280px;
+}
+
+.cabin-lock-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px 10px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: #fffbeb;
+  border: 1.5px solid #fde68a;
+  color: #92400e;
+  font-size: 0.88em;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.cabin-slot-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 100%;
+}
+
+.cabin-slot-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.cabin-slot-chip,
+.cabin-slot-tab {
+  min-height: 44px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--bg-paper);
+  color: var(--ink-sub);
+  font-size: 0.85em;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    transform 0.08s ease;
+}
+
+.cabin-slot-tab.is-equipped {
+  border-color: #99f6e4;
+  background: #f0fdfa;
+  color: var(--emerald-dark);
+}
+
+.cabin-slot-chip:hover,
+.cabin-slot-tab:hover:not(:disabled):not(.is-open) {
+  background: var(--bg-soft);
+  color: var(--ink-main);
+  border-color: #d4cbb8;
+}
+
+.cabin-slot-chip:active,
+.cabin-slot-tab:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.cabin-slot-chip.active,
+.cabin-slot-tab.is-open {
+  background: var(--emerald);
+  border-color: var(--emerald-dark);
+  color: #ffffff;
+  box-shadow: 0 2px 0 #0a534d;
+}
+
+.cabin-slot-tab:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cabin-slot-drawer,
+.cabin-slot-tray {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--bg-paper);
+  border: 1.5px solid var(--border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cabin-drawer-head,
+.cabin-slot-tray-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.86em;
+  font-weight: 800;
+  color: var(--ink-sub);
+}
+
+.cabin-tray-close {
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: 0.85em;
+}
+
+.cabin-drawer-items,
+.cabin-drawer-list,
+.cabin-slot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cabin-equip-chip {
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-soft);
+  border-bottom-width: 3px;
+  background: var(--bg-card);
+  color: var(--ink-main);
+  font-size: 0.86em;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition:
+    transform 0.08s ease,
+    border-color 0.14s ease,
+    background 0.14s ease;
+}
+
+.cabin-equip-chip:hover:not(:disabled) {
+  border-color: #99f6e4;
+  background: #f0fdfa;
+}
+
+.cabin-equip-chip.is-current {
+  border-color: var(--emerald);
+  background: #f0fdfa;
+  color: var(--emerald-dark);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.14);
+}
+
+.cabin-equip-chip.unequip {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #9a3412;
+}
+
+.cabin-equip-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cabin-equip-thumb {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.cabin-slot-empty {
+  font-size: 0.84em;
+  color: var(--ink-sub);
+  font-weight: 600;
+  padding: 4px 2px;
+}
+
+.cabin-slot-drawer > button,
+.cabin-drawer-card,
+.cabin-drawer-item {
+  min-width: 108px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-soft);
+  border-bottom-width: 3px;
+  background: var(--bg-card);
+  color: var(--ink-main);
+  cursor: pointer;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  font-size: 0.82em;
+  font-weight: 700;
+  transition:
+    transform 0.08s ease,
+    border-color 0.14s ease,
+    background 0.14s ease;
+}
+
+.cabin-slot-drawer > button:hover,
+.cabin-drawer-card:hover,
+.cabin-drawer-item:hover {
+  border-color: #99f6e4;
+  background: #f0fdfa;
+}
+
+.cabin-slot-drawer > button:active,
+.cabin-drawer-card:active,
+.cabin-drawer-item:active {
+  transform: translateY(1px);
+}
+
+.cabin-slot-drawer > button.active,
+.cabin-drawer-card.active,
+.cabin-drawer-card.equipped,
+.cabin-drawer-item.active,
+.cabin-drawer-item.equipped {
+  border-color: var(--emerald);
+  background: #f0fdfa;
+  color: var(--emerald-dark);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.14);
+}
+
+.cabin-drawer-card img,
+.cabin-drawer-item img,
+.cabin-slot-drawer > button img {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+/* === White-Hat Starlight Gacha & Cabin Shop Modal === */
+
+.modal-panel.cabin-shop-modal-panel {
+  width: min(92vw, 760px);
+  max-width: min(92vw, 760px);
+  max-height: 88vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  background: linear-gradient(180deg, #fffdf9 0%, var(--bg-card) 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cabin-shop-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cabin-modal-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.1em;
+  font-weight: 800;
+  color: var(--ink-main);
+}
+
+.cabin-modal-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cabin-modal-wallet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.88em;
+  font-weight: 800;
+  border: 1.5px solid var(--border-soft);
+  background: var(--bg-paper);
+  color: var(--ink-main);
+}
+
+.cabin-modal-wallet-pill.coin {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
+}
+
+.cabin-modal-wallet-pill.gacha {
+  background: linear-gradient(135deg, #f0fdfa 0%, #fff7ed 100%);
+  border-color: #5eead4;
+  color: var(--emerald-dark);
+}
+
+.modal-close-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 38px;
+}
+
+.cabin-shop-wallet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cabin-shop-tabs,
+.cabin-modal-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 5px;
+  border-radius: 16px;
+  background: var(--bg-soft);
+  border: 1.5px solid var(--border-soft);
+}
+
+.cabin-shop-tabs > button,
+.cabin-shop-tab,
+.cabin-modal-tab {
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--ink-sub);
+  font-size: 0.94em;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.cabin-shop-tabs > button:hover:not(.active),
+.cabin-shop-tab:hover:not(.active),
+.cabin-modal-tab:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--ink-main);
+}
+
+.cabin-shop-tabs > button.active,
+.cabin-shop-tab.active,
+.cabin-modal-tab.active {
+  background: var(--bg-card);
+  border-color: #99f6e4;
+  color: var(--emerald-dark);
+  box-shadow: 0 2px 8px rgba(15, 118, 110, 0.1);
+}
+
+.cabin-gacha-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cabin-gacha-manifesto {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: #f0fdfa;
+  border: 1.5px solid #99f6e4;
+  color: var(--emerald-dark);
+  font-size: 0.85em;
+  font-weight: 800;
+  text-align: center;
+}
+
+.cabin-gacha-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cabin-gacha-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--bg-paper);
+  border: 1.5px solid var(--border-soft);
+  color: var(--ink-main);
+  font-size: 0.84em;
+  font-weight: 700;
+}
+
+.gacha-stage,
+.cabin-gacha-stage {
+  position: relative;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, #fffdf4 0%, #f0fdfa 52%, #fff7ed 100%);
+  border: 2px solid #cbece6;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 8px 22px rgba(15, 118, 110, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.cabin-gacha-capsule {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.cabin-gacha-idle-hint {
+  margin: 0;
+  max-width: 440px;
+  font-size: 0.88em;
+  font-weight: 700;
+  color: var(--ink-sub);
+  line-height: 1.5;
+}
+
+.cabin-gacha-complete {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: #fffbeb;
+  border: 1.5px solid #fde68a;
+  color: #92400e;
+  font-weight: 800;
+  font-size: 0.9em;
+}
+
+.cabin-gacha-footer {
+  display: flex;
+  justify-content: center;
+}
+
+.cabin-roll-btn {
+  min-width: 220px;
+  min-height: 50px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.gacha-capsule-hero {
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #ffffff 0%, #ecfeff 58%, #fef3c7 100%);
+  border: 2px solid #fde68a;
+  box-shadow:
+    0 10px 24px rgba(15, 118, 110, 0.14),
+    0 0 0 8px rgba(255, 255, 255, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+}
+
+.gacha-capsule-hero img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 10px rgba(15, 23, 42, 0.16));
+}
+
+.gacha-shaking {
+  animation: gacha-shake 0.58s ease-in-out infinite;
+}
+
+@keyframes gacha-shake {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0deg) scale(1);
+  }
+  15% {
+    transform: translateX(-7px) rotate(-8deg) scale(1.03);
+  }
+  30% {
+    transform: translateX(7px) rotate(8deg) scale(1.04);
+  }
+  45% {
+    transform: translateX(-6px) rotate(-6deg) scale(1.05);
+  }
+  60% {
+    transform: translateX(6px) rotate(6deg) scale(1.04);
+  }
+  75% {
+    transform: translateX(-3px) rotate(-3deg) scale(1.02);
+  }
+}
+
+.gacha-pop-reveal {
+  width: 100%;
+  max-width: 420px;
+  padding: 13px 16px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fffef8 0%, #ffffff 100%);
+  border: 2px solid #f59e0b;
+  box-shadow:
+    0 0 0 5px rgba(253, 224, 71, 0.32),
+    0 0 26px rgba(245, 158, 11, 0.24),
+    0 12px 26px rgba(15, 23, 42, 0.1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  text-align: center;
+  animation: gacha-pop 0.48s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.cabin-gacha-reveal-media {
+  width: 112px;
+  height: 90px;
+  border-radius: 14px;
+  background: var(--bg-paper);
+  border: 1px solid #ece5d8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+}
+
+.gacha-pop-reveal .cabin-gacha-reveal-img {
+  width: 90px;
+  height: 78px;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 12px rgba(217, 119, 6, 0.2));
+}
+
+.cabin-gacha-reveal-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.cabin-gacha-reveal-name {
+  margin: 2px 0 0;
+  font-size: 1.08em;
+  font-weight: 800;
+  color: var(--ink-main);
+}
+
+.cabin-gacha-reveal-desc {
+  margin: 0 0 6px;
+  font-size: 0.86em;
+  color: var(--ink-sub);
+  line-height: 1.45;
+}
+
+@keyframes gacha-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55) translateY(18px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06) translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.gacha-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.cabin-shop-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.cabin-shop-filters button {
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--bg-paper);
+  color: var(--ink-sub);
+  font-size: 0.85em;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.cabin-shop-filters button:hover {
+  background: var(--bg-soft);
+  color: var(--ink-main);
+}
+
+.cabin-shop-filters button.active {
+  background: var(--emerald);
+  border-color: var(--emerald-dark);
+  color: #ffffff;
+}
+
+.cabin-item-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 12px;
+}
+
+.cabin-item-card {
+  padding: 12px;
+  border-radius: 16px;
+  border: 1.5px solid var(--border-soft);
+  background: #fffdf9;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  transition:
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.cabin-item-card:hover {
+  border-color: #d6cbb5;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+}
+
+.cabin-item-card.owned,
+.cabin-item-card.equipped,
+.cabin-item-card.is-owned,
+.cabin-item-card.is-equipped {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
+.cabin-item-thumb,
+.cabin-item-preview-wrap {
+  position: relative;
+  height: 112px;
+  border-radius: 12px;
+  background: var(--bg-paper);
+  border: 1px solid #ece5d8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  overflow: hidden;
+}
+
+.cabin-item-thumb img,
+.cabin-item-preview {
+  width: 96px;
+  height: 96px;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 4px 7px rgba(15, 23, 42, 0.12));
+}
+
+.cabin-item-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.cabin-slot-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72em;
+  font-weight: 700;
+  background: var(--bg-soft);
+  color: var(--ink-sub);
+  border: 1px solid #e2dac9;
+}
+
+.cabin-item-rarity,
+.cabin-rarity-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72em;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.cabin-item-rarity.starter,
+.cabin-rarity-badge.starter {
+  background: var(--bg-soft);
+  color: var(--ink-sub);
+  border: 1px solid #dfd7c5;
+}
+
+.cabin-item-rarity.cozy,
+.cabin-rarity-badge.cozy {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+}
+
+.cabin-item-rarity.rare,
+.cabin-rarity-badge.rare {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.cabin-item-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.84em;
+  font-weight: 800;
+  color: #b45309;
+}
+
+.cabin-item-title,
+.cabin-item-name {
+  font-weight: 800;
+  font-size: 0.92em;
+  color: var(--ink-main);
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.cabin-item-desc {
+  font-size: 0.78em;
+  color: var(--ink-sub);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.cabin-item-footer,
+.cabin-item-actions {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cabin-item-card button {
+  min-height: 44px;
+  width: 100%;
+}
+
+/* === 3D Milestone Badges & Dual-Layer Streak Footprints === */
+
+.cabin-badge-img {
+  display: block;
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.16));
+}
+
+.explorer-badge-icon:has(.cabin-badge-img) {
+  width: 46px;
+  height: 46px;
+  background: transparent;
+}
+
+.explorer-badge.locked .cabin-badge-img {
+  filter: grayscale(0.9) opacity(0.5);
+}
+
+.streak-day.flame {
+  background: #fff7ed;
+  border-color: #fdba74;
+}
+
+.streak-day.flame.today {
+  border-color: #ea580c;
+  box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.14);
+}
+
+.streak-day.flame .streak-circle {
+  background: linear-gradient(135deg, #fb923c 0%, #ea580c 100%);
+  color: #ffffff;
+}
+
+.streak-day.flame .streak-count {
+  color: #c2410c;
+}
+
+/* ==========================================================================
    Responsive Guarantees (iPad Portrait 768x1024 & Mobile <= 640px, 0 overflow)
    ========================================================================== */
 
@@ -3616,6 +4980,24 @@ textarea {
   .parent-stat-strip {
     grid-template-columns: 1fr;
   }
+
+  .large-text .top-bar-inner {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .large-text .top-nav-btn {
+    padding: 0 12px;
+  }
+
+  .large-text .wallet-chip {
+    padding: 0 9px;
+    font-size: 0.82em;
+  }
+
+  .large-text .wallet-chip.gacha {
+    padding: 0 10px;
+  }
 }
 
 @media (max-width: 680px) {
@@ -3637,6 +5019,11 @@ textarea {
     padding: 4px 10px;
   }
 
+  .top-bar-inner {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
   .top-nav-btn {
     padding: 0 11px;
     font-size: 0.86em;
@@ -3647,8 +5034,46 @@ textarea {
     font-size: 0.8em;
   }
 
+  .wallet-chip.gacha {
+    min-height: 44px;
+    padding: 0 10px;
+  }
+
   .parent-gate-trigger {
     padding: 0 9px;
+  }
+
+  .cabin-card,
+  .cabin-stage-card {
+    padding: 14px 14px;
+    border-radius: 18px;
+  }
+
+  .cabin-slot-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .cabin-speech-bubble {
+    top: 6px;
+    max-width: 90%;
+    padding: 6px 10px;
+    font-size: 12px;
+    line-height: 1.38;
+  }
+
+  .modal-panel.cabin-shop-modal-panel {
+    width: 100%;
+    max-width: min(96vw, 760px);
+    padding: 16px 14px;
+  }
+
+  .cabin-mascot-wrap .cabin-speech-bubble {
+    min-width: 150px;
+    max-width: 220px;
   }
 }
 
@@ -3669,6 +5094,22 @@ textarea {
 
   .streak-day {
     padding: 8px 2px;
+  }
+
+  .cabin-item-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px;
+  }
+
+  .cabin-slot-drawer > button,
+  .cabin-drawer-card,
+  .cabin-drawer-item {
+    min-width: 96px;
+  }
+
+  .large-text .cabin-shop-tabs,
+  .large-text .cabin-modal-tabs {
+    grid-template-columns: 1fr;
   }
 }
 

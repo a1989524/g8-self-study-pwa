@@ -135,11 +135,14 @@ export const GEO_OCCLUSION_SVGS: Record<string, string> = {
     <path d="M 110 185 Q 192 186 252 172 Q 304 176 348 184" fill="none" stroke="#2563EB" stroke-width="4.5"/>
     <!-- Deep-water Port Anchor marker (East of coastal city) -->
     <rect x="342" y="140" width="26" height="24" rx="5" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="2"/>
-    <text x="355" y="157" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">⚓</text>
+    <circle cx="355" cy="146" r="2.2" fill="none" stroke="#FFFFFF" stroke-width="1.8"/>
+    <line x1="355" y1="148.2" x2="355" y2="159" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="350" y1="151.5" x2="360" y2="151.5" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M 349 156 Q 355 162 361 156" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
     <line x1="368" y1="150" x2="416" y2="144" stroke="#1D4ED8" stroke-width="2.5" stroke-dasharray="4,3"/>
     <!-- Salt Field Star -->
-    <text x="364" y="232" font-size="22" fill="#D97706">★</text>
-    <text x="20" y="302" font-size="13" fill="#64748B">看图回忆：依次填写 ①首都、②直辖市、③★海盐基地、④蓝线河流、⑤⚓北方大港</text>
+    <polygon points="375,214 377.5,220.6 384.5,220.9 379,225.3 380.9,232.1 375,228.2 369.1,232.1 371,225.3 365.5,220.9 372.5,220.6" fill="#D97706"/>
+    <text x="20" y="302" font-size="13" fill="#64748B">看图回忆：依次填写 ①首都、②直辖市、③海盐基地、④蓝线河流、⑤北方大港</text>
   </svg>`,
 
   geo_china_border: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 320" role="img" aria-label="中国疆域四至与濒临海域示意图">
@@ -413,11 +416,12 @@ export const GEO_OCCLUSION_SVGS: Record<string, string> = {
     <!-- Debris flow arrow down valley axis (high -> low) -->
     <line x1="456" y1="92" x2="456" y2="230" stroke="#92400E" stroke-width="5.5"/>
     <polygon points="456,244 447,226 465,226" fill="#92400E"/>
-    <text x="493" y="264" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">碎屑流下泄（顺谷跑✕）</text>
+    <text x="493" y="264" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">碎屑流下泄（忌顺谷跑）</text>
     <!-- Correct escape arrow perpendicular uphill to right ridge -->
     <path d="M 456 178 L 542 134" fill="none" stroke="#15803D" stroke-width="5" stroke-linecap="round"/>
     <polygon points="550,130 532,131 540,144" fill="#15803D"/>
-    <text x="534" y="114" text-anchor="middle" font-size="11" font-weight="700" fill="#15803D">正确方向 ✓</text>
+    <text x="526" y="114" text-anchor="middle" font-size="11" font-weight="700" fill="#15803D">正确方向</text>
+    <polyline points="552,110 555,113 561,106" fill="none" stroke="#15803D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     <text x="20" y="302" font-size="12" fill="#64748B">看图回忆：①华北春灾、②东南风暴、③西南地质灾、④右侧逃生方向、⑤北方绿色长城</text>
   </svg>`,
 

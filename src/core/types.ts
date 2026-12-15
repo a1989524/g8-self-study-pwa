@@ -288,6 +288,8 @@ export interface AppSettings {
   freeJumpUnlocked?: boolean;
   /** Daily standard-level target for earning the daily Gold Star (default: 6) */
   dailyLevelTarget?: number;
+  /** Daily cleared levels required before Star Cabin decoration/gacha unlocks (0 = always unlocked) */
+  cabinUnlockAfterLevels?: 0 | 3 | 6;
 }
 
 export type QuestSubjectTab =
@@ -420,6 +422,50 @@ export interface StoredCardRecord {
   lastWrongChars?: string[];
 }
 
+export type CabinSlotId =
+  | 'room'
+  | 'window'
+  | 'desk'
+  | 'bed'
+  | 'rug'
+  | 'lamp'
+  | 'wall'
+  | 'pet'
+  | 'hat'
+  | 'neck'
+  | 'eyewear'
+  | 'hand';
+
+export type CabinTheme = 'cream' | 'starry' | 'common';
+
+export type CabinRarity = 'starter' | 'cozy' | 'rare';
+
+export interface CabinItemDef {
+  id: string;
+  slot: CabinSlotId;
+  category: 'furniture' | 'pet' | 'outfit';
+  theme: CabinTheme;
+  name: string;
+  description: string;
+  priceCoins: number;
+  rarity: CabinRarity;
+  assetPath: string;
+  zIndex: number;
+  posPct: {
+    left: number;
+    top: number;
+    width: number;
+  };
+  interactQuote: string;
+}
+
+export interface StarCabinState {
+  ownedItemIds: string[];
+  equipped: Partial<Record<CabinSlotId, string>>;
+  lampOn: boolean;
+  mascotName: string;
+}
+
 export interface AppStateV1 {
   schemaVersion: 1;
   updatedAt: string;
@@ -429,6 +475,8 @@ export interface AppStateV1 {
     goldStars: number;
     lifetimeCoins: number;
     lifetimeStars: number;
+    gachaTokens?: number;
+    lifetimeGachaTokens?: number;
   };
   weeklyShield: {
     weekKey: string;
@@ -456,4 +504,6 @@ export interface AppStateV1 {
   lastActiveSubject?: QuestSubjectTab;
   /** Distinct level IDs cleared per local dateKey (YYYY-MM-DD) */
   dailyLevelsCleared?: Record<string, string[]>;
+  /** Interactive Star Cabin inventory, equipped slots, lamp state, and mascot name */
+  starCabin?: StarCabinState;
 }

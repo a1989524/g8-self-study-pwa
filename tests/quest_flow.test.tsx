@@ -321,6 +321,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
             state,
             starsEarned: 2 as const,
             coinsAwarded: 8,
+            gachaTokensAwarded: 0,
             isFirstClear: true,
             dailyLevelsCount: 1,
           })),
@@ -842,6 +843,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
             state,
             starsEarned: 3 as const,
             coinsAwarded: 12,
+            gachaTokensAwarded: 0,
             isFirstClear: true,
             dailyLevelsCount: 1,
           })),
@@ -1249,6 +1251,139 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(starHouse!.querySelector('[data-testid="mastery-ring-history"]')).not.toBeNull();
     expect(starHouse!.querySelector('[data-testid="mastery-ring-physics"]')).not.toBeNull();
     expect(starHouse!.textContent).toContain('1 / 212 个微关');
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it('11. [STAR-CABIN] 互动星屋轻拍冒泡 + 白帽 0 重复扭蛋抽取与摆放 + 商店购买萌宠 + 槽位换装/卸下 + 家长 3 关防分心闸门', async () => {
+    const seeded = createInitialState(new Date('2026-12-15T09:00:00+08:00'));
+    seeded.wallet.coins = 80;
+    seeded.wallet.goldStars = 2;
+    seeded.wallet.gachaTokens = 1;
+    saveState(seeded);
+
+    const root = createRoot(container);
+    act(() => {
+      root.render(React.createElement(App));
+    });
+
+    // Top bar shows clickable welcome gacha pill -> clicking opens StarHouse directly
+    const gachaPill = container.querySelector<HTMLButtonElement>('[data-testid="wallet-gacha"]');
+    expect(gachaPill).not.toBeNull();
+    act(() => {
+      gachaPill!.click();
+    });
+
+    // StarCabinStage visible with mascot & starter furniture
+    const cabinStage = container.querySelector('[data-testid="star-cabin-stage"]');
+    expect(cabinStage).not.toBeNull();
+    expect(cabinStage!.querySelector('[data-testid="cabin-stage-item-desk"]')).not.toBeNull();
+    expect(cabinStage!.querySelector('[data-testid="cabin-stage-item-window"]')).not.toBeNull();
+
+    // Tap mascot -> speech bubble pops up
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cabin-mascot-btn"]')!.click();
+    });
+    const bubble = container.querySelector('[data-testid="cabin-speech-bubble"]');
+    expect(bubble).not.toBeNull();
+    expect(bubble!.textContent).toContain('星团子');
+
+    // Open Starlight Gacha modal -> roll welcome token -> reveal & equip immediately
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-open-gacha"]')!.click();
+    });
+    const modal = container.querySelector('[data-testid="cabin-shop-modal"]');
+    expect(modal).not.toBeNull();
+    expect(modal!.textContent).toContain('100% 必出未拥有新品');
+
+    vi.useFakeTimers();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-roll-gacha"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="cabin-gacha-reveal"]')).not.toBeNull();
+    expect(loadState().wallet.gachaTokens).toBe(0);
+    expect(loadState().starCabin?.ownedItemIds.length).toBe(5);
+    act(() => {
+      vi.advanceTimersByTime(450);
+    });
+    vi.useRealTimers();
+    // Regression guard: gacha button shake MUST stop cleanly after 320ms even after parent StarHouse re-renders!
+    expect(container.querySelector('[data-testid="btn-roll-gacha"]')?.className).not.toContain('gacha-shaking');
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-equip-gacha-item"]')!.click();
+    });
+
+    // Switch to Shop tab -> filter Pets -> buy pet-cat (55 coins) if not already won by gacha, else pet-shiba
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="tab-cabin-shop"]')!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cabin-shop-filter-pet"]')!.click();
+    });
+    const targetPet = loadState().starCabin?.ownedItemIds.includes('pet-cat') ? 'pet-shiba' : 'pet-cat';
+    act(() => {
+      container.querySelector<HTMLButtonElement>(`[data-testid="btn-buy-item-${targetPet}"]`)!.click();
+    });
+    const afterBuy = loadState();
+    expect(afterBuy.wallet.coins).toBe(25); // 80 - 55
+    expect(afterBuy.wallet.goldStars).toBe(2); // Real goldStars 100% untouched!
+    expect(afterBuy.starCabin?.equipped.pet).toBe(targetPet);
+
+    // Close modal -> pet is live on the cabin stage
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-close-cabin-shop"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="cabin-stage-item-pet"]')).not.toBeNull();
+
+    // Open slot tray for pet -> unequip pet; open slot tray for room -> NO unequip button
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cabin-slot-tab-pet"]')!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cabin-unequip-pet"]')!.click();
+    });
+    expect(loadState().starCabin?.equipped.pet).toBeUndefined();
+    expect(container.querySelector('[data-testid="cabin-stage-item-pet"]')).toBeNull();
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cabin-slot-tab-room"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="cabin-unequip-room"]')).toBeNull();
+
+    // Open ParentCenter (PIN 2026) -> enable 3-level anti-distraction gate -> return to StarHouse -> locked!
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-parent-gate"]')!.click();
+    });
+    for (const d of ['2', '0', '2', '6']) {
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>(`[data-testid="pin-key-${d}"]`)!.click();
+      });
+    }
+    for (let i = 0; i < 40 && !container.querySelector('[data-testid="parent-center"]'); i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      });
+    }
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="parent-tab-wishes"]')!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="cabin-gate-3"]')!.click();
+    });
+    expect(loadState().settings.cabinUnlockAfterLevels).toBe(3);
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-exit-parent-center"]')!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-tab-stars"]')!.click();
+    });
+    expect(container.querySelector('[data-testid="cabin-lock-banner"]')).not.toBeNull();
+    expect(container.querySelector<HTMLButtonElement>('[data-testid="btn-open-gacha"]')?.disabled).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>('[data-testid="btn-open-cabin-shop"]')?.disabled).toBe(true);
 
     act(() => {
       root.unmount();

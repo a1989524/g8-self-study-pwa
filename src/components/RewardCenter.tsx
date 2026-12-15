@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Award, Coins, Shield, Gift, Plus, Trash2 } from 'lucide-react';
 import type { AppStateV1, SubjectKey, WishRewardItem } from '../core/types';
 import { countMasteredCards } from '../core/fsrsEngine';
+import { AppIcon } from './AppIcon';
 
 interface RewardCenterProps {
   state: AppStateV1;
@@ -64,8 +65,25 @@ export const RewardCenter: React.FC<RewardCenterProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#92400e', fontWeight: 800 }}>
             <Coins size={22} /> 我的能量钱包（当前可用）
           </div>
-          <div style={{ fontSize: '1.8em', fontWeight: 900, margin: '8px 0', color: '#b45309' }}>
-            {state.wallet.coins} 能量币　｜　★ {state.wallet.goldStars} 金星
+          <div
+            style={{
+              fontSize: '1.8em',
+              fontWeight: 900,
+              margin: '8px 0',
+              color: '#b45309',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <AppIcon name="coin" size={24} /> {state.wallet.coins} 能量币
+            </span>
+            <span aria-hidden="true">｜</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <AppIcon name="star" size={24} /> {state.wallet.goldStars} 金星
+            </span>
           </div>
           <div style={{ fontSize: '0.85em', color: '#78350f' }}>
             历史累计：共赚 {state.wallet.lifetimeCoins} 币 · {state.wallet.lifetimeStars} 颗真懂金星
@@ -141,9 +159,28 @@ export const RewardCenter: React.FC<RewardCenterProps> = ({
               >
                 <div>
                   <div style={{ fontWeight: 800 }}>{w.title}</div>
-                  <div style={{ fontSize: '0.84em', color: 'var(--ink-sub)' }}>
-                    需要：{w.costStars > 0 ? `★ ${w.costStars} 金星 ` : ''}
-                    {w.costCoins > 0 ? `🪙 ${w.costCoins} 能量币` : ''} · {w.note}
+                  <div
+                    style={{
+                      fontSize: '0.84em',
+                      color: 'var(--ink-sub)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span>需要：</span>
+                    {w.costStars > 0 && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <AppIcon name="star" size={14} /> {w.costStars} 金星
+                      </span>
+                    )}
+                    {w.costCoins > 0 && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <AppIcon name="coin" size={14} /> {w.costCoins} 能量币
+                      </span>
+                    )}
+                    <span>· {w.note}</span>
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
@@ -213,8 +250,28 @@ export const RewardCenter: React.FC<RewardCenterProps> = ({
         <div className="card">
           <h3 style={{ marginTop: 0 }}>已兑现记录</h3>
           {state.redemptions.map((r) => (
-            <div key={r.id} style={{ padding: '6px 0', borderBottom: '1px solid var(--border-soft)' }}>
-              {r.dateKey} · <strong>{r.rewardTitle}</strong>（消耗 ★{r.costStars} / 🪙{r.costCoins}）
+            <div
+              key={r.id}
+              style={{
+                padding: '6px 0',
+                borderBottom: '1px solid var(--border-soft)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                flexWrap: 'wrap',
+              }}
+            >
+              <span>
+                {r.dateKey} · <strong>{r.rewardTitle}</strong>（消耗
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                <AppIcon name="star" size={14} /> {r.costStars}
+              </span>
+              <span>/</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                <AppIcon name="coin" size={14} /> {r.costCoins}
+              </span>
+              <span>）</span>
             </div>
           ))}
         </div>
