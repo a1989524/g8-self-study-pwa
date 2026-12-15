@@ -2,13 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CABIN_CATALOG } from '../src/data/cabinCatalog';
+import { CABIN_CATALOG, MIGA_ROOMS_META } from '../src/data/cabinCatalog';
 import { ICON_PATHS, MASCOT_PATHS } from '../src/data/iconManifest';
+import { FAIRYTALE_MAP_THEMES } from '../src/components/map/mapThemes';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOFTWARE_ROOT = path.resolve(__dirname, '..');
 
-describe('[ZERO-EMOJI & 96-ASSET DISK GATE] 全站源码零 Emoji 与 96 张生图磁盘完整性硬门禁', () => {
+describe('[ZERO-EMOJI & 151-ASSET DISK GATE] 全站源码零 Emoji 与 V3 148 张 WebP + 3 PWA 图标磁盘完整性硬门禁', () => {
   it('全站 src/ 下所有 .ts/.tsx/.css 及 index.html 严格 0 Emoji 字符', () => {
     const srcRoot = path.join(SOFTWARE_ROOT, 'src');
     const files = [];
@@ -40,9 +41,10 @@ describe('[ZERO-EMOJI & 96-ASSET DISK GATE] 全站源码零 Emoji 与 96 张生�
     expect(hits, `Emoji found:\n${hits.join('\n')}`).toEqual([]);
   });
 
-  it('全部 96 张独立生图资源（44 图标/勋章 + 5 吉祥物 + 44 星屋/甜酷/萌宠/奖杯 WebP + 3 PWA 图标，含 20 张 V2 新图）磁盘存在、体积健康且总 WebP < 2.0 MB', () => {
+  it('全部 151 张独立生图资源（148 张 public/art/**/*.webp + 3 个 PWA 图标，含 55 张 V3 新图）磁盘 100% 存在、src 引用 0 断链且体积健康', () => {
     const publicRoot = path.join(SOFTWARE_ROOT, 'public');
     const artRoot = path.join(publicRoot, 'art');
+    const srcRoot = path.join(SOFTWARE_ROOT, 'src');
 
     const v2NewAssets = [
       './art/cabin/room-sweetcool.webp',
@@ -68,18 +70,48 @@ describe('[ZERO-EMOJI & 96-ASSET DISK GATE] 全站源码零 Emoji 与 96 张生�
     ];
     expect(v2NewAssets.length).toBe(20);
 
-    const allRelativePaths = new Set([
+    const mapPanoramaPaths = new Set();
+    const mapLandmarkPaths = new Set();
+    for (const theme of Object.values(FAIRYTALE_MAP_THEMES)) {
+      for (const pano of theme.biomePanoramas) {
+        mapPanoramaPaths.add(pano.imagePath);
+      }
+      mapLandmarkPaths.add(theme.landmarkImage);
+      mapLandmarkPaths.add(theme.bossCastleImage);
+      mapLandmarkPaths.add(theme.shrineImage);
+    }
+    expect(mapPanoramaPaths.size).toBe(18);
+    expect(mapLandmarkPaths.size).toBe(9);
+
+    const v3HouseAndDollAssets = [
+      './art/cabin/room-living-candy.webp',
+      './art/cabin/room-garden-terrace.webp',
+      './art/cabin/house-elevator-stairs.webp',
+      './art/dolls/doll-berry.webp',
+      './art/dolls/doll-yuzu.webp',
+    ];
+
+    const allRegisteredWebp = new Set([
       ...Object.values(ICON_PATHS),
       ...Object.values(MASCOT_PATHS),
       ...CABIN_CATALOG.map((item) => item.assetPath),
+      ...MIGA_ROOMS_META.map((room) => room.defaultRoomBgAsset),
+      ...mapPanoramaPaths,
+      ...mapLandmarkPaths,
+      ...v3HouseAndDollAssets,
+    ]);
+    expect(allRegisteredWebp.size).toBe(148);
+
+    const allRelativePaths = new Set([
+      ...allRegisteredWebp,
       './apple-touch-icon.png',
       './icon-192.png',
       './icon-512.png',
     ]);
-    expect(allRelativePaths.size).toBe(96);
+    expect(allRelativePaths.size).toBe(151);
 
     for (const rel of v2NewAssets) {
-      expect(allRelativePaths.has(rel), `V2 new asset not registered in catalog: ${rel}`).toBe(true);
+      expect(allRegisteredWebp.has(rel), `V2 new asset not registered in catalog: ${rel}`).toBe(true);
       const abs = path.resolve(publicRoot, rel.replace(/^\.\//, ''));
       expect(fs.existsSync(abs), `Missing V2 new asset on disk: ${rel}`).toBe(true);
       const stat = fs.statSync(abs);
@@ -92,22 +124,51 @@ describe('[ZERO-EMOJI & 96-ASSET DISK GATE] 全站源码零 Emoji 与 96 张生�
       expect(fs.existsSync(abs), `Missing bespoke asset on disk: ${rel}`).toBe(true);
       const stat = fs.statSync(abs);
       expect(stat.size, `Empty/corrupt asset on disk: ${rel}`).toBeGreaterThan(500);
+      if (rel.endsWith('.webp')) {
+        expect(stat.size, `Oversized WebP asset on disk: ${rel}`).toBeLessThan(200 * 1024);
+      }
+    }
+
+    // Scan every ./art/**/*.webp reference across Software/src/ -> 100% must exist on disk
+    const srcArtRefs = new Set();
+    const walkSrc = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walkSrc(full);
+        else if (/\.(ts|tsx|css)$/.test(entry.name)) {
+          const content = fs.readFileSync(full, 'utf8');
+          for (const match of content.matchAll(/\.\/art\/[a-z0-9/_-]+\.webp/g)) {
+            srcArtRefs.add(match[0]);
+          }
+        }
+      }
+    };
+    walkSrc(srcRoot);
+    expect(srcArtRefs.size).toBe(148);
+    for (const ref of srcArtRefs) {
+      const abs = path.resolve(publicRoot, ref.replace(/^\.\//, ''));
+      expect(fs.existsSync(abs), `Broken ./art reference in src/: ${ref}`).toBe(true);
     }
 
     let totalArtBytes = 0;
-    let totalArtFiles = 0;
+    const diskArtPaths = new Set();
     const walkArt = (dir) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) walkArt(full);
         else {
-          totalArtFiles += 1;
+          const rel = './art/' + path.relative(artRoot, full).split(path.sep).join('/');
+          diskArtPaths.add(rel);
           totalArtBytes += fs.statSync(full).size;
         }
       }
     };
     walkArt(artRoot);
-    expect(totalArtFiles).toBe(93);
-    expect(totalArtBytes).toBeLessThan(2 * 1024 * 1024);
+    expect(diskArtPaths.size).toBe(148);
+    for (const diskRel of diskArtPaths) {
+      expect(srcArtRefs.has(diskRel), `Orphan unreferenced art file on disk: ${diskRel}`).toBe(true);
+    }
+    // 148 WebP total ~3.0 MB (93 V2 + 55 V3 including 18 x 1200x675 panoramas) -> strictly < 3.5 MB
+    expect(totalArtBytes).toBeLessThan(3.5 * 1024 * 1024);
   });
 });

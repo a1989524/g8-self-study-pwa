@@ -940,7 +940,7 @@ describe('[STAR-CABIN-GACHA] 互动星屋、白帽 0 重复扭蛋机、防刷币
     expect(uneq.state.starCabin?.equipped.lamp).toBeUndefined();
   });
 
-  it('rollCabinGacha 100% 不抽重：连抽 38 次集齐全部可抽新品（排除 4 件初始与 6 件成就限定）且 0 重复，集齐后再抽拒绝且绝不扣扭蛋币', () => {
+  it('rollCabinGacha 100% 不抽重：连抽 350 次集齐全部可抽新品（排除 4 件初始与 6 件成就限定）且 0 重复，集齐后再抽拒绝且绝不扣扭蛋币', () => {
     let st = createInitialState(new Date('2026-12-15T09:00:00+08:00'));
     const gachaPool = CABIN_CATALOG.filter(
       (item) => item.acquireMode !== 'achievement' && item.acquireMode !== 'starter'
@@ -949,9 +949,9 @@ describe('[STAR-CABIN-GACHA] 互动星屋、白帽 0 重复扭蛋机、防刷币
       CABIN_CATALOG.filter((item) => item.acquireMode === 'achievement').map((item) => item.id)
     );
     const unlockableCount = gachaPool.length;
-    expect(CABIN_CATALOG.length).toBe(48);
+    expect(CABIN_CATALOG.length).toBe(360);
     expect(achievementExclusiveIds.size).toBe(6);
-    expect(unlockableCount).toBe(38);
+    expect(unlockableCount).toBe(350);
 
     // 0 tokens -> rejected
     st.wallet.gachaTokens = 0;

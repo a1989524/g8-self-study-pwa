@@ -4,6 +4,31 @@ import type {
   StarCabinState,
   TownPlacement,
 } from '../core/types';
+import {
+  EXPANDED_CABIN_ITEMS,
+  LEGACY_CABIN_CATEGORY_MAP,
+  SHOP_20_CATEGORIES,
+  SHOP_CATEGORY_BY_ID,
+  type CabinShopCategoryId,
+  type ExpandedCabinItemDef,
+  type ShopCategoryId,
+  type ShopCategoryMeta,
+  type WardrobeShopCategoryId,
+} from './cabinCatalogExpanded';
+
+export {
+  EXPANDED_CABIN_ITEMS,
+  LEGACY_CABIN_CATEGORY_MAP,
+  SHOP_20_CATEGORIES,
+  SHOP_CATEGORY_BY_ID,
+};
+export type {
+  CabinShopCategoryId,
+  ExpandedCabinItemDef,
+  ShopCategoryId,
+  ShopCategoryMeta,
+  WardrobeShopCategoryId,
+};
 
 export const MIGA_WORLD_WIDTH = 1600;
 export const MIGA_WORLD_HEIGHT = 960;
@@ -87,7 +112,7 @@ export const MIGA_ROOMS_META: readonly MigaRoomMeta[] = [
       'repeating-linear-gradient(90deg, rgba(244, 114, 182, 0.055) 0 32px, transparent 32px 64px)',
     wainscotColor: '#FDE68A',
     floorBg: 'linear-gradient(180deg, #F3E2CC 0%, #E7CEB1 55%, #D9BC9B 100%)',
-    defaultRoomBgAsset: './art/cabin/room-cream.webp',
+    defaultRoomBgAsset: './art/cabin/room-living-candy.webp',
   },
   {
     id: 'room-garden',
@@ -104,7 +129,7 @@ export const MIGA_ROOMS_META: readonly MigaRoomMeta[] = [
       'repeating-linear-gradient(90deg, rgba(20, 184, 166, 0.055) 0 42px, transparent 42px 84px)',
     wainscotColor: '#99F6E4',
     floorBg: 'linear-gradient(180deg, #E7D8C5 0%, #D9C3A8 55%, #C9B093 100%)',
-    defaultRoomBgAsset: './art/cabin/room-cream.webp',
+    defaultRoomBgAsset: './art/cabin/room-garden-terrace.webp',
   },
 ];
 
@@ -122,7 +147,7 @@ export const STARTER_CABIN_ITEM_IDS: readonly string[] = [
   'acc-goggles',
 ];
 
-export const CABIN_CATALOG: CabinItemDef[] = [
+export const LEGACY_CABIN_CATALOG: CabinItemDef[] = [
   // === Starter 4 items (IDs 1-4 preserved verbatim) ===
   {
     id: 'room-cream',
@@ -998,7 +1023,15 @@ export const CABIN_CATALOG: CabinItemDef[] = [
   },
 ];
 
-export const CABIN_ITEM_BY_ID: Record<string, CabinItemDef> = Object.fromEntries(
+export const CABIN_CATALOG: ExpandedCabinItemDef[] = [
+  ...LEGACY_CABIN_CATALOG.map((item) => ({
+    ...item,
+    shopCategoryId: LEGACY_CABIN_CATEGORY_MAP[item.id] ?? 'cat-decor',
+  })),
+  ...EXPANDED_CABIN_ITEMS,
+];
+
+export const CABIN_ITEM_BY_ID: Record<string, ExpandedCabinItemDef> = Object.fromEntries(
   CABIN_CATALOG.map((item) => [item.id, item])
 );
 
@@ -1161,21 +1194,44 @@ export function cloneDefaultTownPlacements(): TownPlacement[] {
  * so beds, desks, lamps, pets, and trophies share cohesive Miga-style architectural scale.
  */
 export function getTownItemBaseWidthPx(item: CabinItemDef): number {
+  const path = item.assetPath;
   if (item.roomZone === 'rug') return 220;
-  if (item.roomZone === 'pet') return 94;
+  if (item.roomZone === 'pet') return 96;
   if (item.roomZone === 'wall') {
-    if (item.slot === 'window') return 148;
+    if (path.includes('shop-chandelier-star')) return 138;
+    if (path.includes('shop-mirror-heart')) return 126;
+    if (item.slot === 'window') return 152;
     return 134;
   }
   if (item.roomZone === 'prop') {
-    if (item.id === 'crystal-orrery' || item.id === 'trophy-galaxy-globe' || item.id === 'trophy-aurora-prism') {
-      return 104;
+    if (
+      item.id === 'crystal-orrery' ||
+      item.id === 'trophy-galaxy-globe' ||
+      item.id === 'trophy-aurora-prism' ||
+      path.includes('shop-study-globe')
+    ) {
+      return 106;
     }
     if (item.id === 'gramophone-retro' || item.id === 'guitar-sweetcool') return 102;
     if (item.id.startsWith('trophy-')) return 98;
     return 86;
   }
   // Floor furniture
+  if (path.includes('shop-bed-cloud-canopy')) return 206;
+  if (path.includes('shop-sofa-cloud')) return 186;
+  if (path.includes('shop-chair-egg')) return 148;
+  if (path.includes('shop-fountain-garden')) return 168;
+  if (path.includes('shop-piano-pastel')) return 172;
+  if (path.includes('shop-music-harp')) return 126;
+  if (path.includes('shop-art-easel')) return 134;
+  if (path.includes('shop-bookshelf-castle')) return 164;
+  if (path.includes('shop-desk-sweetcool')) return 188;
+  if (path.includes('shop-vanity-star')) return 154;
+  if (path.includes('shop-wardrobe-rack')) return 152;
+  if (path.includes('shop-boba-bar') || path.includes('shop-tea-bar')) return 166;
+  if (path.includes('shop-aquarium-jelly')) return 148;
+  if (path.includes('shop-moon-lamp-floor')) return 114;
+  if (path.includes('shop-plush-bear-pile')) return 138;
   if (item.slot === 'bed') {
     if (item.id === 'cat-tree' || item.id === 'swing-star') return 154;
     return 198;

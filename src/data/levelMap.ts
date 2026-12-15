@@ -19,6 +19,7 @@ import { BIO8A_KNOWLEDGE } from './bio8aKnowledge';
 import { QUESTION_BY_ID } from './catalog';
 import { CHINESE8A_OBJECTIVES, CHINESE8A_POETRY_CARDS } from './chinese8a';
 import { CHINESE8A_KNOWLEDGE_POINTS } from './chinese8aKnowledge';
+import { CHINESE8A_DEEP_QUESTIONS } from './chineseDeepExpand';
 import { ENGLISH_220_WORDS } from './english220';
 import {
   ENGLISH8A_GRAMMAR_QUESTIONS,
@@ -37,10 +38,14 @@ import {
   HISTORY8A_OCCLUSIONS,
 } from './history8a';
 import { HISTORY8A_KNOWLEDGE } from './history8aKnowledge';
+import { HISTORY8A_DEEP_QUESTIONS } from './historyDeepExpand';
+import { MATH8A_KNOWLEDGE_POINTS } from './math8aKnowledge';
 import { MATH8A_L1_CHAPTER_QUESTIONS } from './mathChaptersL1';
+import { MATH8A_DEEP_QUESTIONS } from './mathDeepExpand';
 import { MATH_PAPERS_META, MATH_V1_V10_OBJECTIVES } from './mathV1to10';
 import { PHYSICS8A_OBJECTIVES, PHYSICS8A_OCCLUSIONS } from './physics8a';
 import { PHYSICS8A_KNOWLEDGE } from './physics8aKnowledge';
+import { PHYSICS8A_DEEP_QUESTIONS } from './physicsDeepExpand';
 
 const BIO_STATION_ACCENTS = ['#0F766E', '#0D9488', '#059669', '#16A34A', '#047857'] as const;
 const GEO_STATION_ACCENTS = ['#0284C7', '#0369A1', '#0EA5E9', '#2563EB', '#0891B2', '#0F766E'] as const;
@@ -97,11 +102,13 @@ const MAX_KP_LEVEL_QUESTIONS = 10;
  * - English grammar track (`eng-en-k01`) so students can drill grammar alongside vocabulary
  * - Math Ch13-Ch18 L1 zero-foundation track (`math-l1-ch13-1`) for foundation building before V01-V10
  * - Math Q18-Q25 solution decomposition track (`math-sol-cong-1`) for structured-problem mastery
+ * - Math Ch13-Ch18 deep mastery track (`math-sx-k01`) for 45-card walkthrough & L1-L3 drills
  */
 const PARALLEL_ENTRY_LEVEL_IDS = new Set<string>([
   'eng-en-k01',
   'math-l1-ch13-1',
   'math-sol-cong-1',
+  'math-sx-k01',
 ]);
 
 const SUBJECT_TO_BLOCK: Record<QuestSubjectTab, StudyBlockId> = {
@@ -316,12 +323,19 @@ function buildKnowledgeStations(
         const regularQs = sortedQs.filter(
           (q) => q.kind !== 'history_hunt' && q.kind !== 'occlusion'
         );
-        const targetPart1 = Math.max(coreQs.length, Math.ceil(sortedQs.length / 2));
+        const useThreeParts = sortedQs.length > MAX_KP_LEVEL_QUESTIONS * 2;
+        const targetPart1 = Math.max(
+          coreQs.length,
+          useThreeParts ? Math.ceil(sortedQs.length / 3) : Math.ceil(sortedQs.length / 2)
+        );
         const regularForPart1 = Math.max(0, targetPart1 - coreQs.length);
         const part1Qs = [...coreQs, ...regularQs.slice(0, regularForPart1)].sort(
           (a, b) => questionDifficultyRank(a) - questionDifficultyRank(b)
         );
-        const part2Qs = regularQs.slice(regularForPart1);
+        const remainingRegular = regularQs.slice(regularForPart1);
+        const [part2Qs, part3Qs] = useThreeParts
+          ? splitBalancedTwo(remainingRegular)
+          : [remainingRegular, [] as DrillQuestion[]];
 
         levels.push({
           id: baseId,
@@ -359,6 +373,24 @@ function buildKnowledgeStations(
             kind: 'lesson',
             kpId: kp.id,
             questionIds: part2Qs.map((q) => q.id),
+            unitIndex: stationOrder,
+          });
+        }
+
+        if (part3Qs.length > 0) {
+          levels.push({
+            id: `${baseId}-p3`,
+            subject,
+            stationId,
+            stationTitle: chapter,
+            indexInStation: levels.length + 1,
+            globalIndex: 0,
+            title: `${kp.title}（压轴冲刺）`,
+            subtitle: `${kp.section}（分层攻坚）· ${part3Qs.length} 题`,
+            estMinutes: estimateLessonMinutes(part3Qs.length),
+            kind: 'lesson',
+            kpId: kp.id,
+            questionIds: part3Qs.map((q) => q.id),
             unitIndex: stationOrder,
           });
         }
@@ -852,7 +884,11 @@ function buildEnglishStations(): StationGroup[] {
 }
 
 function buildChineseStations(): StationGroup[] {
-  const allChineseQs: DrillQuestion[] = [...CHINESE8A_POETRY_CARDS, ...CHINESE8A_OBJECTIVES];
+  const allChineseQs: DrillQuestion[] = [
+    ...CHINESE8A_POETRY_CARDS,
+    ...CHINESE8A_OBJECTIVES,
+    ...CHINESE8A_DEEP_QUESTIONS,
+  ];
   const qsByKp = new Map<string, DrillQuestion[]>();
   for (const q of allChineseQs) {
     if (!q.kpId) continue;
@@ -891,7 +927,7 @@ function buildChineseStations(): StationGroup[] {
       const baseId = `ch-${kp.id.toLowerCase()}`;
 
       // Stations 4 & 5 (poem-heavy KPs): group poetry handwriting cards together (4-7 lines/level)
-      // and group objective appreciation questions together (4-6 Qs/level) — zero 1-line hollow levels!
+      // and group objective appreciation questions together (split into -app & -app-p2 when > 8 Qs)
       if (poems.length >= 3 && objs.length >= 3) {
         levels.push({
           id: `${baseId}-poem`,
@@ -908,21 +944,57 @@ function buildChineseStations(): StationGroup[] {
           questionIds: poems.map((q) => q.id),
           unitIndex: stationOrder,
         });
-        levels.push({
-          id: `${baseId}-app`,
-          subject: 'chinese',
-          stationId,
-          stationTitle: cleanStationName,
-          indexInStation: levels.length + 1,
-          globalIndex: 0,
-          title: `${kp.title} · 鉴赏辨析`,
-          subtitle: `${kp.section} · ${objs.length} 道客观题`,
-          estMinutes: estimateLessonMinutes(objs.length),
-          kind: 'lesson',
-          kpId: kp.id,
-          questionIds: objs.map((q) => q.id),
-          unitIndex: stationOrder,
-        });
+        if (objs.length <= 8) {
+          levels.push({
+            id: `${baseId}-app`,
+            subject: 'chinese',
+            stationId,
+            stationTitle: cleanStationName,
+            indexInStation: levels.length + 1,
+            globalIndex: 0,
+            title: `${kp.title} · 鉴赏辨析`,
+            subtitle: `${kp.section} · ${objs.length} 道客观题`,
+            estMinutes: estimateLessonMinutes(objs.length),
+            kind: 'lesson',
+            kpId: kp.id,
+            questionIds: objs.map((q) => q.id),
+            unitIndex: stationOrder,
+          });
+        } else {
+          const [app1, app2] = splitBalancedTwo(objs);
+          levels.push({
+            id: `${baseId}-app`,
+            subject: 'chinese',
+            stationId,
+            stationTitle: cleanStationName,
+            indexInStation: levels.length + 1,
+            globalIndex: 0,
+            title: `${kp.title} · 鉴赏辨析（基础）`,
+            subtitle: `${kp.section} · ${app1.length} 道客观题`,
+            estMinutes: estimateLessonMinutes(app1.length),
+            kind: 'lesson',
+            kpId: kp.id,
+            questionIds: app1.map((q) => q.id),
+            unitIndex: stationOrder,
+          });
+          if (app2.length > 0) {
+            levels.push({
+              id: `${baseId}-app-p2`,
+              subject: 'chinese',
+              stationId,
+              stationTitle: cleanStationName,
+              indexInStation: levels.length + 1,
+              globalIndex: 0,
+              title: `${kp.title} · 鉴赏辨析（拔高）`,
+              subtitle: `${kp.section} · ${app2.length} 道客观题`,
+              estMinutes: estimateLessonMinutes(app2.length),
+              kind: 'lesson',
+              kpId: kp.id,
+              questionIds: app2.map((q) => q.id),
+              unitIndex: stationOrder,
+            });
+          }
+        }
         continue;
       }
 
@@ -946,7 +1018,7 @@ function buildChineseStations(): StationGroup[] {
           questionIds: combined.map((q) => q.id),
           unitIndex: stationOrder,
         });
-      } else {
+      } else if (combined.length <= 16) {
         const [part1, part2] = splitBalancedTwo(combined);
         levels.push({
           id: baseId,
@@ -979,6 +1051,63 @@ function buildChineseStations(): StationGroup[] {
             kind: 'lesson',
             kpId: kp.id,
             questionIds: part2.map((q) => q.id),
+            unitIndex: stationOrder,
+          });
+        }
+      } else {
+        const firstLen = Math.ceil(combined.length / 3);
+        const part1 = combined.slice(0, firstLen);
+        const [part2, part3] = splitBalancedTwo(combined.slice(firstLen));
+        levels.push({
+          id: baseId,
+          subject: 'chinese',
+          stationId,
+          stationTitle: cleanStationName,
+          indexInStation: levels.length + 1,
+          globalIndex: 0,
+          title: `${kp.title}（基础精练）`,
+          subtitle: `${kp.section} · ${part1.length} 题`,
+          estMinutes: estimateLessonMinutes(part1.length),
+          kind: 'lesson',
+          kpId: kp.id,
+          questionIds: part1.map((q) => q.id),
+          unitIndex: stationOrder,
+        });
+        if (part2.length > 0) {
+          const p2Poems = part2.filter((q) => q.kind === 'poetry_self_check').length;
+          const poemSuffix = p2Poems > 0 ? `（含 ${p2Poems} 句默写）` : '';
+          levels.push({
+            id: `${baseId}-p2`,
+            subject: 'chinese',
+            stationId,
+            stationTitle: cleanStationName,
+            indexInStation: levels.length + 1,
+            globalIndex: 0,
+            title: `${kp.title}（拔高综合）`,
+            subtitle: `${kp.section} · ${part2.length} 题${poemSuffix}`,
+            estMinutes: estimateLessonMinutes(part2.length),
+            kind: 'lesson',
+            kpId: kp.id,
+            questionIds: part2.map((q) => q.id),
+            unitIndex: stationOrder,
+          });
+        }
+        if (part3.length > 0) {
+          const p3Poems = part3.filter((q) => q.kind === 'poetry_self_check').length;
+          const poemSuffix = p3Poems > 0 ? `（含 ${p3Poems} 句默写）` : '';
+          levels.push({
+            id: `${baseId}-p3`,
+            subject: 'chinese',
+            stationId,
+            stationTitle: cleanStationName,
+            indexInStation: levels.length + 1,
+            globalIndex: 0,
+            title: `${kp.title}（压轴冲刺）`,
+            subtitle: `${kp.section} · ${part3.length} 题${poemSuffix}`,
+            estMinutes: estimateLessonMinutes(part3.length),
+            kind: 'lesson',
+            kpId: kp.id,
+            questionIds: part3.map((q) => q.id),
             unitIndex: stationOrder,
           });
         }
@@ -1324,6 +1453,84 @@ function buildMathStations(): StationGroup[] {
     });
   }
 
+  // Stations 10-15: Ch13-Ch18 《查漏补缺精讲》45 Knowledge Cards + 405 L1/L2/L3 Layered Drills
+  const mathDeepByKp = new Map<string, DrillQuestion[]>();
+  for (const q of MATH8A_DEEP_QUESTIONS) {
+    if (!q.kpId) continue;
+    const arr = mathDeepByKp.get(q.kpId) ?? [];
+    arr.push(q);
+    mathDeepByKp.set(q.kpId, arr);
+  }
+
+  const sortedMathKps = [...MATH8A_KNOWLEDGE_POINTS].sort((a, b) => a.order - b.order);
+  const mathChapterOrder: string[] = [];
+  const mathChapterKps = new Map<string, typeof sortedMathKps>();
+  for (const kp of sortedMathKps) {
+    if (!mathChapterKps.has(kp.chapter)) {
+      mathChapterOrder.push(kp.chapter);
+      mathChapterKps.set(kp.chapter, []);
+    }
+    mathChapterKps.get(kp.chapter)!.push(kp);
+  }
+
+  for (const chapter of mathChapterOrder) {
+    const stationOrder = stations.length + 1;
+    const stationId = `math-st-${stationOrder}`;
+    const accent = MATH_STATION_ACCENTS[(stationOrder - 1) % MATH_STATION_ACCENTS.length] ?? '#1D4ED8';
+    const kpList = mathChapterKps.get(chapter) ?? [];
+    const levels: LevelNode[] = [];
+
+    for (const kp of kpList) {
+      const rawQs = mathDeepByKp.get(kp.id) ?? [];
+      if (rawQs.length === 0) continue;
+      const sortedQs = [...rawQs].sort(
+        (a, b) => questionDifficultyRank(a) - questionDifficultyRank(b)
+      );
+      levels.push({
+        id: `math-${kp.id.toLowerCase()}`,
+        subject: 'math',
+        stationId,
+        stationTitle: `${chapter} · 查漏补缺精讲`,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: kp.title,
+        subtitle: `${kp.section} · ${sortedQs.length} 题（精讲 + L1–L3 分层）`,
+        estMinutes: estimateLessonMinutes(sortedQs.length),
+        kind: 'lesson',
+        kpId: kp.id,
+        questionIds: sortedQs.map((q) => q.id),
+        unitIndex: stationOrder,
+      });
+    }
+
+    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
+    const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
+    stations.push({
+      id: stationId,
+      subject: 'math',
+      order: stationOrder,
+      title: `第 ${stationOrder} 站 · ${chapter}（查漏补缺精讲）`,
+      subtitle: `${levels.length} 张精讲卡 · 共 ${totalQs} 题（L1–L3 分层，草稿纸演算）`,
+      accent,
+      levels,
+      chests: buildChestsForStation('math', stationId, levels),
+      bossLevel: {
+        id: `${stationId}-boss`,
+        subject: 'math',
+        stationId,
+        stationTitle: `${chapter} · 查漏补缺精讲`,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: `${chapter} · 精讲守关 Boss`,
+        subtitle: `跨节 L1–L3 综合抽测 · ${bossQIds.length} 题`,
+        estMinutes: 8,
+        kind: 'boss',
+        questionIds: bossQIds,
+        unitIndex: stationOrder,
+      },
+    });
+  }
+
   return stations;
 }
 
@@ -1348,13 +1555,14 @@ const RAW_STATIONS: StationGroup[] = [
       ...HISTORY8A_OCCLUSIONS,
       ...HISTORY8A_OBJECTIVES,
       ...HISTORY8A_EXTRA_QUESTIONS,
+      ...HISTORY8A_DEEP_QUESTIONS,
     ],
     HIST_STATION_ACCENTS
   ),
   ...buildKnowledgeStations(
     'physics',
     PHYSICS8A_KNOWLEDGE,
-    [...PHYSICS8A_OCCLUSIONS, ...PHYSICS8A_OBJECTIVES],
+    [...PHYSICS8A_OCCLUSIONS, ...PHYSICS8A_OBJECTIVES, ...PHYSICS8A_DEEP_QUESTIONS],
     PHYS_STATION_ACCENTS
   ),
   ...buildEnglishStations(),

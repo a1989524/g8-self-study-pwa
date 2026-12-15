@@ -44,14 +44,18 @@ import {
   MIGA_ROOM_BY_ID,
   MIGA_ROOMS_META,
   STARTER_CABIN_ITEM_IDS,
+  type ExpandedCabinItemDef,
   type MigaRoomId,
 } from '../../data/cabinCatalog';
 import { evaluateAchievements } from '../../data/achievements';
 import {
   DOLL_CHARACTER_BY_ID,
   DOLL_CHARACTERS,
+  DOLL_WARDROBE_CATALOG,
   getDollOutfitForCharacter,
+  getStarterWardrobeIds,
   isDollCharacterUnlocked,
+  mapLegacyMascotItemsToWardrobe,
   type DollExpression,
 } from '../../core/dollRig';
 import { isCabinDecorUnlocked } from '../../core/rewardEngine';
@@ -337,182 +341,73 @@ const SvgSparkle: React.FC<{ color: string; size?: number }> = ({
   </svg>
 );
 
-/** Handcrafted SVG glowing spiral staircase connecting 1F and 2F at world x:728..872. */
+/** 3D clay spiral staircase & crystal starlight elevator connecting 1F and 2F at world x:728..872. */
 const CentralSpiralStaircase: React.FC<{ lampOn: boolean; skyMode: SkyMode }> = ({
   lampOn,
   skyMode,
 }) => {
-  const steps = Array.from({ length: 14 }, (_, idx) => idx);
   const bulbGlow = lampOn || skyMode === 'starry';
+  const atriumBg =
+    skyMode === 'starry'
+      ? 'linear-gradient(180deg, rgba(49, 46, 129, 0.9) 0%, rgba(76, 29, 149, 0.92) 100%)'
+      : skyMode === 'sunset'
+        ? 'linear-gradient(180deg, rgba(253, 230, 138, 0.86) 0%, rgba(252, 231, 243, 0.92) 100%)'
+        : 'linear-gradient(180deg, rgba(224, 242, 254, 0.88) 0%, rgba(250, 245, 255, 0.94) 100%)';
+
   return (
-    <svg
-      className="miga-stair-svg"
-      viewBox="0 0 144 888"
-      width="144"
-      height="888"
-      aria-hidden="true"
+    <div
+      className="miga-stair-atrium-inner"
+      data-testid="miga-3d-staircase"
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        background: atriumBg,
+        overflow: 'hidden',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
     >
-      <defs>
-        <linearGradient id="miga-stair-atrium" x1="0" y1="0" x2="0" y2="1">
-          <stop
-            offset="0%"
-            stopColor={skyMode === 'starry' ? '#312E81' : skyMode === 'sunset' ? '#FDE68A' : '#E0F2FE'}
-            stopOpacity="0.82"
-          />
-          <stop
-            offset="100%"
-            stopColor={skyMode === 'starry' ? '#4C1D95' : '#FAF5FF'}
-            stopOpacity="0.92"
-          />
-        </linearGradient>
-        <linearGradient id="miga-pole-grad" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#A855F7" />
-          <stop offset="45%" stopColor="#FDE68A" />
-          <stop offset="100%" stopColor="#7C3AED" />
-        </linearGradient>
-        <linearGradient id="miga-step-grad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#FFFDF9" />
-          <stop offset="60%" stopColor="#F3E8FF" />
-          <stop offset="100%" stopColor="#DDD6FE" />
-        </linearGradient>
-      </defs>
-
-      {/* Atrium arched skylight backdrop */}
-      <rect x="4" y="0" width="136" height="888" fill="url(#miga-stair-atrium)" />
-      <path
-        d="M 16 140 Q 72 28 128 140 L 128 880 L 16 880 Z"
-        fill="rgba(255, 255, 255, 0.24)"
-        stroke="rgba(168, 85, 247, 0.32)"
-        strokeWidth="3"
+      <div
+        style={{
+          position: 'absolute',
+          inset: '14px 10px 8px 10px',
+          borderRadius: '72px 72px 8px 8px',
+          background: 'rgba(255, 255, 255, 0.28)',
+          border: '2px solid rgba(196, 181, 253, 0.55)',
+          pointerEvents: 'none',
+        }}
       />
-      <line x1="72" y1="68" x2="72" y2="880" stroke="rgba(255, 255, 255, 0.35)" strokeWidth="2" />
-
-      {/* 2F Balcony Landing Deck & Safety Balustrade */}
-      <rect
-        x="2"
-        y="432"
-        width="140"
-        height="26"
-        rx="4"
-        fill="#E9D5FF"
-        stroke="#7C3AED"
-        strokeWidth="2.5"
-      />
-      <rect
-        x="8"
-        y="388"
-        width="128"
-        height="44"
-        fill="none"
-        stroke="#A855F7"
-        strokeWidth="3"
-        rx="6"
-      />
-      {[26, 48, 72, 96, 118].map((bx) => (
-        <line
-          key={`bal-${bx}`}
-          x1={bx}
-          y1="388"
-          x2={bx}
-          y2="432"
-          stroke="#C084FC"
-          strokeWidth="2.5"
+      {bulbGlow && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background:
+              'radial-gradient(circle at 50% 24%, rgba(254, 240, 138, 0.36) 0%, transparent 56%), radial-gradient(circle at 50% 72%, rgba(254, 240, 138, 0.28) 0%, transparent 55%)',
+            pointerEvents: 'none',
+          }}
         />
-      ))}
-
-      {/* Central Golden-Lavender Spiral Column */}
-      <rect
-        x="65"
-        y="124"
-        width="14"
-        height="750"
-        rx="7"
-        fill="url(#miga-pole-grad)"
-        stroke="#4C1D95"
-        strokeWidth="2.2"
+      )}
+      <img
+        src="./art/cabin/house-elevator-stairs.webp"
+        alt=""
+        className="miga-stair-img"
+        draggable={false}
+        style={{
+          position: 'relative',
+          zIndex: 2,
+          width: '138px',
+          height: '860px',
+          objectFit: 'contain',
+          filter: bulbGlow
+            ? 'drop-shadow(0 8px 16px rgba(76, 29, 149, 0.24)) brightness(1.04)'
+            : 'drop-shadow(0 6px 12px rgba(30, 27, 46, 0.18))',
+          pointerEvents: 'none',
+        }}
       />
-      {/* Column top star finial */}
-      <circle cx="72" cy="112" r="14" fill="#FDE68A" stroke="#7C3AED" strokeWidth="2.5" />
-      <path
-        d="M 72 101 Q 74 110 82 112 Q 74 114 72 123 Q 70 114 62 112 Q 70 110 72 101 Z"
-        fill="#A855F7"
-      />
-
-      {/* 14 Layered 2.5D Spiral Steps from 1F to 2F */}
-      {steps.map((idx) => {
-        const y = 842 - idx * 30;
-        const phase = (idx / 13) * Math.PI * 2;
-        const swing = Math.sin(phase) * 44;
-        const leftX = swing >= 0 ? 72 : 72 + swing;
-        const width = Math.max(24, Math.abs(swing) + 18);
-        return (
-          <g key={`step-${idx}`}>
-            <rect
-              x={leftX}
-              y={y}
-              width={width}
-              height="14"
-              rx="6"
-              fill="url(#miga-step-grad)"
-              stroke="#6D28D9"
-              strokeWidth="2"
-            />
-            <rect
-              x={leftX + 3}
-              y={y + 2}
-              width={Math.max(8, width - 6)}
-              height="4"
-              rx="2"
-              fill="#FFFFFF"
-              opacity="0.72"
-            />
-          </g>
-        );
-      })}
-
-      {/* Sweeping Spiral Handrail Ribbon */}
-      <path
-        d="M 24 850 C 130 790, 14 710, 122 645 C 132 585, 16 520, 122 448"
-        fill="none"
-        stroke="#6D28D9"
-        strokeWidth="6"
-        strokeLinecap="round"
-      />
-      <path
-        d="M 24 850 C 130 790, 14 710, 122 645 C 132 585, 16 520, 122 448"
-        fill="none"
-        stroke="#FDE68A"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-      />
-
-      {/* Glowing Fairy-Light Orbs along Spiral Rail */}
-      {[
-        { cx: 36, cy: 834 },
-        { cx: 108, cy: 766 },
-        { cx: 34, cy: 696 },
-        { cx: 112, cy: 630 },
-        { cx: 34, cy: 552 },
-        { cx: 108, cy: 472 },
-        { cx: 28, cy: 388 },
-        { cx: 72, cy: 388 },
-        { cx: 116, cy: 388 },
-      ].map((orb, idx) => (
-        <g key={`orb-${idx}`}>
-          {bulbGlow && (
-            <circle cx={orb.cx} cy={orb.cy} r="13" fill="#FDE68A" opacity="0.38" />
-          )}
-          <circle
-            cx={orb.cx}
-            cy={orb.cy}
-            r="4.5"
-            fill={bulbGlow ? '#FEF08A' : '#E9D5FF'}
-            stroke="#9333EA"
-            strokeWidth="1.4"
-          />
-        </g>
-      ))}
-    </svg>
+    </div>
   );
 };
 
@@ -1204,10 +1099,19 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
     );
   }, [selectedPlacement]);
 
-  const ownedCount = useMemo(
-    () => CABIN_CATALOG.filter((item) => ownedSet.has(item.id)).length,
-    [ownedSet]
-  );
+  const ownedCount = useMemo(() => {
+    const cabinOwned = CABIN_CATALOG.filter((item) => ownedSet.has(item.id)).length;
+    const wardrobeOwnedSet = new Set<string>([
+      ...getStarterWardrobeIds(),
+      ...mapLegacyMascotItemsToWardrobe(cabin.ownedItemIds ?? []),
+    ]);
+    const wardrobeOwned = DOLL_WARDROBE_CATALOG.filter((item) =>
+      wardrobeOwnedSet.has(item.id)
+    ).length;
+    return cabinOwned + wardrobeOwned;
+  }, [cabin.ownedItemIds, ownedSet]);
+
+  const totalCatalogCount = CABIN_CATALOG.length + DOLL_WARDROBE_CATALOG.length;
 
   const handleToggleMode = (nextMode: TownPlayMode) => {
     if (nextMode === 'decorate' && !unlockInfo.unlocked) return;
@@ -1460,7 +1364,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
           width: 100%;
           height: 100%;
           object-fit: cover;
-          opacity: 0.16;
+          opacity: 0.48;
           pointer-events: none;
         }
         .miga-room-wainscot {
@@ -2031,7 +1935,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
               className="miga-pill-count"
               data-testid="cabin-owned-progress"
             >
-              {ownedCount}/{CABIN_CATALOG.length}
+              {ownedCount}/{totalCatalogCount}
             </span>
           </button>
         </div>
@@ -2194,9 +2098,13 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
 
           {/* 4 Linked Rooms Architectural Backdrop */}
           {MIGA_ROOMS_META.map((room) => {
+            const customRoomItem: ExpandedCabinItemDef | undefined =
+              activeRoomTheme !== 'room-cream'
+                ? CABIN_ITEM_BY_ID[activeRoomTheme]
+                : undefined;
             const themeAsset =
-              CABIN_ITEM_BY_ID[activeRoomTheme]?.assetPath ??
-              room.defaultRoomBgAsset;
+              customRoomItem?.assetPath ?? room.defaultRoomBgAsset;
+            const themeFilter = customRoomItem?.visualFilter;
             return (
               <div
                 key={room.id}
@@ -2219,6 +2127,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
                     src={themeAsset}
                     alt=""
                     className="miga-room-theme-tint"
+                    style={themeFilter ? { filter: themeFilter } : undefined}
                     draggable={false}
                   />
                 </div>
@@ -2318,6 +2227,13 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
                     src={item.assetPath}
                     alt={item.name}
                     className="miga-entity-img"
+                    style={
+                      item.visualFilter
+                        ? {
+                            filter: `${item.visualFilter} drop-shadow(0 6px 8px rgba(30, 27, 46, 0.16))`,
+                          }
+                        : undefined
+                    }
                     draggable={false}
                   />
                 </span>
@@ -2673,6 +2589,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
                       src={item.assetPath}
                       alt={item.name}
                       className="miga-bp-thumb"
+                      style={item.visualFilter ? { filter: item.visualFilter } : undefined}
                       draggable={false}
                     />
                     <span className="miga-bp-name">{item.name}</span>

@@ -16,6 +16,7 @@ import { GEO8A_OCCLUSIONS, GEO8A_OBJECTIVES } from './geo8a';
 import { GEO8A_KNOWLEDGE } from './geo8aKnowledge';
 import { CHINESE8A_POETRY_CARDS, CHINESE8A_OBJECTIVES } from './chinese8a';
 import { CHINESE8A_KNOWLEDGE_POINTS } from './chinese8aKnowledge';
+import { CHINESE8A_DEEP_QUESTIONS } from './chineseDeepExpand';
 import { ENGLISH_220_WORDS } from './english220';
 import {
   ENGLISH8A_GRAMMAR_QUESTIONS,
@@ -23,9 +24,13 @@ import {
 } from './englishGrammar';
 import { MATH_V1_V10_OBJECTIVES, MATH_PAPERS_META } from './mathV1to10';
 import { MATH8A_L1_CHAPTER_QUESTIONS } from './mathChaptersL1';
+import { MATH8A_KNOWLEDGE_POINTS } from './math8aKnowledge';
+import { MATH8A_DEEP_QUESTIONS } from './mathDeepExpand';
 import { HISTORY8A_HUNTS, PHYSICS8A_PHET_TASKS } from './histPhys8a';
 import { HISTORY8A_KNOWLEDGE } from './history8aKnowledge';
+import { HISTORY8A_DEEP_QUESTIONS } from './historyDeepExpand';
 import { PHYSICS8A_KNOWLEDGE } from './physics8aKnowledge';
+import { PHYSICS8A_DEEP_QUESTIONS } from './physicsDeepExpand';
 import {
   HISTORY8A_ALL_HUNTS,
   HISTORY8A_EXTRA_HUNTS,
@@ -42,6 +47,7 @@ import {
 export const PHYSICS8A_QUESTIONS: DrillQuestion[] = [
   ...PHYSICS8A_OCCLUSIONS,
   ...PHYSICS8A_OBJECTIVES,
+  ...PHYSICS8A_DEEP_QUESTIONS,
 ];
 
 export {
@@ -53,18 +59,23 @@ export {
   PHYSICS8A_KNOWLEDGE,
   CHINESE8A_KNOWLEDGE_POINTS,
   ENGLISH8A_KNOWLEDGE_POINTS,
+  MATH8A_KNOWLEDGE_POINTS,
   HISTORY8A_ALL_HUNTS,
   HISTORY8A_OCCLUSIONS,
   HISTORY8A_OBJECTIVES,
   HISTORY8A_EXTRA_QUESTIONS,
+  HISTORY8A_DEEP_QUESTIONS,
   BIO8A_EXTRA_QUESTIONS,
   GEO8A_EXTRA_QUESTIONS,
   PHYSICS8A_OCCLUSIONS,
   PHYSICS8A_OBJECTIVES,
+  PHYSICS8A_DEEP_QUESTIONS,
   ENGLISH8A_GRAMMAR_QUESTIONS,
   CHINESE8A_POETRY_CARDS,
   CHINESE8A_OBJECTIVES,
+  CHINESE8A_DEEP_QUESTIONS,
   MATH8A_L1_CHAPTER_QUESTIONS,
+  MATH8A_DEEP_QUESTIONS,
 };
 
 export const ALL_KNOWLEDGE_POINTS: KnowledgePoint[] = [
@@ -78,6 +89,7 @@ export const ALL_EXTENDED_KNOWLEDGE_POINTS: ExtendedKnowledgePoint[] = [
   ...ALL_KNOWLEDGE_POINTS,
   ...CHINESE8A_KNOWLEDGE_POINTS,
   ...ENGLISH8A_KNOWLEDGE_POINTS,
+  ...MATH8A_KNOWLEDGE_POINTS,
 ];
 
 export const KNOWLEDGE_BY_ID: Record<string, ExtendedKnowledgePoint> = Object.fromEntries(
@@ -114,8 +126,10 @@ export const ALL_QUESTIONS: DrillQuestion[] = dedupeQuestionsInOrder([
   ...GEO8A_EXTRA_QUESTIONS,
   ...CHINESE8A_POETRY_CARDS,
   ...CHINESE8A_OBJECTIVES,
+  ...CHINESE8A_DEEP_QUESTIONS,
   ...MATH_V1_V10_OBJECTIVES,
   ...MATH8A_L1_CHAPTER_QUESTIONS,
+  ...MATH8A_DEEP_QUESTIONS,
   ...ENGLISH_220_WORDS,
   ...ENGLISH8A_GRAMMAR_QUESTIONS,
   ...HISTORY8A_HUNTS,
@@ -123,12 +137,17 @@ export const ALL_QUESTIONS: DrillQuestion[] = dedupeQuestionsInOrder([
   ...HISTORY8A_OCCLUSIONS,
   ...HISTORY8A_OBJECTIVES,
   ...HISTORY8A_EXTRA_QUESTIONS,
+  ...HISTORY8A_DEEP_QUESTIONS,
   ...PHYSICS8A_QUESTIONS,
 ]);
 
 export const QUESTION_BY_ID: Record<string, DrillQuestion> = Object.fromEntries(
   ALL_QUESTIONS.map((q) => [q.id, q])
 );
+
+export function getQuestionsBySubject(subject: SubjectKey): DrillQuestion[] {
+  return ALL_QUESTIONS.filter((q) => q.subject === subject);
+}
 
 export interface BlockDefinition {
   id: StudyBlockId;
@@ -302,7 +321,8 @@ export function buildBlockQueue(params: {
 
   if (params.blockId === 'block2_chinese') {
     const poems = selectAdaptiveQueue(CHINESE8A_POETRY_CARDS, params.fsrsCards, 4, now);
-    const objs = selectAdaptiveQueue(CHINESE8A_OBJECTIVES, params.fsrsCards, 8, now);
+    const chineseObjs: DrillQuestion[] = [...CHINESE8A_OBJECTIVES, ...CHINESE8A_DEEP_QUESTIONS];
+    const objs = selectAdaptiveQueue(chineseObjs, params.fsrsCards, 8, now);
     const overnightDue = countOvernightDueCards(params.fsrsCards, now, 'chinese');
     return { queue: [...poems, ...objs], isT1ReviewBonus: overnightDue >= 3 };
   }
@@ -334,13 +354,26 @@ export function buildBlockQueue(params: {
     }
     if (params.rotateMode === 'physics') {
       const pickedOccs = selectAdaptiveQueue(PHYSICS8A_OCCLUSIONS, params.fsrsCards, 1, now);
-      const pickedObjs = selectAdaptiveQueue(PHYSICS8A_OBJECTIVES, params.fsrsCards, 7, now);
+      const physObjs: DrillQuestion[] = [...PHYSICS8A_OBJECTIVES, ...PHYSICS8A_DEEP_QUESTIONS];
+      const pickedObjs = selectAdaptiveQueue(physObjs, params.fsrsCards, 7, now);
       const overnightDue = countOvernightDueCards(params.fsrsCards, now, 'physics');
       return { queue: [...pickedOccs, ...pickedObjs], isT1ReviewBonus: overnightDue >= 2 };
     }
-    const pickedHunts = selectAdaptiveQueue(HISTORY8A_ALL_HUNTS, params.fsrsCards, 4, now, 2);
+    const deepHistHunts = HISTORY8A_DEEP_QUESTIONS.filter((q) => q.kind === 'history_hunt');
+    const deepHistObjs = HISTORY8A_DEEP_QUESTIONS.filter((q) => q.kind !== 'history_hunt');
+    const pickedHunts = selectAdaptiveQueue(
+      [...HISTORY8A_ALL_HUNTS, ...deepHistHunts],
+      params.fsrsCards,
+      4,
+      now,
+      2
+    );
     const pickedOccs = selectAdaptiveQueue(HISTORY8A_OCCLUSIONS, params.fsrsCards, 1, now);
-    const histObjs: DrillQuestion[] = [...HISTORY8A_OBJECTIVES, ...HISTORY8A_EXTRA_QUESTIONS];
+    const histObjs: DrillQuestion[] = [
+      ...HISTORY8A_OBJECTIVES,
+      ...HISTORY8A_EXTRA_QUESTIONS,
+      ...deepHistObjs,
+    ];
     const pickedObjs = selectAdaptiveQueue(histObjs, params.fsrsCards, 5, now);
     const overnightDue = countOvernightDueCards(params.fsrsCards, now, 'history');
     return {
@@ -480,12 +513,18 @@ export function buildSectionDrillQueue(params: {
           ...HISTORY8A_OCCLUSIONS,
           ...HISTORY8A_OBJECTIVES,
           ...HISTORY8A_EXTRA_QUESTIONS,
+          ...HISTORY8A_DEEP_QUESTIONS,
         ]
-      : [...HISTORY8A_ALL_HUNTS, ...HISTORY8A_OBJECTIVES, ...HISTORY8A_EXTRA_QUESTIONS];
+      : [
+          ...HISTORY8A_ALL_HUNTS,
+          ...HISTORY8A_OBJECTIVES,
+          ...HISTORY8A_EXTRA_QUESTIONS,
+          ...HISTORY8A_DEEP_QUESTIONS,
+        ];
   } else {
     pool = includeOcc
-      ? [...PHYSICS8A_OCCLUSIONS, ...PHYSICS8A_OBJECTIVES]
-      : [...PHYSICS8A_OBJECTIVES];
+      ? [...PHYSICS8A_OCCLUSIONS, ...PHYSICS8A_OBJECTIVES, ...PHYSICS8A_DEEP_QUESTIONS]
+      : [...PHYSICS8A_OBJECTIVES, ...PHYSICS8A_DEEP_QUESTIONS];
   }
 
   if (params.chapter) {

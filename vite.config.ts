@@ -49,7 +49,7 @@ function stripLegacyKatexFonts(): Plugin {
   };
 }
 
-function resolveManualChunk(id: string): string | undefined {
+export function resolveManualChunk(id: string): string | undefined {
   const normalized = id.replace(/\\/g, '/');
 
   if (normalized.includes('/node_modules/')) {
@@ -73,6 +73,21 @@ function resolveManualChunk(id: string): string | undefined {
   }
 
   if (normalized.includes('/src/data/')) {
+    if (/\/src\/data\/(?:math8aKnowledge|mathDeepExpand)/.test(normalized)) {
+      return 'subject-math-deep';
+    }
+    if (/\/src\/data\/physicsDeepExpand/.test(normalized)) {
+      return 'subject-physics-deep';
+    }
+    if (/\/src\/data\/chineseDeepExpand/.test(normalized)) {
+      return 'subject-chinese-deep';
+    }
+    if (/\/src\/data\/historyDeepExpand/.test(normalized)) {
+      return 'subject-history-deep';
+    }
+    if (/\/src\/data\/(?:cabinCatalogExpanded|dollCatalogExpanded)/.test(normalized)) {
+      return 'catalog-shop-600';
+    }
     if (/\/src\/data\/bio8a/.test(normalized)) return 'subject-bio';
     if (/\/src\/data\/geo8a/.test(normalized)) return 'subject-geo';
     if (/\/src\/data\/history8a/.test(normalized)) return 'subject-history';

@@ -45,6 +45,8 @@ import {
 } from '../core/rewardEngine';
 import { buildWrongSnapshotFromDraft } from '../core/mistakeBook';
 import { getSubjectTier, shouldTriggerL1PitStop, TIER_META } from '../core/tierEngine';
+import { resolveMinPageDwellSec, useDwellLock } from '../core/useDwellLock';
+import { DwellLockBanner } from './DwellLockBanner';
 import {
   countAnsweredDrafts,
   getFirstUnansweredIndex,
@@ -1041,6 +1043,52 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     [effectiveMathHelpSet]
   );
 
+  // Per-page 15s (configurable in ParentCenter) anti-speed-clicking dwell lock
+  const minPageDwellSec = resolveMinPageDwellSec(state.settings.minPageDwellSec);
+  const getChallengeKey = useCallback(
+    (qId: string) => `challenge:${level.id}:${isRetryRound ? 'r' : 'm'}:${qId}`,
+    [level.id, isRetryRound]
+  );
+  const dwellPageKey = useMemo<string | null>(() => {
+    if (completed) return null;
+    if (phase === 'challenge') {
+      if (isStandalonePhysicsTask && physicsTask) {
+        return `challenge:${level.id}:phet:${physicsTask.id}`;
+      }
+      if (challengeReviewSummary || !currentChallengeQ) return null;
+      return getChallengeKey(currentChallengeQ.id);
+    }
+    return `${phase}:${level.id}:${stepIndex}`;
+  }, [
+    completed,
+    phase,
+    isStandalonePhysicsTask,
+    physicsTask,
+    challengeReviewSummary,
+    currentChallengeQ,
+    level.id,
+    stepIndex,
+    getChallengeKey,
+  ]);
+
+  const dwell = useDwellLock(dwellPageKey, minPageDwellSec);
+
+  const guardForwardAdvance = useCallback(
+    (action: () => void, customHint?: string) => {
+      if (dwell.isLocked) {
+        dwell.notifyBlocked(
+          customHint ??
+            (phase === 'challenge'
+              ? `先认真审题并演算，还需 ${dwell.remainingSec} 秒才可翻页`
+              : `先认真读懂本页知识点，还需 ${dwell.remainingSec} 秒才可翻页`)
+        );
+        return;
+      }
+      action();
+    },
+    [dwell, phase]
+  );
+
   // Sync per-question UI focus & history timer when navigating between challenge questions
   useEffect(() => {
     if (phase !== 'challenge') return;
@@ -1352,6 +1400,26 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   const jumpToChallengeIndex = useCallback(
     (idx: number) => {
       if (idx < 0 || idx >= activeChallengeList.length) return;
+      if (idx > activeChallengeIdx) {
+        if (dwell.isLocked) {
+          dwell.notifyBlocked(
+            `先认真看清当前这道题，还需 ${dwell.remainingSec} 秒才可进入下一题`
+          );
+          return;
+        }
+        if (minPageDwellSec > 0) {
+          const firstLockedIdx = activeChallengeList
+            .slice(0, idx)
+            .findIndex((q) => !dwell.isKeyUnlocked(getChallengeKey(q.id)));
+          if (firstLockedIdx >= 0) {
+            const msg = `第 ${firstLockedIdx + 1} 题还需认真审题满 ${minPageDwellSec} 秒，请先完成该题再往后跳！`;
+            playGentleWrong(soundEnabled);
+            setUnansweredWarn(msg);
+            dwell.notifyBlocked(msg);
+            return;
+          }
+        }
+      }
       playTap(soundEnabled);
       setUnansweredWarn(null);
       if (isRetryRound) {
@@ -1360,7 +1428,15 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         setStepIndex(idx);
       }
     },
-    [activeChallengeList.length, soundEnabled, isRetryRound]
+    [
+      activeChallengeList,
+      activeChallengeIdx,
+      dwell,
+      minPageDwellSec,
+      getChallengeKey,
+      soundEnabled,
+      isRetryRound,
+    ]
   );
 
   const answeredDraftCount = useMemo(
@@ -1434,6 +1510,29 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
   const handleSubmitBatch = useCallback(
     (bypassBlindGuessCheck: boolean = false) => {
+      if (dwell.isLocked) {
+        dwell.notifyBlocked(
+          `先认真检查完当前题目再交卷，还需 ${dwell.remainingSec} 秒`
+        );
+        return;
+      }
+      if (minPageDwellSec > 0) {
+        const firstLockedIdx = activeChallengeList.findIndex(
+          (q) => !dwell.isKeyUnlocked(getChallengeKey(q.id))
+        );
+        if (firstLockedIdx >= 0) {
+          const msg = `第 ${firstLockedIdx + 1} 题还需认真审题满 ${minPageDwellSec} 秒才可交卷，已自动跳回该题！`;
+          playGentleWrong(soundEnabled);
+          setUnansweredWarn(msg);
+          dwell.notifyBlocked(msg);
+          if (isRetryRound) {
+            setRetryIndex(firstLockedIdx);
+          } else {
+            setStepIndex(firstLockedIdx);
+          }
+          return;
+        }
+      }
       const firstUnanswered = getFirstUnansweredIndex(
         activeChallengeList,
         challengeDrafts,
@@ -1518,6 +1617,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       effectiveMathHelpSet,
       soundEnabled,
       isRetryRound,
+      dwell,
+      minPageDwellSec,
+      getChallengeKey,
       flushCurrentQuestionElapsed,
     ]
   );
@@ -1628,6 +1730,12 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
   // === Phase Navigation Helpers ===
   const enterPlayPhase = useCallback(() => {
+    if (dwell.isLocked) {
+      dwell.notifyBlocked(
+        `先认真看懂本页知识点，还需 ${dwell.remainingSec} 秒才可继续`
+      );
+      return;
+    }
     playTap(soundEnabled);
     const hasPlay =
       (isKnowledgeSubject && kpPlaySteps.length > 0) ||
@@ -1660,9 +1768,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     englishPlaySteps.length,
     isPoetryLesson,
     poetryPlaySteps.length,
+    dwell,
   ]);
 
   const enterChallengePhase = useCallback(() => {
+    if (dwell.isLocked) {
+      dwell.notifyBlocked(
+        `先认真看完本页要点，还需 ${dwell.remainingSec} 秒才可进入闯关`
+      );
+      return;
+    }
     playTap(soundEnabled);
     setPhase('challenge');
     setStepIndex(0);
@@ -1675,7 +1790,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     questionElapsedRef.current = {};
     blindGuessBypassRef.current = false;
     firstRoundCommittedRef.current = false;
-  }, [soundEnabled]);
+  }, [soundEnabled, dwell]);
 
   // === Bio/Geo Learn Guess Option Ordering ===
   const bioGeoGuessOptions = useMemo(() => {
@@ -1855,13 +1970,19 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   ]);
 
   const handleAdvancePlay = useCallback(() => {
+    if (dwell.isLocked) {
+      dwell.notifyBlocked(
+        `先认真完成本页互动，还需 ${dwell.remainingSec} 秒才可翻页`
+      );
+      return;
+    }
     if (stepIndex + 1 < totalPlaySteps) {
       playTap(soundEnabled);
       setStepIndex((i) => i + 1);
     } else {
       enterChallengePhase();
     }
-  }, [stepIndex, totalPlaySteps, soundEnabled, enterChallengePhase]);
+  }, [stepIndex, totalPlaySteps, soundEnabled, enterChallengePhase, dwell]);
 
   // === Derived Current Play/Challenge Data for Keyboard Shortcuts ===
   const currentHistoryTrap = useMemo(() => {
@@ -2167,12 +2288,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       if ((e.key === 'Enter' || e.code === 'Space') && !isUtilityControl) {
         if (phase === 'learn') {
           e.preventDefault();
-          if (isKnowledgeSubject) {
+          if (isKnowledgeSubject && !isStandalonePhysicsTask) {
             if (stepIndex === 0) {
               if (!bioGeoGuessOptions || learnGuessChoice !== null) {
-                playTap(soundEnabled);
-                setStepIndex(1);
-                setUnlockedPointCount(1);
+                guardForwardAdvance(() => {
+                  playTap(soundEnabled);
+                  setStepIndex(1);
+                  setUnlockedPointCount(1);
+                });
               }
             } else {
               const totalPts = levelKp?.corePoints.length ?? 0;
@@ -2188,8 +2311,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           if (level.subject === 'english') {
             const isEngVocab = questions[stepIndex]?.kind === 'english_type';
             if (isEngVocab && stepIndex + 1 < questions.length) {
-              playTap(soundEnabled);
-              setStepIndex((i) => i + 1);
+              guardForwardAdvance(() => {
+                playTap(soundEnabled);
+                setStepIndex((i) => i + 1);
+              });
             } else {
               enterPlayPhase();
             }
@@ -2197,8 +2322,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           }
           if (isPoetryLesson) {
             if (stepIndex === 0) {
-              playTap(soundEnabled);
-              setStepIndex(1);
+              guardForwardAdvance(() => {
+                playTap(soundEnabled);
+                setStepIndex(1);
+              });
             } else {
               enterPlayPhase();
             }
@@ -2218,9 +2345,12 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             return;
           }
           if (level.subject === 'math') {
-            if (stepIndex + 1 < mathTips.length) {
-              playTap(soundEnabled);
-              setStepIndex((i) => i + 1);
+            const totalMathLearnSteps = levelKp ? 2 : mathTips.length;
+            if (stepIndex + 1 < totalMathLearnSteps) {
+              guardForwardAdvance(() => {
+                playTap(soundEnabled);
+                setStepIndex((i) => i + 1);
+              });
             } else {
               enterChallengePhase();
             }
@@ -2240,8 +2370,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               handleAdvancePlay();
             } else if (step?.kind === 'phet') {
               e.preventDefault();
-              onPhysicsTaskDone?.(step.task.id);
-              handleAdvancePlay();
+              guardForwardAdvance(() => {
+                onPhysicsTaskDone?.(step.task.id);
+                handleAdvancePlay();
+              }, `先认真完成本页互动，还需 ${dwell.remainingSec} 秒才可翻页`);
             } else if ((step?.kind === 'bug' || step?.kind === 'typo') && playPickedIdx !== null) {
               e.preventDefault();
               handleAdvancePlay();
@@ -2317,6 +2449,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     enterPlayPhase,
     enterChallengePhase,
     handleAdvancePlay,
+    guardForwardAdvance,
+    dwell.remainingSec,
     assignOcclusionDraft,
     updateQuestionDraft,
     jumpToChallengeIndex,
@@ -2334,7 +2468,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     }
     if (isPoetryLesson) return stepIndex === 0 ? 50 : 95;
     if (level.subject === 'math') {
-      return Math.round(((stepIndex + 1) / Math.max(1, mathTips.length)) * 100);
+      const totalMathLearnSteps = levelKp ? 2 : Math.max(1, mathTips.length);
+      return Math.round(((stepIndex + 1) / totalMathLearnSteps) * 100);
     }
     return 75;
   }, [
@@ -2345,6 +2480,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     stepIndex,
     questions.length,
     isPoetryLesson,
+    levelKp,
     mathTips.length,
   ]);
 
@@ -3117,14 +3253,20 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     // 1A. Knowledge Subjects Learn (Bio / Geo / History / Physics)
     // Slide 0: warm-up guess + intuition (+ History open-book coord card);
     // Slide 1: tap-to-unlock corePoints + mnemonic (+ History open-book coord / Physics formula card)
-    if (isKnowledgeSubject) {
+    if (isKnowledgeSubject && !isStandalonePhysicsTask) {
       if (!levelKp) {
         return (
           <div className="lesson-slide-card card">
             <h2 style={{ marginTop: 0 }}>{level.title}</h2>
             <p>准备好了吗？直接进入本关互动与闯关吧！</p>
-            <button type="button" className="btn btn-primary quest-btn-3d" onClick={enterPlayPhase}>
-              开始闯关 <ArrowRight size={18} />
+            <button
+              type="button"
+              className="btn btn-primary quest-btn-3d"
+              disabled={dwell.isLocked}
+              onClick={enterPlayPhase}
+            >
+              {dwell.isLocked ? `认真阅读 (${dwell.remainingSec}s)` : '开始闯关'}{' '}
+              <ArrowRight size={18} />
             </button>
           </div>
         );
@@ -3305,13 +3447,17 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                         type="button"
                         className="btn btn-primary quest-btn-3d primary"
                         data-testid="btn-learn-next-slide"
-                        onClick={() => {
-                          playTap(soundEnabled);
-                          setStepIndex(1);
-                          setUnlockedPointCount(1);
-                        }}
+                        disabled={dwell.isLocked}
+                        onClick={() =>
+                          guardForwardAdvance(() => {
+                            playTap(soundEnabled);
+                            setStepIndex(1);
+                            setUnlockedPointCount(1);
+                          })
+                        }
                       >
-                        看核心要点 <ArrowRight size={18} />
+                        {dwell.isLocked ? `认真阅读 (${dwell.remainingSec}s)` : '看核心要点'}{' '}
+                        <ArrowRight size={18} />
                       </button>
                     </div>
                   </div>
@@ -3341,13 +3487,17 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   type="button"
                   className="btn btn-primary quest-btn-3d primary"
                   data-testid="btn-learn-next-slide"
-                  onClick={() => {
-                    playTap(soundEnabled);
-                    setStepIndex(1);
-                    setUnlockedPointCount(1);
-                  }}
+                  disabled={dwell.isLocked}
+                  onClick={() =>
+                    guardForwardAdvance(() => {
+                      playTap(soundEnabled);
+                      setStepIndex(1);
+                      setUnlockedPointCount(1);
+                    })
+                  }
                 >
-                  看核心要点 <ArrowRight size={18} />
+                  {dwell.isLocked ? `认真阅读 (${dwell.remainingSec}s)` : '看核心要点'}{' '}
+                  <ArrowRight size={18} />
                 </button>
               </>
             )}
@@ -3456,9 +3606,11 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   type="button"
                   className="btn btn-primary quest-btn-3d primary"
                   data-testid="btn-learn-done"
+                  disabled={dwell.isLocked}
                   onClick={enterPlayPhase}
                 >
-                  懂了！去互动玩 <ArrowRight size={18} />
+                  {dwell.isLocked ? `认真阅读 (${dwell.remainingSec}s)` : '懂了！去互动玩'}{' '}
+                  <ArrowRight size={18} />
                 </button>
               </div>
             </div>
@@ -3549,9 +3701,11 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   type="button"
                   className="btn btn-primary quest-btn-3d primary"
                   data-testid="btn-learn-done"
+                  disabled={dwell.isLocked}
                   onClick={enterPlayPhase}
                 >
-                  懂了！进入小闯关 <ArrowRight size={18} />
+                  {dwell.isLocked ? `认真阅读 (${dwell.remainingSec}s)` : '懂了！进入小闯关'}{' '}
+                  <ArrowRight size={18} />
                 </button>
               </div>
             </div>
@@ -3559,8 +3713,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         }
         return (
           <div className="lesson-slide-card card">
-            <button type="button" className="btn btn-primary quest-btn-3d" onClick={enterPlayPhase}>
-              去互动玩 <ArrowRight size={18} />
+            <button
+              type="button"
+              className="btn btn-primary quest-btn-3d"
+              disabled={dwell.isLocked}
+              onClick={enterPlayPhase}
+            >
+              {dwell.isLocked ? `认真阅读 (${dwell.remainingSec}s)` : '去互动玩'}{' '}
+              <ArrowRight size={18} />
             </button>
           </div>
         );
@@ -3654,16 +3814,24 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               type="button"
               className="btn btn-primary quest-btn-3d primary"
               data-testid="btn-english-learn-next"
+              disabled={dwell.isLocked}
               onClick={() => {
                 if (isLast) {
                   enterPlayPhase();
                 } else {
-                  playTap(soundEnabled);
-                  setStepIndex((i) => i + 1);
+                  guardForwardAdvance(() => {
+                    playTap(soundEnabled);
+                    setStepIndex((i) => i + 1);
+                  });
                 }
               }}
             >
-              {isLast ? '认熟啦！去互动玩' : '认熟了，下一个'} <ArrowRight size={18} />
+              {dwell.isLocked
+                ? `认真跟读 (${dwell.remainingSec}s)`
+                : isLast
+                  ? '认熟啦！去互动玩'
+                  : '认熟了，下一个'}{' '}
+              <ArrowRight size={18} />
             </button>
           </div>
 
@@ -3740,12 +3908,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               <button
                 type="button"
                 className="btn btn-primary quest-btn-3d primary"
-                onClick={() => {
-                  playTap(soundEnabled);
-                  setStepIndex(1);
-                }}
+                disabled={dwell.isLocked}
+                onClick={() =>
+                  guardForwardAdvance(() => {
+                    playTap(soundEnabled);
+                    setStepIndex(1);
+                  })
+                }
               >
-                看偏旁显微镜 <ArrowRight size={18} />
+                {dwell.isLocked ? `认真阅读 (${dwell.remainingSec}s)` : '看偏旁显微镜'}{' '}
+                <ArrowRight size={18} />
               </button>
             </div>
           </div>
@@ -3799,9 +3971,11 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               type="button"
               className="btn btn-primary quest-btn-3d primary"
               data-testid="btn-learn-done"
+              disabled={dwell.isLocked}
               onClick={enterPlayPhase}
             >
-              记牢偏旁啦！去玩找对字 <ArrowRight size={18} />
+              {dwell.isLocked ? `认真看偏旁 (${dwell.remainingSec}s)` : '记牢偏旁啦！去玩找对字'}{' '}
+              <ArrowRight size={18} />
             </button>
           </div>
         </div>
@@ -3873,9 +4047,11 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   type="button"
                   className="btn btn-primary quest-btn-3d primary"
                   data-testid="btn-learn-done"
+                  disabled={dwell.isLocked}
                   onClick={enterPlayPhase}
                 >
-                  懂了！热身 1 题 <ArrowRight size={18} />
+                  {dwell.isLocked ? `认真阅读 (${dwell.remainingSec}s)` : '懂了！热身 1 题'}{' '}
+                  <ArrowRight size={18} />
                 </button>
               </div>
             </>
@@ -3960,16 +4136,304 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               type="button"
               className="btn btn-primary quest-btn-3d primary"
               data-testid="btn-learn-done"
+              disabled={dwell.isLocked}
               onClick={enterPlayPhase}
             >
-              懂了！进入小闯关 <ArrowRight size={18} />
+              {dwell.isLocked ? `认真阅读 (${dwell.remainingSec}s)` : '懂了！进入小闯关'}{' '}
+              <ArrowRight size={18} />
             </button>
           </div>
         </div>
       );
     }
 
-    // 1E. Math Learn: 1-minute Universal Formula & Toy Example Cards (ZERO V01-V10 original solutions!)
+    // 1E-1. Math《查漏补缺精讲》Knowledge Card (SX-K01 ~ SX-K45): 2 slides protected by 15s dwell lock,
+    // using self-authored toy worked examples strictly independent of all challenge drills.
+    if (level.subject === 'math' && levelKp) {
+      if (stepIndex === 0) {
+        return (
+          <div className="lesson-slide-card card" data-testid="math-kp-learn-slide-0">
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <span className="badge badge-section">① 先懂 · 数学查漏补缺精讲（1/2）</span>
+                <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>{levelKp.section}</span>
+              </div>
+              {levelKp.examTags && levelKp.examTags.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {levelKp.examTags.slice(0, 3).map((tag) => (
+                    <span key={tag} className="badge badge-bonus" style={{ fontSize: '0.78em' }}>
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <h2 style={{ margin: '6px 0 12px', fontSize: '1.26em' }}>{levelKp.title}</h2>
+
+            {/* 直觉破冰 */}
+            <div
+              data-testid="math-kp-intuition"
+              style={{
+                padding: '12px 16px',
+                borderRadius: 12,
+                background: '#eff6ff',
+                border: '1.5px solid #93c5fd',
+                color: '#1e3a8a',
+                marginBottom: 12,
+                lineHeight: 1.6,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '0.82em',
+                  fontWeight: 800,
+                  color: '#1d4ed8',
+                  marginBottom: 4,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <AppIcon name="bulb" size={15} /> 直觉破冰（生活比喻一眼看透）
+              </div>
+              <MathText text={levelKp.intuition} />
+            </div>
+
+            {/* 核心通法公式 */}
+            {levelKp.formulaCard && (
+              <div
+                data-testid="math-kp-formula"
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                  background: '#eef2ff',
+                  border: '1.5px solid #a5b4fc',
+                  color: '#312e81',
+                  fontWeight: 700,
+                  marginBottom: 12,
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '0.8em',
+                    fontWeight: 800,
+                    color: '#4338ca',
+                    marginBottom: 4,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <AppIcon name="ruler" size={15} /> 核心通法公式
+                </div>
+                <MathText text={levelKp.formulaCard} />
+              </div>
+            )}
+
+            {/* 核心要点 */}
+            <div
+              data-testid="math-kp-core-points"
+              style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}
+            >
+              {levelKp.corePoints.map((pt, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: '#f8fafc',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '0.94em',
+                    lineHeight: 1.55,
+                  }}
+                >
+                  <strong style={{ color: '#1d4ed8', marginRight: 6 }}>
+                    {CIRCLED_NUMS[idx] ?? `${idx + 1}.`}
+                  </strong>
+                  <MathText text={pt} />
+                </div>
+              ))}
+            </div>
+
+            {/* 秒记口诀 */}
+            <div
+              data-testid="math-kp-mnemonic"
+              style={{
+                padding: '10px 14px',
+                borderRadius: 12,
+                background: '#f0fdfa',
+                border: '1.5px solid #5eead4',
+                color: '#0f766e',
+                fontWeight: 800,
+                marginBottom: 16,
+              }}
+            >
+              秒记口诀：<MathText text={levelKp.mnemonic} />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <span
+                style={{
+                  fontSize: '0.84em',
+                  color: 'var(--ink-muted)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <AppIcon name="pencil" size={15} /> 先吃透核心概念，下一页看避坑红绿灯与独立示范母题
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary quest-btn-3d primary"
+                data-testid="btn-math-learn-next"
+                disabled={dwell.isLocked}
+                onClick={() => {
+                  guardForwardAdvance(() => {
+                    playTap(soundEnabled);
+                    setStepIndex(1);
+                  });
+                }}
+              >
+                {dwell.isLocked
+                  ? `认真读透精讲 (${dwell.remainingSec}s)`
+                  : '下一页：避坑红绿灯与示范母题'}{' '}
+                <ArrowRight size={18} />
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="lesson-slide-card card" data-testid="math-kp-learn-slide-1">
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+            <span className="badge badge-section">① 先懂 · 避坑红绿灯与独立示范母题（2/2）</span>
+            <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>{levelKp.section}</span>
+          </div>
+
+          <h2 style={{ margin: '6px 0 12px', fontSize: '1.22em' }}>{levelKp.title} · 避坑与示范</h2>
+
+          {/* 红绿灯避坑对照 */}
+          {levelKp.redGreenPairs.length > 0 && (
+            <div
+              data-testid="math-kp-red-green"
+              style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 14 }}
+            >
+              {levelKp.redGreenPairs.map((pair, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 12,
+                    background: '#ffffff',
+                    border: '1.5px solid #e2e8f0',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    fontSize: '0.92em',
+                    lineHeight: 1.55,
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: '#fef2f2',
+                      border: '1px solid #fecaca',
+                      color: '#991b1b',
+                    }}
+                  >
+                    <strong>误区红灯：</strong>
+                    <MathText text={pair.wrong} />
+                  </div>
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: '#f0fdf4',
+                      border: '1px solid #bbf7d0',
+                      color: '#166534',
+                    }}
+                  >
+                    <strong>正解绿灯：</strong>
+                    <MathText text={pair.right} />
+                  </div>
+                  <div style={{ color: 'var(--ink-sub)', fontSize: '0.92em', paddingLeft: 4 }}>
+                    <strong>避坑原因：</strong>
+                    <MathText text={pair.why} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 易错书写规范红线 */}
+          {levelKp.typoRedlines && levelKp.typoRedlines.length > 0 && (
+            <div
+              data-testid="math-kp-typo-redlines"
+              style={{
+                padding: '10px 14px',
+                borderRadius: 12,
+                background: '#fffbeb',
+                border: '1.5px solid #fde68a',
+                color: '#92400e',
+                marginBottom: 14,
+                fontSize: '0.9em',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <AppIcon name="warn" size={15} /> 阅卷书写红线：
+              </strong>
+              {levelKp.typoRedlines.map((tr, idx) => (
+                <div key={idx}>
+                  规范写法 <strong>{tr.correct}</strong>（切忌写成「{tr.wrongExample}」）— {tr.tip}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 独立数字示范母题 */}
+          {levelKp.workedExample &&
+            renderWorkedExampleCard(levelKp.workedExample, {
+              testId: 'math-worked-example',
+              interactiveFade: true,
+            })}
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="btn-math-learn-prev"
+              onClick={() => {
+                playTap(soundEnabled);
+                setStepIndex(0);
+              }}
+            >
+              回看核心要点
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary quest-btn-3d primary"
+              data-testid="btn-math-learn-next"
+              disabled={dwell.isLocked}
+              onClick={enterChallengePhase}
+            >
+              {dwell.isLocked
+                ? `认真看透方法 (${dwell.remainingSec}s)`
+                : '招式收好！开始微闯关'}{' '}
+              <ArrowRight size={18} />
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    // 1E-2. Math Learn (V01-V10 / Legacy Levels without levelKp): 1-minute Universal Formula & Toy Example Cards (ZERO V01-V10 original solutions!)
     if (level.subject === 'math') {
       const tip = mathTips[stepIndex] ?? mathTips[0];
       const isLast = stepIndex + 1 >= mathTips.length;
@@ -4072,16 +4536,24 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               type="button"
               className="btn btn-primary quest-btn-3d primary"
               data-testid="btn-math-learn-next"
+              disabled={dwell.isLocked}
               onClick={() => {
                 if (!isLast) {
-                  playTap(soundEnabled);
-                  setStepIndex((i) => i + 1);
+                  guardForwardAdvance(() => {
+                    playTap(soundEnabled);
+                    setStepIndex((i) => i + 1);
+                  });
                 } else {
                   enterChallengePhase();
                 }
               }}
             >
-              {isLast ? '招式收好！开始微闯关' : '下一招'} <ArrowRight size={18} />
+              {dwell.isLocked
+                ? `认真看透方法 (${dwell.remainingSec}s)`
+                : isLast
+                  ? '招式收好！开始微闯关'
+                  : '下一招'}{' '}
+              <ArrowRight size={18} />
             </button>
           </div>
         </div>
@@ -4151,9 +4623,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               type="button"
               className="btn btn-primary quest-btn-3d primary"
               data-testid="btn-physics-to-check"
+              disabled={dwell.isLocked}
               onClick={enterChallengePhase}
             >
-              拖动完啦！去填观察单 <ArrowRight size={18} />
+              {dwell.isLocked
+                ? `认真完成实验 (${dwell.remainingSec}s)`
+                : '拖动完啦！去填观察单'}{' '}
+              <ArrowRight size={18} />
             </button>
           </div>
         </div>
@@ -4162,8 +4638,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
     return (
       <div className="lesson-slide-card card">
-        <button type="button" className="btn btn-primary quest-btn-3d" onClick={enterChallengePhase}>
-          开始小闯关 <ArrowRight size={18} />
+        <button
+          type="button"
+          className="btn btn-primary quest-btn-3d"
+          disabled={dwell.isLocked}
+          onClick={enterChallengePhase}
+        >
+          {dwell.isLocked ? `认真阅读 (${dwell.remainingSec}s)` : '开始小闯关'}{' '}
+          <ArrowRight size={18} />
         </button>
       </div>
     );
@@ -4179,8 +4661,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       if (!step) {
         return (
           <div className="lesson-slide-card card">
-            <button type="button" className="btn btn-primary quest-btn-3d" onClick={enterChallengePhase}>
-              进入小闯关 <ArrowRight size={18} />
+            <button
+              type="button"
+              className="btn btn-primary quest-btn-3d"
+              disabled={dwell.isLocked}
+              onClick={enterChallengePhase}
+            >
+              {dwell.isLocked ? `认真互动 (${dwell.remainingSec}s)` : '进入小闯关'}{' '}
+              <ArrowRight size={18} />
             </button>
           </div>
         );
@@ -4210,10 +4698,11 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 className="btn btn-ghost"
                 data-testid="btn-skip-explore"
                 data-allow-native-key="true"
+                disabled={dwell.isLocked}
                 onClick={handleAdvancePlay}
                 style={{ minHeight: 36, padding: '4px 12px', fontSize: '0.82em' }}
               >
-                {skipLabel}
+                {dwell.isLocked ? `认真看图 (${dwell.remainingSec}s)` : skipLabel}
               </button>
             </div>
             <DiagramPreview
@@ -4229,9 +4718,11 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   type="button"
                   className="btn btn-primary quest-btn-3d primary"
                   data-testid="btn-play-next"
+                  disabled={dwell.isLocked}
                   onClick={handleAdvancePlay}
                 >
-                  {doneLabel} <ArrowRight size={18} />
+                  {dwell.isLocked ? `认真看图 (${dwell.remainingSec}s)` : doneLabel}{' '}
+                  <ArrowRight size={18} />
                 </button>
               </div>
             )}
@@ -4340,12 +4831,19 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 type="button"
                 className="btn btn-primary quest-btn-3d primary"
                 data-testid="btn-phet-play-continue"
-                onClick={() => {
-                  onPhysicsTaskDone?.(task.id);
-                  handleAdvancePlay();
-                }}
+                disabled={dwell.isLocked}
+                onClick={() =>
+                  guardForwardAdvance(() => {
+                    onPhysicsTaskDone?.(task.id);
+                    handleAdvancePlay();
+                  }, `先认真完成本页互动，还需 ${dwell.remainingSec} 秒才可翻页`)
+                }
               >
-                {isLast ? '我已完成实验观察，进入小闯关' : '我已完成实验观察，继续'}{' '}
+                {dwell.isLocked
+                  ? `认真观察实验 (${dwell.remainingSec}s)`
+                  : isLast
+                    ? '我已完成实验观察，进入小闯关'
+                    : '我已完成实验观察，继续'}{' '}
                 <ArrowRight size={18} />
               </button>
             </div>
@@ -4469,9 +4967,15 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                     type="button"
                     className="btn btn-primary quest-btn-3d primary"
                     data-testid={isLast ? 'btn-enter-challenge' : 'btn-play-next'}
+                    disabled={dwell.isLocked}
                     onClick={handleAdvancePlay}
                   >
-                    {isLast ? '热身完毕！进入小闯关' : '下一关互动'} <ArrowRight size={18} />
+                    {dwell.isLocked
+                      ? `认真读解析 (${dwell.remainingSec}s)`
+                      : isLast
+                        ? '热身完毕！进入小闯关'
+                        : '下一关互动'}{' '}
+                    <ArrowRight size={18} />
                   </button>
                 </div>
               </>
@@ -4554,9 +5058,15 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   type="button"
                   className="btn btn-primary quest-btn-3d primary"
                   data-testid={isLast ? 'btn-enter-challenge' : 'btn-play-next'}
+                  disabled={dwell.isLocked}
                   onClick={handleAdvancePlay}
                 >
-                  {isLast ? '热身完毕！进入小闯关' : '继续'} <ArrowRight size={18} />
+                  {dwell.isLocked
+                    ? `认真记字形 (${dwell.remainingSec}s)`
+                    : isLast
+                      ? '热身完毕！进入小闯关'
+                      : '继续'}{' '}
+                  <ArrowRight size={18} />
                 </button>
               </div>
             </>
@@ -4571,8 +5081,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       if (!step) {
         return (
           <div className="lesson-slide-card card">
-            <button type="button" className="btn btn-primary quest-btn-3d" onClick={enterChallengePhase}>
-              进入盲打小闯关 <ArrowRight size={18} />
+            <button
+              type="button"
+              className="btn btn-primary quest-btn-3d"
+              disabled={dwell.isLocked}
+              onClick={enterChallengePhase}
+            >
+              {dwell.isLocked ? `认真互动 (${dwell.remainingSec}s)` : '进入盲打小闯关'}{' '}
+              <ArrowRight size={18} />
             </button>
           </div>
         );
@@ -4657,9 +5173,15 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                     type="button"
                     className="btn btn-primary quest-btn-3d primary"
                     data-testid={isLast ? 'btn-enter-challenge' : 'btn-play-next'}
+                    disabled={dwell.isLocked}
                     onClick={handleAdvancePlay}
                   >
-                    {isLast ? '进入蓝牙盲打小闯关' : '下一个'} <ArrowRight size={18} />
+                    {dwell.isLocked
+                      ? `认真听记 (${dwell.remainingSec}s)`
+                      : isLast
+                        ? '进入蓝牙盲打小闯关'
+                        : '下一个'}{' '}
+                    <ArrowRight size={18} />
                   </button>
                 </div>
               </>
@@ -4818,9 +5340,15 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 type="button"
                 className="btn btn-primary quest-btn-3d primary"
                 data-testid={isLast ? 'btn-enter-challenge' : 'btn-play-next'}
+                disabled={dwell.isLocked}
                 onClick={handleAdvancePlay}
               >
-                {isLast ? '拼感拉满！进入盲打小闯关' : '下一个词'} <ArrowRight size={18} />
+                {dwell.isLocked
+                  ? `认真巩固 (${dwell.remainingSec}s)`
+                  : isLast
+                    ? '拼感拉满！进入盲打小闯关'
+                    : '下一个词'}{' '}
+                <ArrowRight size={18} />
               </button>
             </div>
           )}
@@ -4835,8 +5363,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       if (!step) {
         return (
           <div className="lesson-slide-card card">
-            <button type="button" className="btn btn-primary quest-btn-3d" onClick={enterChallengePhase}>
-              进入手写自查 <ArrowRight size={18} />
+            <button
+              type="button"
+              className="btn btn-primary quest-btn-3d"
+              disabled={dwell.isLocked}
+              onClick={enterChallengePhase}
+            >
+              {dwell.isLocked ? `认真互动 (${dwell.remainingSec}s)` : '进入手写自查'}{' '}
+              <ArrowRight size={18} />
             </button>
           </div>
         );
@@ -4923,9 +5457,15 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   type="button"
                   className="btn btn-primary quest-btn-3d primary"
                   data-testid={isLast ? 'btn-enter-challenge' : 'btn-play-next'}
+                  disabled={dwell.isLocked}
                   onClick={handleAdvancePlay}
                 >
-                  {isLast ? '拿出横线本，去纸笔默写' : '下一空'} <ArrowRight size={18} />
+                  {dwell.isLocked
+                    ? `认真看偏旁 (${dwell.remainingSec}s)`
+                    : isLast
+                      ? '拿出横线本，去纸笔默写'
+                      : '下一空'}{' '}
+                  <ArrowRight size={18} />
                 </button>
               </div>
             </>
@@ -4940,8 +5480,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       if (!warmup) {
         return (
           <div className="lesson-slide-card card">
-            <button type="button" className="btn btn-primary quest-btn-3d" onClick={enterChallengePhase}>
-              进入 5 题小闯关 <ArrowRight size={18} />
+            <button
+              type="button"
+              className="btn btn-primary quest-btn-3d"
+              disabled={dwell.isLocked}
+              onClick={enterChallengePhase}
+            >
+              {dwell.isLocked ? `认真互动 (${dwell.remainingSec}s)` : '进入 5 题小闯关'}{' '}
+              <ArrowRight size={18} />
             </button>
           </div>
         );
@@ -5030,9 +5576,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   type="button"
                   className="btn btn-primary quest-btn-3d primary"
                   data-testid="btn-enter-challenge"
+                  disabled={dwell.isLocked}
                   onClick={enterChallengePhase}
                 >
-                  热身完成！进入 5 题小闯关 <ArrowRight size={18} />
+                  {dwell.isLocked
+                    ? `认真读解析 (${dwell.remainingSec}s)`
+                    : '热身完成！进入 5 题小闯关'}{' '}
+                  <ArrowRight size={18} />
                 </button>
               </div>
             </>
@@ -5043,8 +5593,14 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
     return (
       <div className="lesson-slide-card card">
-        <button type="button" className="btn btn-primary quest-btn-3d" onClick={enterChallengePhase}>
-          进入小闯关 <ArrowRight size={18} />
+        <button
+          type="button"
+          className="btn btn-primary quest-btn-3d"
+          disabled={dwell.isLocked}
+          onClick={enterChallengePhase}
+        >
+          {dwell.isLocked ? `认真互动 (${dwell.remainingSec}s)` : '进入小闯关'}{' '}
+          <ArrowRight size={18} />
         </button>
       </div>
     );
@@ -5272,25 +5828,31 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             type="button"
             className="btn btn-primary quest-btn-3d primary"
             data-testid="btn-physics-complete"
-            disabled={!allChecked}
-            onClick={() => {
-              onPhysicsTaskDone?.(task.id);
-              finishLevel({
-                totalQuestions: task.questions.length,
-                firstTryCorrectCount: task.questions.length,
-                firstTryWrongIds: [],
-                usedHintsCount: 0,
-                skippedCount: 0,
-              });
-            }}
+            disabled={!allChecked || dwell.isLocked}
+            onClick={() =>
+              guardForwardAdvance(() => {
+                onPhysicsTaskDone?.(task.id);
+                finishLevel({
+                  totalQuestions: task.questions.length,
+                  firstTryCorrectCount: task.questions.length,
+                  firstTryWrongIds: [],
+                  usedHintsCount: 0,
+                  skippedCount: 0,
+                });
+              })
+            }
           >
-            {allChecked ? (
+            {!allChecked ? (
+              dwell.isLocked
+                ? `请先勾选上面 ${task.questions.length} 条观察记录 (${dwell.remainingSec}s)`
+                : `请先勾选上面 ${task.questions.length} 条观察记录`
+            ) : dwell.isLocked ? (
+              `认真核对观察记录 (${dwell.remainingSec}s)`
+            ) : (
               <>
                 <AppIcon name="check" size={17} />
                 <span>完成实验观察，点亮星星！</span>
               </>
-            ) : (
-              `请先勾选上面 ${task.questions.length} 条观察记录`
             )}
           </button>
         </div>
@@ -6138,9 +6700,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 type="button"
                 className={`btn ${allChallengeAnswered ? 'btn-ghost' : 'btn-primary quest-btn-3d primary'}`}
                 data-testid="btn-next-draft"
+                disabled={dwell.isLocked}
                 onClick={() => jumpToChallengeIndex(activeChallengeIdx + 1)}
               >
-                下一题 [Enter]
+                {dwell.isLocked ? `认真审题 (${dwell.remainingSec}s)` : '下一题 [Enter]'}
               </button>
             )}
             {(activeChallengeIdx + 1 >= activeChallengeList.length || allChallengeAnswered) && (
@@ -6148,9 +6711,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 type="button"
                 className="btn btn-primary quest-btn-3d primary"
                 data-testid="btn-submit-batch"
+                disabled={dwell.isLocked}
                 onClick={() => handleSubmitBatch(false)}
               >
-                交卷对答案
+                {dwell.isLocked ? `认真审题 (${dwell.remainingSec}s)` : '交卷对答案'}
               </button>
             )}
           </div>
@@ -6184,6 +6748,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           flex: 1,
         }}
       >
+        {!completed && !(phase === 'challenge' && challengeReviewSummary) && (
+          <DwellLockBanner
+            isLocked={dwell.isLocked}
+            remainingSec={dwell.remainingSec}
+            minSeconds={dwell.minSeconds}
+            progressPct={dwell.progressPct}
+            blockedNotice={dwell.blockedNotice}
+            mode={phase === 'challenge' ? 'quiz' : 'learn'}
+          />
+        )}
         {phase === 'learn' && renderLearnPhase()}
         {phase === 'play' && renderPlayPhase()}
         {phase === 'challenge' && renderChallengePhase()}

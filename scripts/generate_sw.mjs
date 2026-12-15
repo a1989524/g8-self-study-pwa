@@ -74,20 +74,39 @@ const indexHtmlPath = join(DIST_DIR, 'index.html');
 const htmlCoreAssetSet = extractHtmlCoreAssets(readFileSync(indexHtmlPath, 'utf-8'));
 
 /**
+ * Heavy media directories (fairytale maps, doll layers, 600-item shop art) MUST stay out of
+ * install-time SHELL_CACHE and even skip eager activate warmup: they are cached on-demand
+ * into persistent MEDIA_CACHE (g8-media-v1) on first fetch to keep iPadOS Safari fast and
+ * well within offline storage quotas.
+ */
+const ON_DEMAND_MEDIA_DIR_RE = /^\.\/art\/(?:maps|dolls|shop)\//i;
+const NEVER_SHELL_MEDIA_RE =
+  /^(?:\.\/art\/|\.\/math-figs\/)|^\.\/[^/]+\.(?:webp|png|jpe?g|avif|gif|ico)$/i;
+
+const isOnDemandMediaAsset = (rel) => ON_DEMAND_MEDIA_DIR_RE.test(rel);
+
+/**
  * Core app shell + all boot-critical scripts, modulepreload static chunks, and stylesheets
  * referenced by dist/index.html belong in the install-time SHELL_CACHE so offline cold-start
- * never hits 503 on static imports. Lazy views, KaTeX, fonts, and images live in MEDIA_CACHE.
+ * never hits 503 on static imports. Lazy views, deep subject chunks, KaTeX, fonts, and all
+ * art/images (including public/art/maps/*, dolls/*, shop/* WebPs) live in MEDIA_CACHE.
  */
-const isCoreShellAsset = (rel) =>
-  rel === './index.html' ||
-  rel === './manifest.webmanifest' ||
-  htmlCoreAssetSet.has(rel) ||
-  /^\.\/assets\/index-[^/]+\.(?:js|css)$/.test(rel) ||
-  /^\.\/assets\/vendor-react-[^/]+\.js$/.test(rel);
+const isCoreShellAsset = (rel) => {
+  if (NEVER_SHELL_MEDIA_RE.test(rel)) return false;
+  return (
+    rel === './index.html' ||
+    rel === './manifest.webmanifest' ||
+    htmlCoreAssetSet.has(rel) ||
+    /^\.\/assets\/index-[^/]+\.(?:js|css)$/.test(rel) ||
+    /^\.\/assets\/vendor-react-[^/]+\.js$/.test(rel)
+  );
+};
 
 const files = walk(DIST_DIR).sort((a, b) => a.rel.localeCompare(b.rel));
 const coreShellFiles = files.filter((f) => isCoreShellAsset(f.rel));
-const backgroundFiles = files.filter((f) => !isCoreShellAsset(f.rel));
+const nonShellFiles = files.filter((f) => !isCoreShellAsset(f.rel));
+const onDemandMediaFiles = nonShellFiles.filter((f) => isOnDemandMediaAsset(f.rel));
+const backgroundFiles = nonShellFiles.filter((f) => !isOnDemandMediaAsset(f.rel));
 
 const shellHash = createHash('sha256');
 for (const f of coreShellFiles) {
@@ -98,14 +117,16 @@ const shellCacheName = `g8-shell-${shellHash.digest('hex').slice(0, 10)}`;
 
 const corePrecacheUrls = ['./', ...coreShellFiles.map((f) => f.rel)];
 const backgroundPrecacheUrls = backgroundFiles.map((f) => f.rel);
-const validMediaUrls = backgroundPrecacheUrls;
+const onDemandMediaUrls = onDemandMediaFiles.map((f) => f.rel);
+const validMediaUrls = nonShellFiles.map((f) => f.rel);
 
 const swSource = `/* Auto-generated dual-bucket tiered offline-first Service Worker */
 const SHELL_CACHE = '${shellCacheName}';
 const MEDIA_CACHE = '${MEDIA_CACHE_NAME}';
 const CORE_PRECACHE_URLS = ${JSON.stringify(corePrecacheUrls, null, 2)};
 const VALID_MEDIA_URLS = ${JSON.stringify(validMediaUrls, null, 2)};
-const BACKGROUND_PRECACHE_URLS = VALID_MEDIA_URLS;
+const BACKGROUND_PRECACHE_URLS = ${JSON.stringify(backgroundPrecacheUrls, null, 2)};
+const ON_DEMAND_MEDIA_PREFIXES = ['./art/maps/', './art/dolls/', './art/shop/'];
 const NAV_TIMEOUT_MS = 3500;
 const WARM_BATCH_SIZE = 6;
 
@@ -143,15 +164,15 @@ async function pruneObsoleteMediaEntries() {
   }
 }
 
-async function warmBackgroundAssets() {
-  if (warmRunning) return;
-  warmRunning = true;
+async function warmMediaUrls(urls) {
+  if (!Array.isArray(urls) || urls.length === 0) return;
   try {
     const mediaCache = await caches.open(MEDIA_CACHE);
-    for (let i = 0; i < BACKGROUND_PRECACHE_URLS.length; i += WARM_BATCH_SIZE) {
-      const batch = BACKGROUND_PRECACHE_URLS.slice(i, i + WARM_BATCH_SIZE);
+    for (let i = 0; i < urls.length; i += WARM_BATCH_SIZE) {
+      const batch = urls.slice(i, i + WARM_BATCH_SIZE);
       await Promise.all(
         batch.map(async (url) => {
+          if (typeof url !== 'string' || !url) return;
           try {
             const existing = await mediaCache.match(url);
             if (existing) return;
@@ -167,9 +188,22 @@ async function warmBackgroundAssets() {
     }
   } catch (err) {
     return err;
+  }
+}
+
+async function warmBackgroundAssets() {
+  if (warmRunning) return;
+  warmRunning = true;
+  try {
+    await warmMediaUrls(BACKGROUND_PRECACHE_URLS);
   } finally {
     warmRunning = false;
   }
+}
+
+function isOnDemandMediaUrl(absUrl) {
+  const base = getScopeBase();
+  return ON_DEMAND_MEDIA_PREFIXES.some((prefix) => absUrl.startsWith(new URL(prefix, base).href));
 }
 
 async function matchFromActiveBuckets(request) {
@@ -236,6 +270,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'WARM_CACHE') {
     event.waitUntil(warmBackgroundAssets());
+  } else if (event.data && event.data.type === 'WARM_URLS' && Array.isArray(event.data.urls)) {
+    event.waitUntil(warmMediaUrls(event.data.urls));
   } else if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
@@ -294,7 +330,10 @@ self.addEventListener('fetch', (event) => {
         .then((res) => {
           if (res && res.status === 200 && res.type === 'basic') {
             const copy = res.clone();
-            const targetBucket = getCoreUrlSet().has(event.request.url) ? SHELL_CACHE : MEDIA_CACHE;
+            const targetBucket =
+              !isOnDemandMediaUrl(event.request.url) && getCoreUrlSet().has(event.request.url)
+                ? SHELL_CACHE
+                : MEDIA_CACHE;
             event.waitUntil(
               caches
                 .open(targetBucket)
@@ -312,7 +351,11 @@ self.addEventListener('fetch', (event) => {
 
 writeFileSync(join(DIST_DIR, 'sw.js'), swSource, 'utf-8');
 const coreKb = (coreShellFiles.reduce((sum, f) => sum + f.size, 0) / 1024).toFixed(1);
+const warmKb = (backgroundFiles.reduce((sum, f) => sum + f.size, 0) / 1024).toFixed(1);
+const onDemandKb = (onDemandMediaFiles.reduce((sum, f) => sum + f.size, 0) / 1024).toFixed(1);
 console.log(
-  `SW_GENERATED: ${shellCacheName} core=${corePrecacheUrls.length} background=${backgroundPrecacheUrls.length} total=${corePrecacheUrls.length + backgroundPrecacheUrls.length} assets.`
+  `SW_GENERATED: ${shellCacheName} core=${corePrecacheUrls.length} background=${backgroundPrecacheUrls.length} onDemand=${onDemandMediaUrls.length} total=${corePrecacheUrls.length + validMediaUrls.length} assets.`
 );
-console.log(`SW_BUCKETS: shell=${coreKb} KB (${shellCacheName}), persistent=${MEDIA_CACHE_NAME}`);
+console.log(
+  `SW_BUCKETS: shell=${coreKb} KB (${shellCacheName}), persistent=${MEDIA_CACHE_NAME} (warm=${warmKb} KB, onDemand=${onDemandKb} KB)`
+);

@@ -38,7 +38,12 @@ import {
   type AchievementDimension,
   type AchievementProgress,
 } from '../data/achievements';
-import { DOLL_CHARACTER_BY_ID } from '../core/dollRig';
+import {
+  DOLL_CHARACTER_BY_ID,
+  equipDollLayer,
+  getDollOutfitForCharacter,
+  type DollLayerSlot,
+} from '../core/dollRig';
 import { isCabinDecorUnlocked } from '../core/rewardEngine';
 import { fireStarConfetti } from '../core/confettiCanvas';
 import {
@@ -292,6 +297,24 @@ export const StarHouse: React.FC<StarHouseProps> = ({
       return { ok: false, reason: '衣橱直购尚未连接，可前往好物商店或扭蛋机获取。' };
     },
     [onBuyWardrobeItem, onUnlockDollCharacter]
+  );
+
+  const handleEquipWardrobeFromShop = useCallback(
+    (slot: DollLayerSlot, itemId: string): { ok: boolean; reason?: string } => {
+      const targetDollId = DOLL_CHARACTER_BY_ID[localActiveDollId]
+        ? localActiveDollId
+        : 'berry';
+      const charDef = DOLL_CHARACTER_BY_ID[targetDollId]!;
+      const equipDollId = charDef.supportedSlots.includes(slot) ? targetDollId : 'berry';
+      const current = getDollOutfitForCharacter(
+        effectiveState.starCabin?.dollOutfits,
+        equipDollId
+      );
+      const next = equipDollLayer(current, itemId, slot);
+      handleUpdateDollOutfit(equipDollId, next);
+      return { ok: true };
+    },
+    [effectiveState.starCabin?.dollOutfits, handleUpdateDollOutfit, localActiveDollId]
   );
 
   const handleEquipCabinItemSynced = useCallback(
@@ -1739,14 +1762,21 @@ export const StarHouse: React.FC<StarHouseProps> = ({
         />
       )}
 
-      {/* Mounted 3/4/5-Star Gacha & Shop Modal */}
+      {/* Mounted 3/4/5-Star Gacha & 20-Category 600-Item Department Store Modal */}
       {shopModalTab !== null && (
         <CabinShopModal
           state={effectiveState}
           initialTab={shopModalTab}
+          activeDollId={localActiveDollId}
           onBuyCabinItem={onBuyCabinItem}
           onRollCabinGacha={onRollCabinGacha}
           onEquipCabinItem={handleEquipCabinItemSynced}
+          onBuyWardrobeItem={
+            onBuyWardrobeItem || onUnlockDollCharacter
+              ? handleWardrobePurchase
+              : undefined
+          }
+          onEquipWardrobeItem={handleEquipWardrobeFromShop}
           onOpenWardrobe={() => {
             if (!unlockInfo.unlocked) return;
             setShopModalTab(null);

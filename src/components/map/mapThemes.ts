@@ -1,81 +1,11 @@
 import type { QuestSubjectTab } from '../../core/types';
 import type { AppIconName } from '../../data/iconManifest';
 
-export interface ScenicShapePath {
-  kind: 'path';
-  d: string;
-  fill?: string;
-  stroke?: string;
-  strokeWidth?: number;
-  strokeDasharray?: string;
-  opacity?: number;
+export interface BiomePanorama {
+  imagePath: string;
+  zoneTitle: string;
+  zoneSubtitle: string;
 }
-
-export interface ScenicShapeCircle {
-  kind: 'circle';
-  cx: number;
-  cy: number;
-  r: number;
-  fill?: string;
-  stroke?: string;
-  strokeWidth?: number;
-  opacity?: number;
-}
-
-export interface ScenicShapeEllipse {
-  kind: 'ellipse';
-  cx: number;
-  cy: number;
-  rx: number;
-  ry: number;
-  fill?: string;
-  stroke?: string;
-  strokeWidth?: number;
-  opacity?: number;
-  transform?: string;
-}
-
-export interface ScenicShapeRect {
-  kind: 'rect';
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  rx?: number;
-  fill?: string;
-  stroke?: string;
-  strokeWidth?: number;
-  opacity?: number;
-}
-
-export interface ScenicShapePolygon {
-  kind: 'polygon';
-  points: string;
-  fill?: string;
-  stroke?: string;
-  strokeWidth?: number;
-  opacity?: number;
-}
-
-export interface ScenicShapeLine {
-  kind: 'line';
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  stroke: string;
-  strokeWidth?: number;
-  strokeDasharray?: string;
-  opacity?: number;
-}
-
-export type ScenicShape =
-  | ScenicShapePath
-  | ScenicShapeCircle
-  | ScenicShapeEllipse
-  | ScenicShapeRect
-  | ScenicShapePolygon
-  | ScenicShapeLine;
 
 export interface FairytaleMapTheme {
   subject: QuestSubjectTab;
@@ -109,6 +39,10 @@ export interface FairytaleMapTheme {
   bannerBg: string;
   bannerBorder: string;
   bannerInk: string;
+  biomePanoramas: readonly BiomePanorama[];
+  landmarkImage: string;
+  bossCastleImage: string;
+  shrineImage: string;
 }
 
 export const FAIRYTALE_MAP_THEMES: Record<QuestSubjectTab, FairytaleMapTheme> = {
@@ -150,6 +84,21 @@ export const FAIRYTALE_MAP_THEMES: Record<QuestSubjectTab, FairytaleMapTheme> = 
     bannerBg: 'rgba(240, 253, 250, 0.92)',
     bannerBorder: '#5EEAD4',
     bannerInk: '#115E59',
+    biomePanoramas: [
+      {
+        imagePath: './art/maps/bio-1.webp',
+        zoneTitle: '翡翠蘑菇生命森林',
+        zoneSubtitle: '古木树冠、蘑菇秘屋与森林微生态',
+      },
+      {
+        imagePath: './art/maps/bio-2.webp',
+        zoneTitle: '萤火水镜珊瑚花园',
+        zoneSubtitle: '镜湖萤火、碧水珊瑚与灵动生命湾',
+      },
+    ],
+    landmarkImage: './art/maps/landmark-bio.webp',
+    bossCastleImage: './art/maps/landmark-boss.webp',
+    shrineImage: './art/maps/landmark-shrine.webp',
   },
   geo: {
     subject: 'geo',
@@ -190,6 +139,21 @@ export const FAIRYTALE_MAP_THEMES: Record<QuestSubjectTab, FairytaleMapTheme> = 
     bannerBg: 'rgba(240, 249, 255, 0.92)',
     bannerBorder: '#7DD3FC',
     bannerInk: '#075985',
+    biomePanoramas: [
+      {
+        imagePath: './art/maps/geo-1.webp',
+        zoneTitle: '雪山梯田海滨灯塔',
+        zoneSubtitle: '雪峰云海、层叠梯田与海岸引航灯',
+      },
+      {
+        imagePath: './art/maps/geo-2.webp',
+        zoneTitle: '极光冰川热带珊瑚岛',
+        zoneSubtitle: '寒带极光、冰川奇景与碧海珊瑚岛',
+      },
+    ],
+    landmarkImage: './art/maps/landmark-geo.webp',
+    bossCastleImage: './art/maps/landmark-boss.webp',
+    shrineImage: './art/maps/landmark-shrine.webp',
   },
   history: {
     subject: 'history',
@@ -232,6 +196,26 @@ export const FAIRYTALE_MAP_THEMES: Record<QuestSubjectTab, FairytaleMapTheme> = 
     bannerBg: 'rgba(255, 247, 237, 0.93)',
     bannerBorder: '#FDBA74',
     bannerInk: '#7C2D12',
+    biomePanoramas: [
+      {
+        imagePath: './art/maps/history-1.webp',
+        zoneTitle: '虎门海港蒸汽钟楼',
+        zoneSubtitle: '潮声港湾、蒸汽钟塔与近代启航地',
+      },
+      {
+        imagePath: './art/maps/history-2.webp',
+        zoneTitle: '南湖红船雪山灯城',
+        zoneSubtitle: '烟雨画舫、雪峰长路与星火灯城',
+      },
+      {
+        imagePath: './art/maps/history-3.webp',
+        zoneTitle: '运河古镇灯影画桥',
+        zoneSubtitle: '石拱古桥、运河长卷与万家灯影',
+      },
+    ],
+    landmarkImage: './art/maps/landmark-history.webp',
+    bossCastleImage: './art/maps/landmark-boss.webp',
+    shrineImage: './art/maps/landmark-shrine.webp',
   },
   physics: {
     subject: 'physics',
@@ -272,6 +256,26 @@ export const FAIRYTALE_MAP_THEMES: Record<QuestSubjectTab, FairytaleMapTheme> = 
     bannerBg: 'rgba(239, 246, 255, 0.93)',
     bannerBorder: '#93C5FD',
     bannerInk: '#1E3A8A',
+    biomePanoramas: [
+      {
+        imagePath: './art/maps/physics-1.webp',
+        zoneTitle: '风车音律冰雪温泉',
+        zoneSubtitle: '律动风车、声波铃廊与物态温泉谷',
+      },
+      {
+        imagePath: './art/maps/physics-2.webp',
+        zoneTitle: '彩虹灯塔星空天文台',
+        zoneSubtitle: '折射虹桥、光学灯塔与穹顶星台',
+      },
+      {
+        imagePath: './art/maps/physics-3.webp',
+        zoneTitle: '极光浮空星钟工坊',
+        zoneSubtitle: '极光天幕、精密齿轮与浮空星钟',
+      },
+    ],
+    landmarkImage: './art/maps/landmark-physics.webp',
+    bossCastleImage: './art/maps/landmark-boss.webp',
+    shrineImage: './art/maps/landmark-shrine.webp',
   },
   english: {
     subject: 'english',
@@ -311,6 +315,21 @@ export const FAIRYTALE_MAP_THEMES: Record<QuestSubjectTab, FairytaleMapTheme> = 
     bannerBg: 'rgba(245, 243, 255, 0.93)',
     bannerBorder: '#C4B5FD',
     bannerInk: '#5B21B6',
+    biomePanoramas: [
+      {
+        imagePath: './art/maps/english-1.webp',
+        zoneTitle: '英伦童话星语小镇',
+        zoneSubtitle: '尖顶钟楼、热气球天际与英伦书街',
+      },
+      {
+        imagePath: './art/maps/english-2.webp',
+        zoneTitle: '海滨摩天轮甜品集市',
+        zoneSubtitle: '星光摩天轮、海风木栈道与甜品集市',
+      },
+    ],
+    landmarkImage: './art/maps/landmark-english.webp',
+    bossCastleImage: './art/maps/landmark-boss.webp',
+    shrineImage: './art/maps/landmark-shrine.webp',
   },
   chinese: {
     subject: 'chinese',
@@ -350,6 +369,26 @@ export const FAIRYTALE_MAP_THEMES: Record<QuestSubjectTab, FairytaleMapTheme> = 
     bannerBg: 'rgba(255, 251, 235, 0.93)',
     bannerBorder: '#FCD34D',
     bannerInk: '#92400E',
+    biomePanoramas: [
+      {
+        imagePath: './art/maps/chinese-1.webp',
+        zoneTitle: '江南烟雨墨亭',
+        zoneSubtitle: '青绿画桥、孤舟灯影与水墨诗亭',
+      },
+      {
+        imagePath: './art/maps/chinese-2.webp',
+        zoneTitle: '大漠丝路昆虫花园',
+        zoneSubtitle: '金沙丝路、萤火草木与田野观察园',
+      },
+      {
+        imagePath: './art/maps/chinese-3.webp',
+        zoneTitle: '竹林红灯书院',
+        zoneSubtitle: '修竹青径、朱灯飞檐与朗朗书声',
+      },
+    ],
+    landmarkImage: './art/maps/landmark-chinese.webp',
+    bossCastleImage: './art/maps/landmark-boss.webp',
+    shrineImage: './art/maps/landmark-shrine.webp',
   },
   math: {
     subject: 'math',
@@ -389,6 +428,26 @@ export const FAIRYTALE_MAP_THEMES: Record<QuestSubjectTab, FairytaleMapTheme> = 
     bannerBg: 'rgba(238, 242, 255, 0.93)',
     bannerBorder: '#A5B4FC',
     bannerInk: '#1E3A8A',
+    biomePanoramas: [
+      {
+        imagePath: './art/maps/math-1.webp',
+        zoneTitle: '几何浮空水晶岛',
+        zoneSubtitle: '浮空虹桥、多面棱晶与几何奇境',
+      },
+      {
+        imagePath: './art/maps/math-2.webp',
+        zoneTitle: '星河幂次魔法塔',
+        zoneSubtitle: '璀璨星轨、黄金螺旋与幂次高塔',
+      },
+      {
+        imagePath: './art/maps/math-3.webp',
+        zoneTitle: '翡翠迷宫折纸云桥',
+        zoneSubtitle: '翡翠庭园、对称折纸与云端数桥',
+      },
+    ],
+    landmarkImage: './art/maps/landmark-math.webp',
+    bossCastleImage: './art/maps/landmark-boss.webp',
+    shrineImage: './art/maps/landmark-shrine.webp',
   },
 };
 
@@ -406,334 +465,20 @@ export function getFairytaleMapTheme(subject: QuestSubjectTab): FairytaleMapThem
   return FAIRYTALE_MAP_THEMES[subject];
 }
 
-function buildWaveHillPath(
-  width: number,
-  height: number,
-  baseY: number,
-  amp: number,
-  period: number,
-  phase: number
-): string {
-  const step = Math.max(90, Math.round(period / 2));
-  const parts: string[] = [`M 0 ${height}`, `L 0 ${Math.round(baseY)}`];
-  let x = 0;
-  let toggle = 0;
-  while (x < width + step) {
-    const nextX = x + step;
-    const ctrlX = x + step * 0.5;
-    const waveSign = toggle % 2 === 0 ? -1 : 1;
-    const ctrlY = Math.round(baseY + waveSign * amp * Math.cos(phase + toggle * 0.45));
-    const endY = Math.round(baseY + (toggle % 3 === 0 ? -amp * 0.18 : amp * 0.14));
-    parts.push(`Q ${Math.round(ctrlX)} ${ctrlY}, ${Math.round(nextX)} ${endY}`);
-    x = nextX;
-    toggle += 1;
-  }
-  parts.push(`L ${Math.round(width + step)} ${height}`, 'Z');
-  return parts.join(' ');
-}
-
-function buildRiverRibbonPath(width: number, baseY: number): string {
-  const step = 220;
-  const parts: string[] = [`M -40 ${Math.round(baseY)}`];
-  let x = -40;
-  let idx = 0;
-  while (x < width + step) {
-    const nextX = x + step;
-    const midX = x + step / 2;
-    const dy = idx % 2 === 0 ? -14 : 14;
-    parts.push(`Q ${Math.round(midX)} ${Math.round(baseY + dy)}, ${Math.round(nextX)} ${Math.round(baseY)}`);
-    x = nextX;
-    idx += 1;
-  }
-  return parts.join(' ');
-}
-
-function buildGearPath(cx: number, cy: number, outerR: number, innerR: number, teeth: number): string {
-  const pts: string[] = [];
-  const totalSteps = teeth * 4;
-  for (let i = 0; i < totalSteps; i++) {
-    const angle = (i / totalSteps) * Math.PI * 2;
-    const r = i % 4 === 0 || i % 4 === 1 ? outerR : innerR;
-    const px = cx + Math.cos(angle) * r;
-    const py = cy + Math.sin(angle) * r;
-    pts.push(`${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`);
-  }
-  pts.push('Z');
-  return pts.join(' ');
-}
-
-function buildSubjectLandmarks(
-  subject: QuestSubjectTab,
+export function getBiomeForChapter(
   theme: FairytaleMapTheme,
-  width: number,
-  height: number
-): ScenicShape[] {
-  const shapes: ScenicShape[] = [];
-  const horizonY = Math.round(height * 0.56);
-  const stride = 420;
-  const count = Math.max(3, Math.ceil(width / stride) + 1);
-
-  for (let i = 0; i < count; i++) {
-    const ox = 110 + i * stride;
-    const variant = i % 3;
-
-    switch (subject) {
-      case 'bio': {
-        // Tree canopies + fairytale mushroom cottage + stream glints
-        const tx = ox;
-        const ty = horizonY + 18;
-        shapes.push(
-          { kind: 'rect', x: tx - 6, y: ty - 34, width: 12, height: 38, rx: 4, fill: theme.landmarkSecondary, opacity: 0.45 },
-          { kind: 'circle', cx: tx, cy: ty - 50, r: 28, fill: theme.landmarkPrimary, opacity: 0.42 },
-          { kind: 'circle', cx: tx - 20, cy: ty - 36, r: 20, fill: theme.landmarkPrimary, opacity: 0.36 },
-          { kind: 'circle', cx: tx + 21, cy: ty - 34, r: 19, fill: theme.landmarkSecondary, opacity: 0.35 }
-        );
-        // Mushroom house
-        const mx = ox + 175;
-        const my = horizonY + 46;
-        shapes.push(
-          { kind: 'rect', x: mx - 14, y: my - 26, width: 28, height: 28, rx: 6, fill: '#FEF3C7', opacity: 0.72 },
-          { kind: 'path', d: `M ${mx - 28} ${my - 22} Q ${mx} ${my - 60}, ${mx + 28} ${my - 22} Z`, fill: theme.landmarkAccent, opacity: 0.48 },
-          { kind: 'circle', cx: mx - 10, cy: my - 34, r: 4, fill: '#FFFFFF', opacity: 0.75 },
-          { kind: 'circle', cx: mx + 8, cy: my - 37, r: 3.5, fill: '#FFFFFF', opacity: 0.75 },
-          { kind: 'rect', x: mx - 5, y: my - 13, width: 10, height: 15, rx: 5, fill: theme.landmarkSecondary, opacity: 0.55 }
-        );
-        // Firefly glow dot
-        shapes.push({
-          kind: 'circle',
-          cx: ox + 290,
-          cy: 64 + variant * 18,
-          r: 4.5,
-          fill: '#FDE68A',
-          opacity: 0.75,
-        });
-        break;
-      }
-
-      case 'geo': {
-        // Snow-capped peaks + lighthouse + floating cloud ship
-        const px = ox + 10;
-        const py = horizonY + 24;
-        shapes.push(
-          { kind: 'polygon', points: `${px - 56},${py} ${px},${py - 84} ${px + 56},${py}`, fill: theme.landmarkPrimary, opacity: 0.34 },
-          { kind: 'polygon', points: `${px - 17},${py - 58} ${px},${py - 84} ${px + 18},${py - 56} ${px + 5},${py - 63} ${px - 6},${py - 55}`, fill: '#FFFFFF', opacity: 0.78 }
-        );
-        // Lighthouse
-        const lx = ox + 190;
-        const ly = horizonY + 34;
-        shapes.push(
-          { kind: 'polygon', points: `${lx - 11},${ly} ${lx - 6},${ly - 54} ${lx + 6},${ly - 54} ${lx + 11},${ly}`, fill: theme.landmarkSecondary, opacity: 0.42 },
-          { kind: 'rect', x: lx - 8, y: ly - 63, width: 16, height: 10, rx: 3, fill: theme.landmarkAccent, opacity: 0.65 },
-          { kind: 'polygon', points: `${lx + 8},${ly - 58} ${lx + 72},${ly - 76} ${lx + 72},${ly - 42}`, fill: '#FDE68A', opacity: 0.25 }
-        );
-        // Cloud ship in upper sky
-        const cx = ox + 290;
-        const cy = 62 + variant * 14;
-        shapes.push(
-          { kind: 'path', d: `M ${cx - 22} ${cy} Q ${cx} ${cy + 14}, ${cx + 22} ${cy} Z`, fill: theme.landmarkSecondary, opacity: 0.42 },
-          { kind: 'path', d: `M ${cx - 2} ${cy - 2} L ${cx - 2} ${cy - 26} Q ${cx + 16} ${cy - 15}, ${cx - 2} ${cy - 4} Z`, fill: '#FFFFFF', opacity: 0.8 },
-          { kind: 'ellipse', cx: cx - 10, cy: cy + 7, rx: 22, ry: 8, fill: '#FFFFFF', opacity: 0.68 },
-          { kind: 'ellipse', cx: cx + 14, cy: cy + 8, rx: 18, ry: 7, fill: '#FFFFFF', opacity: 0.64 }
-        );
-        break;
-      }
-
-      case 'history': {
-        // Great Wall watchtower + ramparts + ancient scroll silhouette
-        const wx = ox;
-        const wy = horizonY + 26;
-        shapes.push(
-          { kind: 'path', d: `M ${wx - 68} ${wy + 4} Q ${wx - 20} ${wy - 16}, ${wx + 74} ${wy - 2} L ${wx + 74} ${wy + 16} L ${wx - 68} ${wy + 16} Z`, fill: theme.landmarkPrimary, opacity: 0.34 },
-          { kind: 'rect', x: wx - 22, y: wy - 44, width: 44, height: 44, rx: 3, fill: theme.landmarkSecondary, opacity: 0.4 },
-          { kind: 'rect', x: wx - 25, y: wy - 51, width: 10, height: 8, rx: 1, fill: theme.landmarkSecondary, opacity: 0.46 },
-          { kind: 'rect', x: wx - 5, y: wy - 51, width: 10, height: 8, rx: 1, fill: theme.landmarkSecondary, opacity: 0.46 },
-          { kind: 'rect', x: wx + 15, y: wy - 51, width: 10, height: 8, rx: 1, fill: theme.landmarkSecondary, opacity: 0.46 },
-          { kind: 'rect', x: wx - 6, y: wy - 20, width: 12, height: 20, rx: 6, fill: '#FEF3C7', opacity: 0.55 }
-        );
-        // Floating parchment scroll motif + ancient post-road lantern milepost
-        const sx = ox + 215;
-        const sy = 64 + variant * 14;
-        shapes.push(
-          { kind: 'rect', x: sx - 32, y: sy - 11, width: 64, height: 22, rx: 4, fill: '#FEF3C7', stroke: theme.landmarkPrimary, strokeWidth: 1.5, opacity: 0.58 },
-          { kind: 'rect', x: sx - 36, y: sy - 15, width: 7, height: 30, rx: 3, fill: theme.landmarkSecondary, opacity: 0.52 },
-          { kind: 'rect', x: sx + 29, y: sy - 15, width: 7, height: 30, rx: 3, fill: theme.landmarkSecondary, opacity: 0.52 },
-          { kind: 'line', x1: sx - 18, y1: sy - 3, x2: sx + 18, y2: sy - 3, stroke: theme.landmarkPrimary, strokeWidth: 1.4, opacity: 0.45 },
-          { kind: 'line', x1: sx - 14, y1: sy + 4, x2: sx + 14, y2: sy + 4, stroke: theme.landmarkPrimary, strokeWidth: 1.4, opacity: 0.45 },
-          // Post-road lantern milepost along the trail horizon
-          { kind: 'rect', x: ox + 306, y: horizonY + 10, width: 6, height: 26, rx: 2, fill: theme.landmarkSecondary, opacity: 0.44 },
-          { kind: 'circle', cx: ox + 309, cy: horizonY + 8, r: 6, fill: '#F59E0B', opacity: 0.52 }
-        );
-        break;
-      }
-
-      case 'physics': {
-        // Interlocking gears + astronomical observatory dome + star orbit
-        const gx = ox + 12;
-        const gy = horizonY + 12;
-        shapes.push(
-          { kind: 'path', d: buildGearPath(gx, gy - 26, 26, 20, 8), fill: theme.landmarkPrimary, opacity: 0.34 },
-          { kind: 'circle', cx: gx, cy: gy - 26, r: 9, fill: theme.skyMid, opacity: 0.8 },
-          { kind: 'path', d: buildGearPath(gx + 34, gy - 8, 16, 12, 6), fill: theme.landmarkSecondary, opacity: 0.32 },
-          { kind: 'circle', cx: gx + 34, cy: gy - 8, r: 5, fill: theme.skyMid, opacity: 0.8 }
-        );
-        // Observatory dome
-        const dx = ox + 195;
-        const dy = horizonY + 30;
-        shapes.push(
-          { kind: 'path', d: `M ${dx - 32} ${dy} A 32 32 0 0 1 ${dx + 32} ${dy} Z`, fill: theme.landmarkPrimary, opacity: 0.38 },
-          { kind: 'rect', x: dx - 36, y: dy, width: 72, height: 14, rx: 4, fill: theme.landmarkSecondary, opacity: 0.4 },
-          { kind: 'line', x1: dx + 8, y1: dy - 22, x2: dx + 34, y2: dy - 42, stroke: theme.landmarkSecondary, strokeWidth: 4, opacity: 0.45 }
-        );
-        // Star orbit ellipse in upper sky
-        const ex = ox + 290;
-        const ey = 66 + variant * 12;
-        shapes.push(
-          {
-            kind: 'ellipse',
-            cx: ex,
-            cy: ey,
-            rx: 42,
-            ry: 13,
-            fill: 'none',
-            stroke: theme.landmarkAccent,
-            strokeWidth: 1.6,
-            opacity: 0.42,
-            transform: `rotate(-14 ${ex} ${ey})`,
-          },
-          { kind: 'circle', cx: ex, cy: ey, r: 6, fill: theme.landmarkAccent, opacity: 0.45 },
-          { kind: 'circle', cx: ex + 34, cy: ey - 8, r: 3.5, fill: '#F59E0B', opacity: 0.72 }
-        );
-        break;
-      }
-
-      case 'english': {
-        // Hot air balloon + clock tower + pastel rainbow arc
-        const bx = ox + 14;
-        const by = 68 + variant * 16;
-        shapes.push(
-          { kind: 'circle', cx: bx, cy: by, r: 22, fill: theme.landmarkAccent, opacity: 0.42 },
-          { kind: 'ellipse', cx: bx, cy: by, rx: 10, ry: 22, fill: '#FFFFFF', opacity: 0.35 },
-          { kind: 'line', x1: bx - 7, y1: by + 20, x2: bx - 5, y2: by + 31, stroke: theme.landmarkSecondary, strokeWidth: 1.4, opacity: 0.5 },
-          { kind: 'line', x1: bx + 7, y1: by + 20, x2: bx + 5, y2: by + 31, stroke: theme.landmarkSecondary, strokeWidth: 1.4, opacity: 0.5 },
-          { kind: 'rect', x: bx - 7, y: by + 31, width: 14, height: 10, rx: 3, fill: theme.landmarkSecondary, opacity: 0.5 }
-        );
-        // Pointed clock tower silhouette
-        const tx = ox + 185;
-        const ty = horizonY + 34;
-        shapes.push(
-          { kind: 'rect', x: tx - 14, y: ty - 56, width: 28, height: 56, rx: 3, fill: theme.landmarkPrimary, opacity: 0.38 },
-          { kind: 'polygon', points: `${tx - 18},${ty - 56} ${tx},${ty - 86} ${tx + 18},${ty - 56}`, fill: theme.landmarkSecondary, opacity: 0.45 },
-          { kind: 'circle', cx: tx, cy: ty - 38, r: 7, fill: '#FFFFFF', opacity: 0.78 }
-        );
-        // Soft pastel rainbow arc
-        const rx = ox + 285;
-        const ry = horizonY + 18;
-        shapes.push(
-          { kind: 'path', d: `M ${rx - 52} ${ry} A 52 52 0 0 1 ${rx + 52} ${ry}`, fill: 'none', stroke: '#F472B6', strokeWidth: 5, opacity: 0.24 },
-          { kind: 'path', d: `M ${rx - 44} ${ry} A 44 44 0 0 1 ${rx + 44} ${ry}`, fill: 'none', stroke: '#FBBF24', strokeWidth: 5, opacity: 0.24 },
-          { kind: 'path', d: `M ${rx - 36} ${ry} A 36 36 0 0 1 ${rx + 36} ${ry}`, fill: 'none', stroke: '#60A5FA', strokeWidth: 5, opacity: 0.24 }
-        );
-        break;
-      }
-
-      case 'chinese': {
-        // Traditional poetry pavilion (flying eaves) + bamboo silhouettes + ink cloud
-        const px = ox + 16;
-        const py = horizonY + 26;
-        shapes.push(
-          { kind: 'rect', x: px - 24, y: py - 6, width: 48, height: 8, rx: 2, fill: theme.landmarkSecondary, opacity: 0.42 },
-          { kind: 'rect', x: px - 17, y: py - 30, width: 4, height: 24, fill: theme.landmarkSecondary, opacity: 0.46 },
-          { kind: 'rect', x: px + 13, y: py - 30, width: 4, height: 24, fill: theme.landmarkSecondary, opacity: 0.46 },
-          { kind: 'path', d: `M ${px - 34} ${py - 28} Q ${px} ${py - 44}, ${px + 34} ${py - 28} Q ${px} ${py - 32}, ${px - 34} ${py - 28} Z`, fill: theme.landmarkPrimary, opacity: 0.52 },
-          { kind: 'path', d: `M ${px - 22} ${py - 40} Q ${px} ${py - 56}, ${px + 22} ${py - 40} Z`, fill: theme.landmarkAccent, opacity: 0.45 }
-        );
-        // Bamboo stalks & leaves
-        const bx = ox + 188;
-        const by = horizonY + 42;
-        shapes.push(
-          { kind: 'line', x1: bx, y1: by, x2: bx - 4, y2: by - 66, stroke: theme.landmarkSecondary, strokeWidth: 3.2, opacity: 0.45 },
-          { kind: 'line', x1: bx + 14, y1: by, x2: bx + 18, y2: by - 54, stroke: theme.landmarkPrimary, strokeWidth: 2.8, opacity: 0.42 },
-          { kind: 'ellipse', cx: bx - 14, cy: by - 46, rx: 11, ry: 3.5, fill: theme.landmarkPrimary, opacity: 0.44, transform: `rotate(-24 ${bx - 14} ${by - 46})` },
-          { kind: 'ellipse', cx: bx + 8, cy: by - 58, rx: 10, ry: 3.2, fill: theme.landmarkPrimary, opacity: 0.44, transform: `rotate(20 ${bx + 8} ${by - 58})` },
-          { kind: 'ellipse', cx: bx + 28, cy: by - 38, rx: 10, ry: 3.2, fill: theme.landmarkSecondary, opacity: 0.4, transform: `rotate(-18 ${bx + 28} ${by - 38})` }
-        );
-        // Ink cloud scroll
-        const cx = ox + 295;
-        const cy = 66 + variant * 14;
-        shapes.push(
-          { kind: 'ellipse', cx, cy, rx: 28, ry: 8, fill: '#FFFFFF', opacity: 0.72 },
-          { kind: 'ellipse', cx: cx + 18, cy: cy - 4, rx: 18, ry: 6, fill: '#FFFFFF', opacity: 0.65 }
-        );
-        break;
-      }
-
-      case 'math': {
-        // Crystal prisms + star ring + spired fairytale castle
-        const px = ox + 12;
-        const py = horizonY + 26;
-        shapes.push(
-          { kind: 'polygon', points: `${px},${py - 64} ${px + 20},${py - 20} ${px},${py + 4} ${px - 20},${py - 20}`, fill: theme.landmarkPrimary, opacity: 0.36 },
-          { kind: 'polygon', points: `${px},${py - 64} ${px + 20},${py - 20} ${px},${py - 16}`, fill: '#FFFFFF', opacity: 0.32 },
-          { kind: 'polygon', points: `${px + 26},${py - 36} ${px + 38},${py - 10} ${px + 26},${py + 6} ${px + 14},${py - 10}`, fill: theme.landmarkAccent, opacity: 0.34 }
-        );
-        // Fairytale spired castle
-        const cx = ox + 195;
-        const cy = horizonY + 30;
-        shapes.push(
-          { kind: 'rect', x: cx - 28, y: cy - 36, width: 56, height: 36, rx: 3, fill: theme.landmarkPrimary, opacity: 0.38 },
-          { kind: 'rect', x: cx - 10, y: cy - 58, width: 20, height: 58, rx: 2, fill: theme.landmarkSecondary, opacity: 0.42 },
-          { kind: 'polygon', points: `${cx - 14},${cy - 58} ${cx},${cy - 84} ${cx + 14},${cy - 58}`, fill: theme.landmarkAccent, opacity: 0.48 },
-          { kind: 'polygon', points: `${cx - 32},${cy - 36} ${cx - 22},${cy - 54} ${cx - 12},${cy - 36}`, fill: theme.landmarkSecondary, opacity: 0.44 },
-          { kind: 'polygon', points: `${cx + 12},${cy - 36} ${cx + 22},${cy - 54} ${cx + 32},${cy - 36}`, fill: theme.landmarkSecondary, opacity: 0.44 }
-        );
-        // Golden star ring in upper sky
-        const sx = ox + 300;
-        const sy = 64 + variant * 14;
-        shapes.push(
-          { kind: 'circle', cx: sx, cy: sy, r: 9, fill: theme.landmarkAccent, opacity: 0.42 },
-          {
-            kind: 'ellipse',
-            cx: sx,
-            cy: sy,
-            rx: 26,
-            ry: 7,
-            fill: 'none',
-            stroke: theme.landmarkAccent,
-            strokeWidth: 2,
-            opacity: 0.55,
-            transform: `rotate(-18 ${sx} ${sy})`,
-          }
-        );
-        break;
-      }
-    }
+  chapterIndex: number,
+  totalChapters: number
+): { biome: BiomePanorama; biomeIndex: number } {
+  const count = theme.biomePanoramas.length;
+  if (count <= 1) {
+    return { biome: theme.biomePanoramas[0]!, biomeIndex: 0 };
   }
-
-  return shapes;
-}
-
-export interface RealmScenicBackdrop {
-  farHillPath: string;
-  midHillPath: string;
-  nearHillPath: string;
-  riverPath: string;
-  landmarks: ScenicShape[];
-}
-
-export function buildRealmScenicBackdrop(
-  subject: QuestSubjectTab,
-  width: number,
-  height: number
-): RealmScenicBackdrop {
-  const theme = getFairytaleMapTheme(subject);
-  const safeW = Math.max(800, width);
-  const safeH = Math.max(360, height);
-
+  const safeTotal = Math.max(1, totalChapters);
+  const safeIdx = Math.max(0, chapterIndex);
+  const biomeIndex = Math.min(count - 1, Math.floor((safeIdx * count) / safeTotal));
   return {
-    farHillPath: buildWaveHillPath(safeW, safeH, safeH * 0.52, 34, 420, 0.3),
-    midHillPath: buildWaveHillPath(safeW, safeH, safeH * 0.66, 28, 340, 1.4),
-    nearHillPath: buildWaveHillPath(safeW, safeH, safeH * 0.81, 22, 290, 2.6),
-    riverPath: buildRiverRibbonPath(safeW, safeH * 0.78),
-    landmarks: buildSubjectLandmarks(subject, theme, safeW, safeH),
+    biome: theme.biomePanoramas[biomeIndex] ?? theme.biomePanoramas[0]!,
+    biomeIndex,
   };
 }

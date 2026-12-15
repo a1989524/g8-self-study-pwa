@@ -29,6 +29,12 @@ import type {
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
+function createFastTestState(now?: Date) {
+  const s = createInitialState(now);
+  s.settings.minPageDwellSec = 0;
+  return s;
+}
+
 function setInputValue(input: HTMLInputElement, value: string): void {
   const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
   valueSetter.call(input, value);
@@ -90,6 +96,33 @@ function fillCurrentBioGeoChallengeDraft(container: HTMLElement, qId: string): v
     act(() => {
       setInputValue(input!, fq.accepted[0]!);
     });
+    return;
+  }
+
+  if (q.kind === 'history_hunt') {
+    const startBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-hist-start"]');
+    if (startBtn) {
+      act(() => {
+        startBtn.click();
+      });
+    }
+    const foundBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-hist-found"]');
+    if (foundBtn) {
+      act(() => {
+        foundBtn.click();
+      });
+    }
+    const huntOpts = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-testid="challenge-history-trap"] .option-btn')
+    );
+    expect(huntOpts.length, `Expected 2 history_hunt options for ${q.id}`).toBe(2);
+    const rightOpt =
+      huntOpts.find((b) => b.textContent?.includes(q.keyFact)) ??
+      huntOpts.find((b) => !b.textContent?.includes('无关'));
+    expect(rightOpt, `Expected right history_hunt option for ${q.id}`).toBeDefined();
+    act(() => {
+      rightOpt!.click();
+    });
   }
 }
 
@@ -115,6 +148,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
   beforeEach(() => {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
+    saveState(createFastTestState());
     container = document.createElement('div');
     document.body.appendChild(container);
   });
@@ -337,7 +371,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(occIdx).toBeGreaterThanOrEqual(0);
     const occQ = QUESTION_BY_ID[bioLevel2.questionIds[occIdx]!] as OcclusionQuestion;
 
-    const state = createInitialState(new Date('2026-12-14T09:00:00+08:00'));
+    const state = createFastTestState(new Date('2026-12-14T09:00:00+08:00'));
     const root = createRoot(container);
     act(() => {
       root.render(
@@ -645,7 +679,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
 
   it('5. 孩子端 StarHouse 仅可申请兑现（0 扣币、无核销按钮）+ 错码拦截 + 忘码安全重置不删记录 + ParentCenter 批准核销', async () => {
     // Seed state with sufficient stars/coins, custom PIN '8848', and an existing cleared level
-    const seeded = createInitialState(new Date('2026-12-14T09:00:00+08:00'));
+    const seeded = createFastTestState(new Date('2026-12-14T09:00:00+08:00'));
     seeded.wallet = { coins: 60, goldStars: 5, lifetimeCoins: 60, lifetimeStars: 5 };
     seeded.parentPinHash = hashParentPin('8848');
     seeded.levelProgress = {
@@ -671,7 +705,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     const starHouse = await waitForEl(container, '[data-testid="star-house"]');
     expect(starHouse).not.toBeNull();
     expect(starHouse!.querySelectorAll('[data-testid^="mastery-ring-"]').length).toBe(7);
-    expect(starHouse!.textContent).toContain('326 个微关');
+    expect(starHouse!.textContent).toContain('508 个微关');
 
     // Child view must have ZERO direct redeem / delete / shield buttons
     const childBtnTexts = Array.from(starHouse!.querySelectorAll('button')).map((b) => b.textContent ?? '');
@@ -874,7 +908,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       questionIds: [sheWord.id, herWord.id],
     };
 
-    const state = createInitialState(new Date('2026-12-14T09:00:00+08:00'));
+    const state = createFastTestState(new Date('2026-12-14T09:00:00+08:00'));
     const root = createRoot(container);
     act(() => {
       root.render(
@@ -943,7 +977,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
   it('8. [防复发回归] 暂停保存正规关后打完顺路复仇，原正规关 savedSession 断点与首页绿卡完好保留', async () => {
     // Seed an overdue Bio FSRS card so the Revenge Blitz banner appears alongside the paused level
     const yesterday = new Date(Date.now() - 26 * 3600 * 1000);
-    const seeded = createInitialState();
+    const seeded = createFastTestState();
     seeded.fsrsCards['BIO-12'] = scheduleQuestionReview(undefined, 'BIO-12', 'bio', 'again', yesterday);
     saveState(seeded);
 
@@ -1152,7 +1186,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
 
   it('10. 物理 POE + PhET 完整 3 步通关（physics-wl-k06）+ physicsCheckedIds 落盘 + 7 科星环 + 16 组双胞胎闪电战', async () => {
     // Enable parent free-jump to jump straight to Station 2 physics-wl-k06
-    const seeded = createInitialState();
+    const seeded = createFastTestState();
     seeded.settings.freeJumpUnlocked = true;
     saveState(seeded);
 
@@ -1315,7 +1349,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(starHouse!.querySelectorAll('[data-testid^="mastery-ring-"]').length).toBe(7);
     expect(starHouse!.querySelector('[data-testid="mastery-ring-history"]')).not.toBeNull();
     expect(starHouse!.querySelector('[data-testid="mastery-ring-physics"]')).not.toBeNull();
-    expect(starHouse!.textContent).toContain('1 / 326 个微关');
+    expect(starHouse!.textContent).toContain('1 / 508 个微关');
 
     act(() => {
       root.unmount();
@@ -1323,7 +1357,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
   });
 
   it('11. [STAR-CABIN] 互动星屋轻拍冒泡 + 白帽 0 重复扭蛋抽取与摆放 + 商店购买萌宠 + 槽位换装/卸下 + 家长 3 关防分心闸门', async () => {
-    const seeded = createInitialState(new Date('2026-12-15T09:00:00+08:00'));
+    const seeded = createFastTestState(new Date('2026-12-15T09:00:00+08:00'));
     seeded.wallet.coins = 80;
     seeded.wallet.goldStars = 2;
     seeded.wallet.gachaTokens = 1;
@@ -1473,7 +1507,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
 
   it('12. [P1-3/P2-5 回归] 三阶跳过后跳回补答自动清除 guidedSkip（恢复正常判对），且停留在整套核对页时 checkpoint 保留 draftAnswers', () => {
     const bioLevel = LEVEL_BY_ID['bio-sw-k01']!;
-    const state = createInitialState(new Date('2026-12-15T10:00:00+08:00'));
+    const state = createFastTestState(new Date('2026-12-15T10:00:00+08:00'));
     const savedSessions: Array<ReturnType<typeof loadState>['savedSession']> = [];
     const root = createRoot(container);
 

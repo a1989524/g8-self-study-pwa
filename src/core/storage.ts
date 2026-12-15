@@ -212,6 +212,7 @@ export function createInitialState(now: Date = new Date()): AppStateV1 {
       freeJumpUnlocked: false,
       dailyLevelTarget: 6,
       cabinUnlockAfterLevels: 0,
+      minPageDwellSec: 15,
     },
     wallet: {
       coins: 0,
@@ -845,6 +846,15 @@ function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
   } else {
     delete mergedSettings.eyeRestIntervalLevels;
   }
+  const rawMinDwell = mergedSettings.minPageDwellSec;
+  mergedSettings.minPageDwellSec =
+    rawMinDwell === 0 ||
+    rawMinDwell === 10 ||
+    rawMinDwell === 15 ||
+    rawMinDwell === 20 ||
+    rawMinDwell === 30
+      ? rawMinDwell
+      : 15;
 
   const rawWallet: Record<string, unknown> = isPlainObject(parsed.wallet) ? parsed.wallet : {};
   const hasRawGacha = Object.prototype.hasOwnProperty.call(rawWallet, 'gachaTokens');

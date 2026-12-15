@@ -361,6 +361,8 @@ export interface AppSettings {
   cabinDailySoftLimitMins?: 0 | 10 | 15 | 20;
   /** Optional eye-rest reminder interval measured in cleared levels */
   eyeRestIntervalLevels?: 3 | 4;
+  /** Minimum dwell seconds before turning pages on knowledge & quiz screens (default: 15) */
+  minPageDwellSec?: 0 | 10 | 15 | 20 | 30;
 }
 
 export type QuestSubjectTab =

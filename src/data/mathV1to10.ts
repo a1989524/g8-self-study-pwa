@@ -1165,13 +1165,13 @@ export const MATH_V1_V10_OBJECTIVES: Array<ChoiceQuestion | FillQuestion> = [
     "paperCode": "V04",
     "qNo": 12,
     "chapter": "V04 · 南开仿真卷（一）",
-    "tag": "Ch18·分式方程增根求参入门(K22/K24)",
-    "prompt": "若关于 $x$ 的分式方程 $\\dfrac{x}{x - 3} = 2 + \\dfrac{m}{x - 3}$ 有增根，则 $m$ 的值为（　　）",
+    "tag": "Ch18·分式方程去分母与验根(K22)",
+    "prompt": "分式方程 $\\dfrac{2}{x - 3} = \\dfrac{1}{x - 5} + \\dfrac{1}{(x - 3)(x - 5)}$ 的解是（　　）",
     "options": [
-      "$3$",
-      "$-3$",
-      "$2$",
-      "$0$"
+      "$x = 8$",
+      "$x = 5$",
+      "$x = 3$",
+      "原方程无解"
     ],
     "answer": "A"
   },
@@ -1532,12 +1532,12 @@ export const MATH_V1_V10_OBJECTIVES: Array<ChoiceQuestion | FillQuestion> = [
     "paperCode": "V05",
     "qNo": 16,
     "chapter": "V05 · 南开仿真卷（二）",
-    "tag": "Ch18·分式方程增根求参(K22/K24)",
-    "prompt": "若关于 $x$ 的分式方程 $\\dfrac{x - 1}{x - 5} + \\dfrac{m}{5 - x} = 3$ 有增根，则 $m = $________．",
+    "tag": "Ch18·分式方程相反分母求解(K22)",
+    "prompt": "分式方程 $\\dfrac{x + 1}{x - 4} + \\dfrac{3}{4 - x} = 2$ 的解为 $x = $________．",
     "accepted": [
-      "4"
+      "6"
     ],
-    "displayAnswer": "$4$",
+    "displayAnswer": "$6$",
     "placeholder": "在草稿本算完后填最终结果（分数用 / 如 3/2，双解用“或”）"
   },
   {
@@ -1746,13 +1746,13 @@ export const MATH_V1_V10_OBJECTIVES: Array<ChoiceQuestion | FillQuestion> = [
     "paperCode": "V06",
     "qNo": 11,
     "chapter": "V06 · 南开仿真卷（三）",
-    "tag": "Ch18·分式方程解为正数求参(K24入门)",
-    "prompt": "若关于 $x$ 的分式方程 $\\dfrac{x + m}{x - 2} = 3$ 的解为正数，则 $m$ 的取值范围是（　　）",
+    "tag": "Ch18·分式方程工程提效应用题",
+    "prompt": "某工程队计划铺设一条长 $1200\\text{ m}$ 的管道，实际施工时每天铺设的长度比原计划多 $20\\%$，结果提前 $5$ 天完成任务．设原计划每天铺设管道 $x\\text{ m}$，则下列方程正确的是（　　）",
     "options": [
-      "$m > -6$",
-      "$m > -6$ 且 $m \\ne -2$",
-      "$m < 6$ 且 $m \\ne 2$",
-      "$m > 6$"
+      "$\\dfrac{1200}{1.2x} - \\dfrac{1200}{x} = 5$",
+      "$\\dfrac{1200}{x} - \\dfrac{1200}{1.2x} = 5$",
+      "$\\dfrac{1200}{x} - \\dfrac{1200}{x + 20} = 5$",
+      "$\\dfrac{1200}{x} + \\dfrac{1200}{1.2x} = 5$"
     ],
     "answer": "B"
   },
@@ -2065,13 +2065,13 @@ export const MATH_V1_V10_OBJECTIVES: Array<ChoiceQuestion | FillQuestion> = [
     "paperCode": "V07",
     "qNo": 12,
     "chapter": "V07 · 南开仿真卷（四）",
-    "tag": "Ch18·分式方程无解双情况(K24拔高选择)",
-    "prompt": "若关于 $x$ 的分式方程 $\\dfrac{mx}{x - 3} = \\dfrac{6}{x - 3} + 1$ 无解，则 $m$ 的值为（　　）",
+    "tag": "Ch18·分式方程去分母与验根判无解",
+    "prompt": "解分式方程 $\\dfrac{x}{x - 1} - \\dfrac{2}{x^2 - 1} = 1$，经去分母求解并检验后，原方程的结论是（　　）",
     "options": [
-      "$1$",
-      "$2$",
-      "$1$ 或 $2$",
-      "$1$ 或 $3$"
+      "$x = 1$",
+      "$x = -1$",
+      "原方程无解",
+      "$x = 0$"
     ],
     "answer": "C"
   },
@@ -2349,13 +2349,13 @@ export const MATH_V1_V10_OBJECTIVES: Array<ChoiceQuestion | FillQuestion> = [
     "paperCode": "V08",
     "qNo": 11,
     "chapter": "V08 · 考前全真冲刺卷（一）",
-    "tag": "Ch18·分式方程增根求参(K24)",
-    "prompt": "若关于 $x$ 的分式方程 $\\dfrac{2x - m}{x - 2} = 1 + \\dfrac{3}{x - 2}$ 有增根，则 $m$ 的值为（　　）",
+    "tag": "Ch18·分式方程行程提速应用求解",
+    "prompt": "甲、乙两地相距 $240\\text{ km}$，动车提速后的平均速度是原来普通列车的 $1.5$ 倍，行驶全程比普通列车少用 $1$ 小时．设原来普通列车的平均速度为 $x\\text{ km/h}$，则解出普通列车的平均速度为（　　）",
     "options": [
-      "$-1$",
-      "$1$",
-      "$2$",
-      "$3$"
+      "$60\\text{ km/h}$",
+      "$80\\text{ km/h}$",
+      "$100\\text{ km/h}$",
+      "$120\\text{ km/h}$"
     ],
     "answer": "B"
   },
@@ -2668,13 +2668,13 @@ export const MATH_V1_V10_OBJECTIVES: Array<ChoiceQuestion | FillQuestion> = [
     "paperCode": "V09",
     "qNo": 12,
     "chapter": "V09 · 考前全真冲刺卷（二）",
-    "tag": "Ch18·分式方程解为正数(K24)",
-    "prompt": "若关于 $x$ 的分式方程 $\\dfrac{2x - a}{x - 1} = 1$ 的解为正数，则 $a$ 的取值范围是（　　）",
+    "tag": "Ch18·分式方程去分母化简求解",
+    "prompt": "分式方程 $\\dfrac{x}{x + 2} - \\dfrac{6}{x^2 - 4} = 1$ 的解是（　　）",
     "options": [
-      "$a > 1$",
-      "$a > -1$",
-      "$a > -1$ 且 $a \\ne 0$",
-      "$a > 1$ 且 $a \\ne 2$"
+      "$x = 1$",
+      "$x = 2$",
+      "原方程无解",
+      "$x = -1$"
     ],
     "answer": "D"
   },
@@ -2967,13 +2967,13 @@ export const MATH_V1_V10_OBJECTIVES: Array<ChoiceQuestion | FillQuestion> = [
     "paperCode": "V10",
     "qNo": 12,
     "chapter": "V10 · 考前全真冲刺卷（三）",
-    "tag": "Ch18·分式方程无解双情况(K24)",
-    "prompt": "若关于 $x$ 的分式方程 $\\dfrac{kx}{x - 1} = \\dfrac{3}{x - 1} + 2$ 无解，则 $k$ 的所有可能值是（　　）",
+    "tag": "Ch18·分式方程采购单价应用求解",
+    "prompt": "某文具店用 $600$ 元购进一批笔记本，第二次进货时每本单价比第一次贵 $2$ 元，结果用 $720$ 元购进的数量与第一次相同．设第一次每本笔记本进价为 $x$ 元，则第一次每本笔记本的进价为（　　）",
     "options": [
-      "$2$",
-      "$3$",
-      "$2$ 或 $3$",
-      "$2$ 或 $5$"
+      "$8$ 元",
+      "$9$ 元",
+      "$10$ 元",
+      "$12$ 元"
     ],
     "answer": "C"
   },

@@ -1326,6 +1326,7 @@ export const App: React.FC = () => {
             soundEnabled={state.settings.soundEnabled}
             speechRate={state.settings.speechRate}
             knowledgeById={KNOWLEDGE_BY_ID}
+            minPageDwellSec={state.settings.minPageDwellSec ?? 15}
             onCardReviewed={handleCardReviewed}
             onComplete={handlePracticeComplete}
             onExit={() => setPracticeSession(null)}

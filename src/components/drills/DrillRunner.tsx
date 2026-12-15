@@ -19,6 +19,8 @@ import {
   isDraftAnswered,
 } from '../../core/batchQuiz';
 import { computeBlockCoins, detectBlindGuess } from '../../core/rewardEngine';
+import { DEFAULT_MIN_PAGE_DWELL_SEC, useDwellLock } from '../../core/useDwellLock';
+import { DwellLockBanner } from '../DwellLockBanner';
 import type {
   BatchDraftAnswer,
   BlockSessionResult,
@@ -65,6 +67,8 @@ export interface DrillRunnerProps {
   skipBlindGuess?: boolean;
   /** Optional KnowledgePoint dictionary for post-answer summary cards (non-math only) */
   knowledgeById?: Record<string, ExtendedKnowledgePoint>;
+  /** Minimum seconds before allowing forward next/submit (default: 15) */
+  minPageDwellSec?: number;
 }
 
 interface FirstRoundTelemetry {
@@ -122,6 +126,7 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
   completeLabel,
   skipBlindGuess = false,
   knowledgeById,
+  minPageDwellSec = DEFAULT_MIN_PAGE_DWELL_SEC,
 }) => {
   const [activeQueue, setActiveQueue] = useState<DrillQuestion[]>(queue);
   const [index, setIndex] = useState(0);
@@ -156,6 +161,17 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
   const currentDraft = currentQ ? drafts[currentQ.id] : undefined;
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  const getChallengeKey = useCallback(
+    (qId: string) => `drill:${isRetryRound ? 'r' : 'm'}:${qId}`,
+    [isRetryRound]
+  );
+
+  const dwellPageKey =
+    !reviewSummary && !blindGuessBlocked && currentQ
+      ? getChallengeKey(currentQ.id)
+      : null;
+  const dwell = useDwellLock(dwellPageKey, minPageDwellSec);
+
   const flushCurrentElapsed = useCallback(() => {
     const q = activeQueue[index];
     if (!q || reviewSummary || blindGuessBlocked) {
@@ -170,11 +186,30 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
   const switchToIndex = useCallback(
     (nextIdx: number) => {
       if (nextIdx < 0 || nextIdx >= activeQueue.length) return;
+      if (nextIdx > index) {
+        if (dwell.isLocked) {
+          dwell.notifyBlocked(
+            `先认真看清这道题再翻页，还需 ${dwell.remainingSec} 秒`
+          );
+          return;
+        }
+        if (minPageDwellSec > 0) {
+          const firstLockedIdx = activeQueue
+            .slice(0, nextIdx)
+            .findIndex((q) => !dwell.isKeyUnlocked(getChallengeKey(q.id)));
+          if (firstLockedIdx >= 0) {
+            const msg = `第 ${firstLockedIdx + 1} 题还需认真审题满 ${minPageDwellSec} 秒，请先完成该题再往后跳！`;
+            dwell.notifyBlocked(msg);
+            setUnansweredWarn(msg);
+            return;
+          }
+        }
+      }
       flushCurrentElapsed();
       setUnansweredWarn(null);
       setIndex(nextIdx);
     },
-    [activeQueue.length, flushCurrentElapsed]
+    [activeQueue, index, dwell, minPageDwellSec, getChallengeKey, flushCurrentElapsed]
   );
 
   const updateDraft = useCallback(
@@ -301,6 +336,25 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
   );
 
   const handleSubmitBatch = useCallback(() => {
+    if (dwell.isLocked) {
+      dwell.notifyBlocked(
+        `认真检查完本题再交卷，还需 ${dwell.remainingSec} 秒`
+      );
+      return;
+    }
+    if (minPageDwellSec > 0) {
+      const firstLockedIdx = activeQueue.findIndex(
+        (q) => !dwell.isKeyUnlocked(getChallengeKey(q.id))
+      );
+      if (firstLockedIdx >= 0) {
+        flushCurrentElapsed();
+        const msg = `第 ${firstLockedIdx + 1} 题还需认真审题满 ${minPageDwellSec} 秒才可交卷，已为你跳回该题！`;
+        setIndex(firstLockedIdx);
+        setUnansweredWarn(msg);
+        dwell.notifyBlocked(msg);
+        return;
+      }
+    }
     flushCurrentElapsed();
     const currentDrafts = draftsRef.current;
     const firstUnanswered = getFirstUnansweredIndex(activeQueue, currentDrafts);
@@ -341,7 +395,7 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
 
     reviewSummaryRef.current = summary;
     setReviewSummary(summary);
-  }, [activeQueue, flushCurrentElapsed, isRetryRound, skipBlindGuess, mode, queue.length]);
+  }, [activeQueue, dwell, minPageDwellSec, getChallengeKey, flushCurrentElapsed, isRetryRound, skipBlindGuess, mode, queue.length]);
 
   const handleUpdatePoetryWrongChars = useCallback(
     (questionId: string, wrongChars: string[]) => {
@@ -881,6 +935,17 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
           </div>
         )}
 
+        <div style={{ marginTop: 14 }}>
+          <DwellLockBanner
+            isLocked={dwell.isLocked}
+            remainingSec={dwell.remainingSec}
+            minSeconds={dwell.minSeconds}
+            progressPct={dwell.progressPct}
+            blockedNotice={dwell.blockedNotice}
+            mode="quiz"
+          />
+        </div>
+
         <div
           className="batch-action-bar"
           style={{
@@ -889,7 +954,7 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 10,
-            marginTop: 18,
+            marginTop: 10,
             paddingTop: 14,
             borderTop: '1.5px solid var(--border-soft)',
           }}
@@ -917,19 +982,23 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
               type="button"
               className="btn btn-ghost"
               data-testid="btn-next-draft"
-              disabled={index + 1 >= activeQueue.length}
+              disabled={index + 1 >= activeQueue.length || dwell.isLocked}
               onClick={() => switchToIndex(index + 1)}
             >
-              下一题 <ChevronRight size={16} />
+              {dwell.isLocked && index + 1 < activeQueue.length
+                ? `认真审题 (${dwell.remainingSec}s)`
+                : '下一题'}{' '}
+              <ChevronRight size={16} />
             </button>
 
             <button
               type="button"
               className="btn btn-primary"
               data-testid="btn-submit-batch"
+              disabled={dwell.isLocked}
               onClick={handleSubmitBatch}
             >
-              交卷对答案
+              {dwell.isLocked ? `认真审题 (${dwell.remainingSec}s)` : '交卷对答案'}
             </button>
           </div>
         </div>

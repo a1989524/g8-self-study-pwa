@@ -1,4 +1,9 @@
 import type { DollOutfitState, GachaStarTier } from './types';
+import type { WardrobeShopCategoryId } from '../data/cabinCatalogExpanded';
+import {
+  EXPANDED_DOLL_WARDROBE_ITEMS,
+  resolveWardrobeShopCategory,
+} from '../data/dollCatalogExpanded';
 
 export type DollExpression = NonNullable<DollOutfitState['expression']>;
 
@@ -352,9 +357,17 @@ export interface DollWardrobeItemDef {
   legacyItemId?: string;
   /** Primary visual swatch colors for crisp UI tags & mini cards. */
   swatchColors: readonly [string, string];
+  /** Shop department category ID among the 8 wardrobe categories. */
+  shopCategoryId?: WardrobeShopCategoryId;
+  /** Primary / secondary / accent hex palette for parameterized PaperDollRenderer variants. */
+  primaryColor?: string;
+  secondaryColor?: string;
+  accentColor?: string;
+  /** Silhouette style variant rendered by PaperDollRenderer. */
+  styleVariant?: string;
 }
 
-export const DOLL_WARDROBE_CATALOG: readonly DollWardrobeItemDef[] = [
+export const LEGACY_DOLL_WARDROBE_CATALOG: readonly DollWardrobeItemDef[] = [
   // =========================================================================
   // 1. HEADWEAR (6 items)
   // =========================================================================
@@ -901,6 +914,14 @@ export const DOLL_WARDROBE_CATALOG: readonly DollWardrobeItemDef[] = [
     acquireMode: 'achievement',
     swatchColors: ['#FDE68A', '#F472B6'],
   },
+];
+
+export const DOLL_WARDROBE_CATALOG: readonly DollWardrobeItemDef[] = [
+  ...LEGACY_DOLL_WARDROBE_CATALOG.map((item) => ({
+    ...item,
+    shopCategoryId: item.shopCategoryId ?? resolveWardrobeShopCategory(item.slot),
+  })),
+  ...EXPANDED_DOLL_WARDROBE_ITEMS,
 ];
 
 export const DOLL_WARDROBE_BY_ID: Record<string, DollWardrobeItemDef> = Object.fromEntries(

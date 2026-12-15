@@ -5,7 +5,14 @@ import { App } from '../src/App';
 import { DrillRunner } from '../src/components/drills/DrillRunner';
 import { KnowledgeHub } from '../src/components/KnowledgeHub';
 import { buildDailyReceipt } from '../src/core/rewardEngine';
-import { DRAFT_SESSION_STORAGE_KEY, STORAGE_KEY, getLocalDateKey, loadState } from '../src/core/storage';
+import {
+  DRAFT_SESSION_STORAGE_KEY,
+  STORAGE_KEY,
+  createInitialState,
+  getLocalDateKey,
+  loadState,
+  saveState,
+} from '../src/core/storage';
 import {
   ALL_KNOWLEDGE_POINTS,
   ALL_QUESTIONS,
@@ -43,6 +50,7 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
           soundEnabled: false,
           speechRate: 0.85,
           knowledgeById: KNOWLEDGE_BY_ID,
+          minPageDwellSec: 0,
           onCardReviewed: vi.fn(),
           onComplete: vi.fn(),
           onExit: vi.fn(),
@@ -216,12 +224,12 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
       );
     });
 
-    // Verify all 6 subject tabs exist with accurate V2 counts
+    // Verify all 6 subject tabs exist with accurate V3 counts
     expect(container.querySelector('[data-testid="kh-tab-bio"]')?.textContent).toContain('30点 · 260题');
     expect(container.querySelector('[data-testid="kh-tab-geo"]')?.textContent).toContain('36点 · 246题');
-    expect(container.querySelector('[data-testid="kh-tab-history"]')?.textContent).toContain('23点 · 186题');
-    expect(container.querySelector('[data-testid="kh-tab-physics"]')?.textContent).toContain('28点 · 264题');
-    expect(container.querySelector('[data-testid="kh-tab-chinese"]')?.textContent).toContain('32点 · 276题');
+    expect(container.querySelector('[data-testid="kh-tab-history"]')?.textContent).toContain('44点 · 582题');
+    expect(container.querySelector('[data-testid="kh-tab-physics"]')?.textContent).toContain('46点 · 664题');
+    expect(container.querySelector('[data-testid="kh-tab-chinese"]')?.textContent).toContain('54点 · 708题');
     expect(container.querySelector('[data-testid="kh-tab-english"]')?.textContent).toContain('12点 · 220题');
 
     const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="搜索四科知识点"]')!;
@@ -252,7 +260,7 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
     });
     expect(onStartPractice).toHaveBeenCalledTimes(1);
     const histCall = onStartPractice.mock.calls[0]?.[0];
-    expect(histCall.queue.length).toBe(10);
+    expect(histCall.queue.length).toBe(19);
     expect(histCall.queue.every((q: { subject: string }) => q.subject === 'history')).toBe(true);
 
     // Switch to Physics -> clear search -> verify formulaCard -> search "凸透镜" -> launch targeted drill
@@ -298,6 +306,9 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
     const dateKey = getLocalDateKey();
+    const seededState = createInitialState();
+    seededState.settings.minPageDwellSec = 0;
+    saveState(seededState);
     const initialState = loadState();
     const initialReceipt = buildDailyReceipt(initialState, dateKey);
     expect(initialReceipt.totalCoinsEarned).toBe(0);
@@ -420,5 +431,107 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
     container.remove();
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
+  });
+
+  it('KnowledgeHub 逐卡精读模式接入 15 秒防速点门禁（已读回看不重复锁）并预留 math 学科渲染支持', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-15T11:00:00Z'));
+
+    const mathSampleKp = {
+      id: 'SX-TEST-01',
+      subject: 'math' as const,
+      unit: '第十三章 三角形',
+      chapter: '13.1 三角形的概念',
+      section: '13.1.1 三角形三边关系',
+      order: 101,
+      title: '三角形任意两边之和大于第三边',
+      tier: 'must' as const,
+      intuition: '走直线永远比绕弯近，两条短边拼起来必须超过最长边才能围成三角形。',
+      corePoints: ['任意两边之和大于第三边', '只需验证最短两条边之和大于最长边'],
+      mnemonic: '短加短，大过长，稳围三角形。',
+      redGreenPairs: [
+        {
+          wrong: '3、4、7 可以围成三角形',
+          right: '3+4=7 只能压成一条直线，不能围成三角形',
+          why: '必须严格大于，等于时三点共线。',
+        },
+      ],
+    };
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      act(() => {
+        root.render(
+          React.createElement(KnowledgeHub, {
+            knowledgePoints: [...ALL_KNOWLEDGE_POINTS, mathSampleKp],
+            allQuestions: ALL_QUESTIONS,
+            occlusionsByDiagram: OCCLUSION_BY_DIAGRAM_ID,
+            svgByDiagram: OCCLUSION_SVGS,
+            fsrsCards: {},
+            onStartPractice: vi.fn(),
+          })
+        );
+      });
+
+      // Math tab appears dynamically when math KPs are provided
+      const mathTab = container.querySelector<HTMLButtonElement>('[data-testid="kh-tab-math"]');
+      expect(mathTab).not.toBeNull();
+      expect(mathTab?.textContent).toContain('八上数学（1点');
+
+      // Enter single-card focus reading mode on default Bio tab
+      const toggleBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-kh-focus-mode"]');
+      expect(toggleBtn).not.toBeNull();
+      act(() => {
+        toggleBtn!.click();
+      });
+
+      expect(container.querySelector('[data-testid="kh-focus-reader"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="kp-card-SW-K01"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="dwell-lock-banner"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="dwell-lock-countdown"]')?.textContent).toContain('15s');
+
+      const getNextBtn = () =>
+        container.querySelector<HTMLButtonElement>('[data-testid="btn-kh-focus-next"]')!;
+      const getPrevBtn = () =>
+        container.querySelector<HTMLButtonElement>('[data-testid="btn-kh-focus-prev"]')!;
+
+      // Locked before 15s
+      expect(getNextBtn().disabled).toBe(true);
+      act(() => {
+        vi.advanceTimersByTime(14000);
+      });
+      expect(getNextBtn().disabled).toBe(true);
+
+      // Unlocked after 15s -> advance to 2nd card
+      act(() => {
+        vi.advanceTimersByTime(1200);
+      });
+      expect(container.querySelector('[data-testid="dwell-lock-unlocked"]')).not.toBeNull();
+      expect(getNextBtn().disabled).toBe(false);
+
+      act(() => {
+        getNextBtn().click();
+      });
+      expect(container.querySelector('[data-testid="kh-focus-counter"]')?.textContent).toContain('第 2 /');
+      expect(container.querySelector('[data-testid="dwell-lock-banner"]')).not.toBeNull();
+      expect(getNextBtn().disabled).toBe(true);
+
+      // Go back to 1st card -> already read, must NOT re-lock
+      act(() => {
+        getPrevBtn().click();
+      });
+      expect(container.querySelector('[data-testid="kp-card-SW-K01"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="dwell-lock-unlocked"]')).not.toBeNull();
+      expect(getNextBtn().disabled).toBe(false);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      vi.useRealTimers();
+    }
   });
 });

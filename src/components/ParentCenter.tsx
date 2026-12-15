@@ -35,7 +35,7 @@ import {
 import { DEFAULT_PARENT_PIN, verifyParentPin } from '../core/storage';
 import { getSubjectTier, TIER_META } from '../core/tierEngine';
 import {
-  ALL_KNOWLEDGE_POINTS,
+  ALL_EXTENDED_KNOWLEDGE_POINTS,
   ALL_QUESTIONS,
   OCCLUSION_BY_DIAGRAM_ID,
   QUESTION_BY_ID,
@@ -87,6 +87,13 @@ const CABIN_SOFT_LIMIT_OPTIONS: ReadonlyArray<{ value: 0 | 10 | 15 | 20; label: 
   { value: 10, label: '10 分钟' },
   { value: 15, label: '15 分钟' },
   { value: 20, label: '20 分钟' },
+];
+const MIN_DWELL_OPTIONS: ReadonlyArray<{ value: 0 | 10 | 15 | 20 | 30; label: string }> = [
+  { value: 0, label: '关闭（仅陪学/调试）' },
+  { value: 10, label: '10 秒' },
+  { value: 15, label: '15 秒（默认推荐）' },
+  { value: 20, label: '20 秒' },
+  { value: 30, label: '30 秒' },
 ];
 const SUBJECT_TIER_ROWS: ReadonlyArray<{
   key: QuestSubjectTab;
@@ -193,6 +200,15 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
   const rawSoftLimit = state.settings.cabinDailySoftLimitMins;
   const cabinSoftLimit: 0 | 10 | 15 | 20 =
     rawSoftLimit === 10 || rawSoftLimit === 15 || rawSoftLimit === 20 ? rawSoftLimit : 0;
+  const rawMinDwell = state.settings.minPageDwellSec;
+  const minPageDwellSec: 0 | 10 | 15 | 20 | 30 =
+    rawMinDwell === 0 ||
+    rawMinDwell === 10 ||
+    rawMinDwell === 15 ||
+    rawMinDwell === 20 ||
+    rawMinDwell === 30
+      ? rawMinDwell
+      : 15;
   const todayCabinMins = Math.max(0, Math.floor(state.dailyCabinMinutes?.[dateKey] ?? 0));
 
   const handleChangeTier = (subject: QuestSubjectTab, tier: SubjectTier) => {
@@ -897,6 +913,37 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
 
               <div className="setting-toggle-row">
                 <div>
+                  <div className="setting-toggle-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Clock size={16} color="#b45309" />
+                    <span>知识点与做题页防速点翻页时长（当前 {minPageDwellSec === 0 ? '已关闭' : `${minPageDwellSec} 秒`}）</span>
+                  </div>
+                  <div className="setting-toggle-desc">
+                    默认每页知识点和每道题至少停留 15 秒才解锁“下一页 / 下一题”（同局内回看已读页不重复锁），防止快速乱点跳过。
+                  </div>
+                </div>
+                <div
+                  className="target-choice-group"
+                  role="radiogroup"
+                  aria-label="防速点翻页等待时长"
+                >
+                  {MIN_DWELL_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={minPageDwellSec === opt.value}
+                      data-testid={`min-dwell-${opt.value}`}
+                      className={`btn ${minPageDwellSec === opt.value ? 'btn-primary' : 'btn-ghost'}`}
+                      onClick={() => onUpdateSettings({ minPageDwellSec: opt.value })}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-toggle-row">
+                <div>
                   <div className="setting-toggle-title">
                     本周容错盾牌（{state.weeklyShield.weekKey} · 剩余 {state.weeklyShield.remaining} / 1 面）
                   </div>
@@ -1137,14 +1184,15 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
         </div>
       )}
 
-      {/* Tab 3: Full 66-KP Reference Dictionary (reuses KnowledgeHub) */}
+      {/* Tab 3: Full 7-Subject Reference Dictionary (reuses KnowledgeHub) */}
       {subTab === 'knowledge' && (
         <KnowledgeHub
-          knowledgePoints={ALL_KNOWLEDGE_POINTS}
+          knowledgePoints={ALL_EXTENDED_KNOWLEDGE_POINTS}
           allQuestions={ALL_QUESTIONS}
           occlusionsByDiagram={OCCLUSION_BY_DIAGRAM_ID}
           svgByDiagram={OCCLUSION_SVGS}
           fsrsCards={state.fsrsCards}
+          minPageDwellSec={minPageDwellSec}
           practiceNotice={practiceNotice}
           onStartPractice={onStartPractice}
         />

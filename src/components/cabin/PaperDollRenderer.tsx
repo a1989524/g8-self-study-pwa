@@ -1,12 +1,58 @@
 import React, { useId } from 'react';
 import type { DollOutfitState } from '../../core/types';
 import {
+  DEFAULT_DOLL_OUTFITS,
   DOLL_CHARACTER_BY_ID,
   DOLL_WARDROBE_BY_ID,
   type DollCharacterDef,
   type DollExpression,
   type DollLayerSlot,
 } from '../../core/dollRig';
+
+const CLAY_DOLL_BASE_ASSET: Readonly<Record<string, string>> = {
+  berry: './art/dolls/doll-berry.webp',
+  yuzu: './art/dolls/doll-yuzu.webp',
+};
+
+const CORE_CLAY_OVERRIDE_SLOTS: readonly DollLayerSlot[] = [
+  'headwear',
+  'hair_front',
+  'hair_back',
+  'neck',
+  'dress',
+  'top',
+  'bottom',
+  'shoes',
+];
+
+function isSignatureClayLook(
+  dollId: string,
+  layers: Record<string, string>
+): boolean {
+  if (!CLAY_DOLL_BASE_ASSET[dollId]) return false;
+  const defLayers = DEFAULT_DOLL_OUTFITS[dollId]?.equippedLayers ?? {};
+  for (const slot of CORE_CLAY_OVERRIDE_SLOTS) {
+    const cur = layers[slot] || undefined;
+    const base = defLayers[slot] || undefined;
+    if (cur !== base) return false;
+  }
+  return true;
+}
+
+function getItemPalette(itemId: string): {
+  c1: string;
+  c2: string;
+  c3: string;
+  variant: string;
+} {
+  const def = DOLL_WARDROBE_BY_ID[itemId];
+  return {
+    c1: def?.primaryColor ?? def?.swatchColors[0] ?? '#A855F7',
+    c2: def?.secondaryColor ?? def?.swatchColors[1] ?? '#FBCFE8',
+    c3: def?.accentColor ?? '#FDE68A',
+    variant: def?.styleVariant ?? 'default',
+  };
+}
 
 export interface PaperDollRendererProps {
   dollId?: string;
@@ -306,8 +352,50 @@ function renderAuraBack(auraId: string | undefined, uid: string): React.ReactNod
           />
         </g>
       );
-    default:
-      return null;
+    default: {
+      const { c1, c2, c3, variant } = getItemPalette(auraId);
+      if (variant === 'aurora_ribbons') {
+        return (
+          <g data-layer="aura-back" data-item-id={auraId}>
+            <circle cx="256" cy="256" r="204" fill={c1} opacity="0.16" />
+            <path d="M 66 290 C 138 196, 374 196, 446 290" fill="none" stroke={c1} strokeWidth="14" strokeLinecap="round" opacity="0.34" />
+            <path d="M 80 240 C 166 330, 346 330, 432 240" fill="none" stroke={c2} strokeWidth="10" strokeLinecap="round" opacity="0.38" />
+            <ellipse cx="256" cy="256" rx="184" ry="72" fill="none" stroke={c3} strokeWidth="3" strokeDasharray="10 8" opacity="0.72" transform="rotate(-14 256 256)" />
+          </g>
+        );
+      }
+      if (variant === 'sakura_petals') {
+        return (
+          <g data-layer="aura-back" data-item-id={auraId}>
+            <circle cx="256" cy="256" r="198" fill={c2} opacity="0.22" />
+            <circle cx="256" cy="256" r="168" fill="none" stroke={c1} strokeWidth="2.4" strokeDasharray="7 9" opacity="0.58" />
+            <ellipse cx="106" cy="186" rx="14" ry="8" fill={c1} opacity="0.45" transform="rotate(-32 106 186)" />
+            <ellipse cx="408" cy="202" rx="14" ry="8" fill={c2} opacity="0.55" transform="rotate(28 408 202)" />
+            <ellipse cx="122" cy="364" rx="12" ry="7" fill={c1} opacity="0.48" transform="rotate(24 122 364)" />
+            <ellipse cx="392" cy="356" rx="13" ry="7" fill={c3} opacity="0.52" transform="rotate(-22 392 356)" />
+          </g>
+        );
+      }
+      if (variant === 'bubble_pearls') {
+        return (
+          <g data-layer="aura-back" data-item-id={auraId}>
+            <circle cx="256" cy="256" r="196" fill={c1} opacity="0.16" />
+            <circle cx="102" cy="204" r="22" fill={c2} fillOpacity="0.32" stroke={c1} strokeWidth="2.5" />
+            <circle cx="410" cy="218" r="26" fill={c1} fillOpacity="0.26" stroke={c3} strokeWidth="2.5" />
+            <circle cx="124" cy="354" r="16" fill={c3} fillOpacity="0.35" stroke={c1} strokeWidth="2" />
+            <circle cx="388" cy="144" r="15" fill={c2} fillOpacity="0.38" stroke="#FFFFFF" strokeWidth="2" />
+          </g>
+        );
+      }
+      return (
+        <g data-layer="aura-back" data-item-id={auraId}>
+          <circle cx="256" cy="254" r="200" fill={c1} opacity="0.16" />
+          <ellipse cx="256" cy="260" rx="188" ry="70" fill="none" stroke={c1} strokeWidth="3.5" strokeDasharray="10 7" opacity="0.72" transform="rotate(-16 256 260)" />
+          <ellipse cx="256" cy="260" rx="172" ry="58" fill="none" stroke={c2} strokeWidth="2.6" opacity="0.65" transform="rotate(14 256 260)" />
+          <path d={crescentPath(256, 56, 13)} fill={c3} opacity="0.88" />
+        </g>
+      );
+    }
   }
 }
 
@@ -424,8 +512,66 @@ function renderBackWing(itemId: string | undefined, uid: string): React.ReactNod
         </g>
       );
 
-    default:
-      return null;
+    default: {
+      const { c1, c2, c3, variant } = getItemPalette(itemId);
+      if (variant === 'fairy_wings') {
+        return (
+          <g data-layer="back_wing" data-item-id={itemId} filter={`url(#${uid}-soft-shadow)`}>
+            <path d="M 228 292 C 174 226, 102 232, 110 292 C 116 322, 166 330, 224 322 Z" fill={c1} fillOpacity="0.78" stroke={c2} strokeWidth="3.5" />
+            <path d="M 226 324 C 174 330, 126 364, 146 394 C 168 410, 206 378, 228 344 Z" fill={c2} fillOpacity="0.75" stroke={c1} strokeWidth="3" />
+            <path d="M 284 292 C 338 226, 410 232, 402 292 C 396 322, 346 330, 288 322 Z" fill={c1} fillOpacity="0.78" stroke={c2} strokeWidth="3.5" />
+            <path d="M 286 324 C 338 330, 386 364, 366 394 C 344 410, 306 378, 284 344 Z" fill={c2} fillOpacity="0.75" stroke={c1} strokeWidth="3" />
+            <path d={sparklePath(148, 282, 8, 2.2)} fill={c3} />
+            <path d={sparklePath(364, 282, 8, 2.2)} fill={c3} />
+          </g>
+        );
+      }
+      if (variant === 'angel_wings') {
+        return (
+          <g data-layer="back_wing" data-item-id={itemId} filter={`url(#${uid}-soft-shadow)`}>
+            <path d="M 226 290 C 174 242, 116 254, 114 298 C 122 314, 134 320, 128 334 C 148 340, 164 346, 168 358 C 190 354, 210 344, 226 334 Z" fill={c1} stroke={c3} strokeWidth="3.5" strokeLinejoin="round" />
+            <path d="M 286 290 C 338 242, 396 254, 398 298 C 390 314, 378 320, 384 334 C 364 340, 348 346, 344 358 C 322 354, 302 344, 286 334 Z" fill={c1} stroke={c3} strokeWidth="3.5" strokeLinejoin="round" />
+            <path d="M 140 296 Q 176 286 212 308 M 372 296 Q 336 286 300 308" fill="none" stroke={c2} strokeWidth="4" strokeLinecap="round" opacity="0.82" />
+            <path d={sparklePath(152, 276, 7, 2)} fill={c3} />
+            <path d={sparklePath(360, 276, 7, 2)} fill={c3} />
+          </g>
+        );
+      }
+      if (variant === 'ribbon_bow_back') {
+        return (
+          <g data-layer="back_wing" data-item-id={itemId} filter={`url(#${uid}-soft-shadow)`}>
+            <path d="M 226 316 C 170 278, 130 308, 152 346 C 174 366, 210 350, 228 334 Z" fill={c1} stroke="#2E1065" strokeWidth="3.5" />
+            <path d="M 286 316 C 342 278, 382 308, 360 346 C 338 366, 302 350, 284 334 Z" fill={c1} stroke="#2E1065" strokeWidth="3.5" />
+            <path d="M 220 340 L 178 424 L 204 416 L 234 350 Z" fill={c2} stroke="#2E1065" strokeWidth="3" />
+            <path d="M 292 340 L 334 424 L 308 416 L 278 350 Z" fill={c2} stroke="#2E1065" strokeWidth="3" />
+            <circle cx="176" cy="322" r="8" fill={c3} opacity="0.82" />
+            <circle cx="336" cy="322" r="8" fill={c3} opacity="0.82" />
+          </g>
+        );
+      }
+      if (variant === 'heart_tail') {
+        return (
+          <g data-layer="back_wing" data-item-id={itemId} filter={`url(#${uid}-soft-shadow)`}>
+            <path d="M 264 366 C 328 388, 396 362, 388 312 C 384 286, 362 280, 354 294" fill="none" stroke={c1} strokeWidth="11" strokeLinecap="round" />
+            <path d="M 264 366 C 328 388, 396 362, 388 312 C 384 286, 362 280, 354 294" fill="none" stroke={c2} strokeWidth="4.5" strokeLinecap="round" />
+            <g transform="translate(352, 294) rotate(-24)">
+              <path d={heartPath(0, 0, 1.9)} fill={c2} stroke={c1} strokeWidth="3.5" strokeLinejoin="round" />
+              <path d={sparklePath(0, -14, 6, 1.8)} fill={c3} />
+            </g>
+          </g>
+        );
+      }
+      return (
+        <g data-layer="back_wing" data-item-id={itemId} filter={`url(#${uid}-soft-shadow)`}>
+          <path d="M 226 296 C 186 246, 132 248, 108 276 C 122 292, 120 310, 114 326 C 134 320, 152 330, 160 348 C 176 334, 198 334, 224 334 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" strokeLinejoin="round" />
+          <path d="M 218 302 C 184 266, 142 268, 124 284 C 135 296, 134 309, 130 318 C 146 314, 158 320, 165 332 C 178 322, 198 322, 218 324 Z" fill={c2} opacity="0.78" />
+          <path d="M 286 296 C 326 246, 380 248, 404 276 C 390 292, 392 310, 398 326 C 378 320, 360 330, 352 348 C 336 334, 314 334, 288 334 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" strokeLinejoin="round" />
+          <path d="M 294 302 C 328 266, 370 268, 388 284 C 377 296, 378 309, 382 318 C 366 314, 354 320, 347 332 C 334 322, 314 322, 294 324 Z" fill={c2} opacity="0.78" />
+          <path d={sparklePath(154, 282, 6, 1.8)} fill={c3} />
+          <path d={sparklePath(358, 282, 6, 1.8)} fill={c3} />
+        </g>
+      );
+    }
   }
 }
 
@@ -632,18 +778,148 @@ function renderHairBack(
         </g>
       );
 
-    default:
-      return null;
+    default: {
+      const { c1, c2, c3, variant } = getItemPalette(itemId);
+      if (variant === 'high_ponytail') {
+        return (
+          <g data-layer="hair_back" data-item-id={itemId} data-hood-tucked={isHoodActive ? 'true' : 'false'}>
+            {!isHoodActive && (
+              <>
+                <ellipse cx="256" cy="176" rx="100" ry="92" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" />
+                <path d="M 278 102 C 350 94, 404 166, 396 276 C 392 326, 372 362, 348 352 C 360 318, 358 264, 336 226 C 326 184, 302 138, 272 118 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" strokeLinejoin="round" />
+                <path d="M 358 186 C 372 226, 374 276, 362 318" fill="none" stroke={c2} strokeWidth="5" strokeLinecap="round" opacity="0.72" />
+                <circle cx="294" cy="112" r="12" fill={c3} stroke="#1E1B2E" strokeWidth="2.8" />
+              </>
+            )}
+            {isHoodActive && (
+              <path d="M 180 218 L 332 218 L 324 276 L 188 276 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.5" />
+            )}
+          </g>
+        );
+      }
+      if (variant === 'odango_buns') {
+        return (
+          <g data-layer="hair_back" data-item-id={itemId} data-hood-tucked={isHoodActive ? 'true' : 'false'}>
+            {!isHoodActive && (
+              <>
+                <circle cx="158" cy="120" r="36" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" />
+                <circle cx="354" cy="120" r="36" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" />
+                <path d="M 142 146 Q 162 158 180 144 M 332 144 Q 350 158 370 146" fill="none" stroke={c3} strokeWidth="5.5" strokeLinecap="round" />
+                <ellipse cx="256" cy="178" rx="100" ry="90" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" />
+              </>
+            )}
+            <path d="M 176 218 C 166 254, 178 282, 208 288 L 304 288 C 334 282, 346 254, 336 218 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.5" />
+          </g>
+        );
+      }
+      if (variant === 'short_bob') {
+        return (
+          <g data-layer="hair_back" data-item-id={itemId} data-hood-tucked={isHoodActive ? 'true' : 'false'}>
+            <path
+              d={
+                isHoodActive
+                  ? 'M 174 212 C 166 244, 174 274, 200 282 L 312 282 C 338 274, 346 244, 338 212 Z'
+                  : 'M 156 172 C 146 226, 158 274, 196 286 L 316 286 C 354 274, 366 226, 356 172 C 350 108, 312 82, 256 82 C 200 82, 162 108, 156 172 Z'
+              }
+              fill={c1}
+              stroke="#1E1B2E"
+              strokeWidth="3.8"
+              strokeLinejoin="round"
+            />
+            <path d="M 172 224 C 170 250, 180 266, 198 274 M 340 224 C 342 250, 332 266, 314 274" fill="none" stroke={c2} strokeWidth="4" strokeLinecap="round" opacity="0.65" />
+          </g>
+        );
+      }
+      if (variant === 'starry_braids') {
+        return (
+          <g data-layer="hair_back" data-item-id={itemId} data-hood-tucked={isHoodActive ? 'true' : 'false'}>
+            {!isHoodActive && (
+              <ellipse cx="256" cy="176" rx="102" ry="94" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" />
+            )}
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <React.Fragment key={`vb-${idx}`}>
+                <ellipse cx={164 - idx * 3} cy={240 + idx * 32} rx={16 - idx * 0.8} ry={20} fill={idx % 2 === 0 ? c1 : c2} stroke="#1E1B2E" strokeWidth="3.2" />
+                <ellipse cx={348 + idx * 3} cy={240 + idx * 32} rx={16 - idx * 0.8} ry={20} fill={idx % 2 === 0 ? c1 : c2} stroke="#1E1B2E" strokeWidth="3.2" />
+              </React.Fragment>
+            ))}
+            <path d={sparklePath(152, 392, 9, 2.8)} fill={c3} stroke="#1E1B2E" strokeWidth="1.5" />
+            <path d={sparklePath(360, 392, 9, 2.8)} fill={c3} stroke="#1E1B2E" strokeWidth="1.5" />
+          </g>
+        );
+      }
+      if (variant === 'twintails') {
+        return (
+          <g data-layer="hair_back" data-item-id={itemId} data-hood-tucked={isHoodActive ? 'true' : 'false'}>
+            {!isHoodActive && (
+              <ellipse cx="256" cy="176" rx="102" ry="94" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" />
+            )}
+            <path
+              d={
+                isHoodActive
+                  ? 'M 178 216 C 146 232, 120 278, 118 336 C 117 372, 134 398, 152 394 C 144 374, 152 356, 166 346 C 166 312, 174 268, 188 234 Z'
+                  : 'M 170 176 C 122 194, 102 264, 108 338 C 111 378, 132 406, 154 396 C 144 374, 152 354, 170 342 C 166 300, 170 242, 184 202 Z'
+              }
+              fill={c1}
+              stroke="#1E1B2E"
+              strokeWidth="3.8"
+              strokeLinejoin="round"
+            />
+            <path
+              d={
+                isHoodActive
+                  ? 'M 334 216 C 366 232, 392 278, 394 336 C 395 372, 378 398, 360 394 C 368 374, 360 356, 346 346 C 346 312, 338 268, 324 234 Z'
+                  : 'M 342 176 C 390 194, 410 264, 404 338 C 401 378, 380 406, 358 396 C 368 374, 360 354, 342 342 C 346 300, 342 242, 328 202 Z'
+              }
+              fill={c1}
+              stroke="#1E1B2E"
+              strokeWidth="3.8"
+              strokeLinejoin="round"
+            />
+            <path d="M 140 276 C 128 310, 130 344, 140 368 M 372 276 C 384 310, 382 344, 372 368" fill="none" stroke={c2} strokeWidth="4.5" strokeLinecap="round" opacity="0.72" />
+            {!isHoodActive && (
+              <>
+                <circle cx="164" cy="186" r="10" fill={c3} stroke="#1E1B2E" strokeWidth="2.6" />
+                <circle cx="348" cy="186" r="10" fill={c3} stroke="#1E1B2E" strokeWidth="2.6" />
+              </>
+            )}
+          </g>
+        );
+      }
+      return (
+        <g data-layer="hair_back" data-item-id={itemId} data-hood-tucked={isHoodActive ? 'true' : 'false'}>
+          <path
+            d={
+              isHoodActive
+                ? 'M 176 218 C 154 268, 152 332, 168 376 C 188 396, 222 396, 256 392 C 290 396, 324 396, 344 376 C 360 332, 358 268, 336 218 Z'
+                : 'M 156 172 C 138 242, 138 326, 160 378 C 184 402, 220 402, 256 396 C 292 402, 328 402, 352 378 C 374 326, 374 242, 356 172 C 350 106, 310 80, 256 80 C 202 80, 162 106, 156 172 Z'
+            }
+            fill={c1}
+            stroke="#1E1B2E"
+            strokeWidth="3.8"
+            strokeLinejoin="round"
+          />
+          <path d="M 176 286 C 168 320, 174 352, 190 374 M 336 286 C 344 320, 338 352, 322 374" fill="none" stroke={c2} strokeWidth="5" strokeLinecap="round" opacity="0.72" />
+          <path d={sparklePath(186, 360, 6, 1.8)} fill={c3} />
+          <path d={sparklePath(326, 360, 6, 1.8)} fill={c3} />
+        </g>
+      );
+    }
   }
 }
 
-/** Layer 3 back lining for full devil hood so it wraps around the head with depth. */
+/** Layer 3 back lining for full devil/bunny hoods so they wrap around the head with depth. */
 function renderFullHoodBackLining(
   headwearId: string | undefined,
   isDango: boolean,
   uid: string
 ): React.ReactNode {
-  if (headwearId !== 'dw-head-devil-hood') return null;
+  if (!headwearId) return null;
+  const hwDef = DOLL_WARDROBE_BY_ID[headwearId];
+  if (!hwDef?.isFullHood) return null;
+  const fillVal =
+    headwearId === 'dw-head-devil-hood'
+      ? `url(#${uid}-berry-dark)`
+      : hwDef.primaryColor ?? `url(#${uid}-berry-dark)`;
   if (isDango) {
     return (
       <g data-layer="hood-back-lining" data-item-id={headwearId}>
@@ -652,7 +928,7 @@ function renderFullHoodBackLining(
           cy="266"
           rx="126"
           ry="116"
-          fill={`url(#${uid}-berry-dark)`}
+          fill={fillVal}
           stroke="#141122"
           strokeWidth="4.5"
         />
@@ -663,7 +939,7 @@ function renderFullHoodBackLining(
     <g data-layer="hood-back-lining" data-item-id={headwearId}>
       <path
         d="M 152 178 C 150 112, 196 82, 256 82 C 316 82, 362 112, 360 178 C 358 228, 336 266, 294 274 L 218 274 C 176 266, 154 228, 152 178 Z"
-        fill={`url(#${uid}-berry-dark)`}
+        fill={fillVal}
         stroke="#141122"
         strokeWidth="4.5"
       />
@@ -1232,8 +1508,40 @@ function renderShoes(itemId: string | undefined, isHeld: boolean, uid: string): 
         </g>
       );
 
-    default:
-      return null;
+    default: {
+      const { c1, c2, c3, variant } = getItemPalette(itemId);
+      const isTallBoot = variant === 'lace_boots';
+      return (
+        <g data-layer="shoes" data-item-id={itemId} className={isHeld ? 'pd-held-legs' : undefined}>
+          {[221, 263].map((x) => (
+            <g key={`vshoe-${x}`}>
+              <rect
+                x={x}
+                y={isTallBoot ? 392 : 400}
+                width="28"
+                height={isTallBoot ? 34 : 26}
+                rx="8"
+                fill={isTallBoot ? c1 : c2}
+                stroke="#1E1B2E"
+                strokeWidth="3"
+              />
+              <path
+                d={`M ${x - 6} 426 Q ${x + 14} 418 ${x + 34} 426 L ${x + 34} 448 Q ${x + 14} 458 ${x - 6} 448 Z`}
+                fill={c1}
+                stroke="#1E1B2E"
+                strokeWidth="3.2"
+                strokeLinejoin="round"
+              />
+              <line x1={x - 5} y1="450" x2={x + 33} y2="450" stroke={c2} strokeWidth="4" strokeLinecap="round" />
+              {variant === 'ribbon_ballet' && (
+                <path d={`M ${x + 4} 404 L ${x + 24} 420 M ${x + 24} 404 L ${x + 4} 420`} stroke={c1} strokeWidth="2.8" strokeLinecap="round" />
+              )}
+              <circle cx={x + 14} cy="434" r="4.5" fill={c3} stroke="#1E1B2E" strokeWidth="1.4" />
+            </g>
+          ))}
+        </g>
+      );
+    }
   }
 }
 
@@ -1334,8 +1642,45 @@ function renderBottom(itemId: string | undefined, uid: string): React.ReactNode 
         </g>
       );
 
-    default:
-      return null;
+    default: {
+      const { c1, c2, c3, variant } = getItemPalette(itemId);
+      if (variant === 'pumpkin_shorts' || variant === 'ribbon_culottes') {
+        return (
+          <g data-layer="bottom" data-item-id={itemId}>
+            <path d="M 218 334 L 256 334 L 256 390 C 234 402, 202 396, 196 376 C 194 358, 204 342, 218 334 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+            <path d="M 294 334 L 256 334 L 256 390 C 278 402, 310 396, 316 376 C 318 358, 308 342, 294 334 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+            <path d="M 204 384 Q 228 394 252 386 M 260 386 Q 284 394 308 384" fill="none" stroke={c2} strokeWidth="3.5" strokeLinecap="round" />
+            <rect x="216" y="330" width="80" height="10" rx="5" fill={c2} stroke="#1E1B2E" strokeWidth="2.4" />
+            <path d={sparklePath(256, 336, 6, 1.8)} fill={c3} />
+          </g>
+        );
+      }
+      if (variant === 'plaid_skirt') {
+        return (
+          <g data-layer="bottom" data-item-id={itemId}>
+            <path d="M 218 334 L 294 334 L 324 396 Q 256 408 188 396 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" strokeLinejoin="round" />
+            <g stroke={c2} strokeWidth="2.5" opacity="0.72">
+              <line x1="202" y1="364" x2="310" y2="364" />
+              <line x1="194" y1="382" x2="318" y2="382" />
+              <line x1="234" y1="336" x2="218" y2="397" />
+              <line x1="256" y1="336" x2="256" y2="401" />
+              <line x1="278" y1="336" x2="294" y2="397" />
+            </g>
+            <rect x="216" y="330" width="80" height="10" rx="4" fill={c2} stroke="#1E1B2E" strokeWidth="2.4" />
+            <path d={sparklePath(298, 354, 6, 1.8)} fill={c3} />
+          </g>
+        );
+      }
+      return (
+        <g data-layer="bottom" data-item-id={itemId}>
+          <path d="M 186 394 Q 204 408 222 396 Q 240 409 256 397 Q 272 409 290 396 Q 308 408 326 394 L 316 376 L 196 376 Z" fill={c2} stroke={c1} strokeWidth="2.4" />
+          <path d="M 218 336 L 294 336 C 314 352, 326 376, 328 394 C 282 404, 230 404, 184 394 C 186 376, 198 352, 218 336 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+          <path d="M 218 336 L 294 336 C 306 348, 314 362, 316 372 C 296 379, 276 375, 256 380 C 236 375, 216 379, 196 372 C 198 362, 206 348, 218 336 Z" fill={c2} opacity="0.86" stroke="#1E1B2E" strokeWidth="2.6" />
+          <rect x="216" y="332" width="80" height="10" rx="5" fill={c1} stroke="#1E1B2E" strokeWidth="2.4" />
+          <path d={heartPath(256, 338, 0.58)} fill={c3} />
+        </g>
+      );
+    }
   }
 }
 
@@ -1491,8 +1836,46 @@ function renderTopOrDress(
           </g>
         );
 
-      default:
-        return null;
+      default: {
+        const { c1, c2, c3, variant } = getItemPalette(dressId);
+        const isLongGown = variant === 'starlight_gown' || variant === 'princess_lace';
+        return (
+          <g data-layer="dress" data-item-id={dressId}>
+            <ellipse cx="204" cy="292" rx="18" ry="16" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+            <ellipse cx="308" cy="292" rx="18" ry="16" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+            <path
+              d={
+                isLongGown
+                  ? 'M 172 408 Q 194 422 216 410 Q 236 422 256 410 Q 276 422 296 410 Q 318 422 340 408 L 326 386 L 186 386 Z'
+                  : 'M 182 396 Q 202 410 222 398 Q 240 410 256 398 Q 272 410 290 398 Q 310 410 330 396 L 318 378 L 194 378 Z'
+              }
+              fill={c2}
+              stroke="#1E1B2E"
+              strokeWidth="2.6"
+            />
+            <path
+              d={
+                isLongGown
+                  ? 'M 218 274 L 294 274 L 300 326 C 324 348, 338 380, 342 408 C 288 420, 224 420, 170 408 C 174 380, 188 348, 212 326 Z'
+                  : 'M 218 274 L 294 274 L 298 326 C 318 346, 330 374, 332 396 C 284 408, 228 408, 180 396 C 182 374, 194 346, 214 326 Z'
+              }
+              fill={c1}
+              stroke="#1E1B2E"
+              strokeWidth="3.5"
+              strokeLinejoin="round"
+            />
+            {variant === 'sailor_dress' ? (
+              <path d="M 216 274 L 256 312 L 296 274 Z" fill={c2} stroke="#1E1B2E" strokeWidth="2.6" />
+            ) : (
+              <path d="M 232 276 L 280 276 L 290 388 Q 256 396 222 388 Z" fill={c2} opacity="0.88" stroke={c1} strokeWidth="2" />
+            )}
+            <rect x="214" y="324" width="84" height="12" rx="6" fill={c2} stroke="#1E1B2E" strokeWidth="2.4" />
+            <path d={heartPath(256, 330, 0.72)} fill={c3} stroke="#1E1B2E" strokeWidth="1.6" />
+            <path d={sparklePath(214, 378, 6, 1.8)} fill={c3} />
+            <path d={sparklePath(298, 378, 6, 1.8)} fill={c3} />
+          </g>
+        );
+      }
     }
   }
 
@@ -1617,8 +2000,36 @@ function renderTopOrDress(
           </g>
         );
 
-      default:
-        return null;
+      default: {
+        const { c1, c2, c3, variant } = getItemPalette(topId);
+        const longSleeves = variant === 'nebula_hoodie' || variant === 'knit_cardigan';
+        return (
+          <g data-layer="top" data-item-id={topId}>
+            {longSleeves ? (
+              <>
+                <path d="M 218 274 C 194 288, 180 314, 178 336 L 198 342 C 204 326, 212 310, 222 298 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+                <path d="M 294 274 C 318 288, 332 314, 334 336 L 314 342 C 308 326, 300 310, 290 298 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+              </>
+            ) : (
+              <>
+                <ellipse cx="205" cy="292" rx="17" ry="15" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+                <ellipse cx="307" cy="292" rx="17" ry="15" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+              </>
+            )}
+            <path d="M 216 274 L 296 274 L 300 342 Q 256 350 212 342 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" strokeLinejoin="round" />
+            {variant === 'capelet_top' && (
+              <path d="M 214 274 L 298 274 L 318 314 Q 256 326 194 314 Z" fill={c2} stroke="#1E1B2E" strokeWidth="2.8" />
+            )}
+            {variant === 'sailor_blouse' && (
+              <path d="M 220 274 L 256 308 L 292 274 Z" fill={c2} stroke="#1E1B2E" strokeWidth="2.4" />
+            )}
+            {variant !== 'capelet_top' && variant !== 'sailor_blouse' && (
+              <path d="M 230 274 Q 256 292 282 274" fill="none" stroke={c2} strokeWidth="4" strokeLinecap="round" />
+            )}
+            <path d={sparklePath(256, 314, 8, 2.4)} fill={c3} stroke="#1E1B2E" strokeWidth="1.4" />
+          </g>
+        );
+      }
     }
   }
 
@@ -1720,8 +2131,63 @@ function renderNeck(itemId: string | undefined, isDango: boolean, uid: string): 
       );
       break;
 
-    default:
-      return null;
+    default: {
+      const { c1, c2, c3, variant } = getItemPalette(itemId);
+      if (variant === 'cozy_scarf') {
+        content = (
+          <g>
+            <path d="M 222 258 C 234 276, 278 276, 290 258 C 294 274, 290 288, 280 292 C 266 298, 246 298, 232 292 C 222 288, 218 274, 222 258 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3" />
+            <path d="M 264 282 L 284 282 L 288 322 L 266 322 Z" fill={c1} stroke="#1E1B2E" strokeWidth="2.8" />
+            <path d="M 234 274 Q 256 284 278 274" fill="none" stroke={c2} strokeWidth="4.5" strokeLinecap="round" />
+            <circle cx="277" cy="316" r="5" fill={c3} />
+          </g>
+        );
+      } else if (variant === 'pearl_necklace') {
+        content = (
+          <g>
+            {[232, 240, 248, 256, 264, 272, 280].map((px, i) => (
+              <circle
+                key={`prl-${px}`}
+                cx={px}
+                cy={268 + Math.sin((i / 6) * Math.PI) * 10}
+                r="4.2"
+                fill={i % 2 === 0 ? c1 : c2}
+                stroke="#1E1B2E"
+                strokeWidth="1.5"
+              />
+            ))}
+            <path d={sparklePath(256, 288, 7.5, 2.2)} fill={c3} stroke="#1E1B2E" strokeWidth="1.5" />
+          </g>
+        );
+      } else if (variant === 'bell_collar') {
+        content = (
+          <g>
+            <rect x="230" y="262" width="52" height="12" rx="6" fill={c1} stroke="#1E1B2E" strokeWidth="2.8" />
+            <circle cx="256" cy="282" r="9" fill={c2} stroke="#1E1B2E" strokeWidth="2.4" />
+            <line x1="250" y1="284" x2="262" y2="284" stroke="#1E1B2E" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="256" cy="284" r="2.2" fill={c3} />
+          </g>
+        );
+      } else if (variant === 'ribbon_bow') {
+        content = (
+          <g>
+            <path d="M 254 274 L 236 306 L 246 302 L 256 280 Z" fill={c2} stroke="#1E1B2E" strokeWidth="2.2" />
+            <path d="M 258 274 L 276 306 L 266 302 L 256 280 Z" fill={c2} stroke="#1E1B2E" strokeWidth="2.2" />
+            <path d="M 254 276 C 234 260, 220 272, 224 284 C 228 294, 244 290, 254 280 Z" fill={c1} stroke="#1E1B2E" strokeWidth="2.8" />
+            <path d="M 258 276 C 278 260, 292 272, 288 284 C 284 294, 268 290, 258 280 Z" fill={c1} stroke="#1E1B2E" strokeWidth="2.8" />
+            <circle cx="256" cy="278" r="7" fill={c3} stroke="#1E1B2E" strokeWidth="2.2" />
+          </g>
+        );
+      } else {
+        content = (
+          <g>
+            <rect x="232" y="262" width="48" height="11" rx="5.5" fill={c1} stroke="#1E1B2E" strokeWidth="2.8" />
+            <path d={heartPath(256, 282, 0.9)} fill={c2} stroke={c3} strokeWidth="2" />
+          </g>
+        );
+      }
+      break;
+    }
   }
 
   return (
@@ -1805,8 +2271,39 @@ function renderHairFront(itemId: string | undefined, uid: string): React.ReactNo
         </g>
       );
 
-    default:
-      return null;
+    default: {
+      const { c1, c2, c3, variant } = getItemPalette(itemId);
+      if (variant === 'hime_cut') {
+        return (
+          <g data-layer="hair_front" data-item-id={itemId}>
+            <path d="M 164 182 C 166 114, 206 88, 256 88 C 306 88, 346 114, 348 182 L 348 242 L 326 242 L 324 166 L 296 168 L 288 156 L 280 168 L 232 168 L 224 156 L 216 168 L 188 166 L 186 242 L 164 242 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.6" strokeLinejoin="round" />
+            <path d="M 196 134 Q 256 118 316 134" fill="none" stroke={c2} strokeWidth="4.8" strokeLinecap="round" opacity="0.72" />
+            <path d={sparklePath(224, 146, 5.5, 1.6)} fill={c3} />
+            <path d={sparklePath(288, 148, 5, 1.4)} fill={c3} />
+          </g>
+        );
+      }
+      if (variant === 'side_swept' || variant === 'braid_bangs') {
+        return (
+          <g data-layer="hair_front" data-item-id={itemId}>
+            <path d="M 164 180 C 166 114, 206 88, 256 88 C 306 88, 346 114, 348 180 C 344 206, 338 232, 330 240 C 324 218, 322 192, 318 168 C 286 172, 248 160, 214 146 C 206 162, 198 170, 188 172 C 186 196, 184 222, 176 238 C 170 220, 166 198, 164 180 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.6" strokeLinejoin="round" />
+            <path d="M 196 130 Q 256 116 316 130" fill="none" stroke={c2} strokeWidth="5" strokeLinecap="round" opacity="0.68" />
+            {variant === 'braid_bangs' && (
+              <>
+                <circle cx="292" cy="148" r="6" fill={c2} stroke="#1E1B2E" strokeWidth="2" />
+                <path d={sparklePath(306, 154, 7, 2)} fill={c3} />
+              </>
+            )}
+          </g>
+        );
+      }
+      return (
+        <g data-layer="hair_front" data-item-id={itemId}>
+          <path d="M 164 178 C 166 116, 206 90, 256 90 C 306 90, 346 116, 348 178 C 344 198, 342 222, 336 236 C 328 222, 326 196, 324 170 L 310 176 L 302 152 L 284 174 L 272 150 L 256 175 L 240 150 L 228 174 L 210 152 L 202 176 L 188 170 C 186 196, 184 222, 176 236 C 170 222, 168 198, 164 178 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.6" strokeLinejoin="round" />
+          <path d="M 196 132 Q 222 122 246 130 M 268 130 Q 292 122 316 132" fill="none" stroke={c2} strokeWidth="5" strokeLinecap="round" opacity="0.68" />
+        </g>
+      );
+    }
   }
 }
 
@@ -1905,8 +2402,66 @@ function renderEyewear(itemId: string | undefined, isDango: boolean, uid: string
       );
       break;
 
-    default:
-      return null;
+    default: {
+      const { c1, c2, c3, variant } = getItemPalette(itemId);
+      if (variant === 'heart_shades') {
+        content = (
+          <g>
+            <path d="M 244 190 Q 256 184 268 190 M 186 188 L 168 190 M 326 188 L 344 190" fill="none" stroke={c2} strokeWidth="4" strokeLinecap="round" />
+            <path d={heartPath(216, 198, 2.35)} fill={c1} fillOpacity="0.72" stroke={c2} strokeWidth="3.8" strokeLinejoin="round" />
+            <path d={heartPath(296, 198, 2.35)} fill={c1} fillOpacity="0.72" stroke={c2} strokeWidth="3.8" strokeLinejoin="round" />
+            <path d={sparklePath(320, 182, 5.5, 1.6)} fill={c3} />
+          </g>
+        );
+      } else if (variant === 'cat_glasses') {
+        content = (
+          <g>
+            <path d="M 242 194 Q 256 188 270 194" fill="none" stroke={c1} strokeWidth="3.5" />
+            <path d="M 184 182 Q 214 178 242 192 Q 238 214 214 214 Q 190 212 184 182 Z" fill={c2} fillOpacity="0.28" stroke={c1} strokeWidth="3.8" strokeLinejoin="round" />
+            <path d="M 328 182 Q 298 178 270 192 Q 274 214 298 214 Q 322 212 328 182 Z" fill={c2} fillOpacity="0.28" stroke={c1} strokeWidth="3.8" strokeLinejoin="round" />
+            <path d={sparklePath(186, 182, 5.5, 1.6)} fill={c3} />
+            <path d={sparklePath(326, 182, 5.5, 1.6)} fill={c3} />
+          </g>
+        );
+      } else if (variant === 'blush_gems') {
+        content = (
+          <g>
+            <path d={sparklePath(192, 218, 7, 2)} fill={c1} />
+            <circle cx="206" cy="224" r="3.4" fill={c2} />
+            <circle cx="182" cy="226" r="2.8" fill={c3} />
+            <path d={sparklePath(320, 218, 7, 2)} fill={c1} />
+            <circle cx="306" cy="224" r="3.4" fill={c2} />
+            <circle cx="330" cy="226" r="2.8" fill={c3} />
+          </g>
+        );
+      } else if (variant === 'star_bandage') {
+        content = (
+          <g transform="translate(314, 218) rotate(-14)">
+            <rect x="-17" y="-8.5" width="34" height="17" rx="8.5" fill={c1} stroke="#1E1B2E" strokeWidth="2.2" />
+            <rect x="-7" y="-7.5" width="14" height="15" rx="3" fill={c2} opacity="0.9" />
+            <path d={sparklePath(0, 0, 5.5, 1.7)} fill={c3} />
+          </g>
+        );
+      } else if (variant === 'moon_monocle') {
+        content = (
+          <g>
+            <path d="M 321 198 C 334 214, 336 234, 326 250" fill="none" stroke={c3} strokeWidth="2.4" strokeDasharray="3 2.5" />
+            <path d={crescentPath(327, 254, 6.5)} fill={c3} />
+            <circle cx="296" cy="194" r="24" fill={c2} fillOpacity="0.28" stroke={c1} strokeWidth="4" />
+            <path d={sparklePath(316, 178, 7, 2)} fill={c3} />
+          </g>
+        );
+      } else {
+        content = (
+          <g>
+            <path d="M 240 194 Q 256 188 272 194 M 192 192 L 170 190 M 320 192 L 342 190" fill="none" stroke={c1} strokeWidth="3.5" strokeLinecap="round" />
+            <circle cx="216" cy="194" r="24" fill={c2} fillOpacity="0.25" stroke={c1} strokeWidth="3.8" />
+            <circle cx="296" cy="194" r="24" fill={c2} fillOpacity="0.25" stroke={c1} strokeWidth="3.8" />
+          </g>
+        );
+      }
+      break;
+    }
   }
 
   return (
@@ -2139,8 +2694,89 @@ function renderHeadwearFront(
       );
       break;
 
-    default:
-      return null;
+    default: {
+      const { c1, c2, c3, variant } = getItemPalette(itemId);
+      if (variant === 'devil_hood' || variant === 'bunny_hood') {
+        const isBunny = variant === 'bunny_hood';
+        content = (
+          <g filter={`url(#${uid}-soft-shadow)`}>
+            {isBunny ? (
+              <>
+                <ellipse cx="182" cy="86" rx="22" ry="56" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" transform="rotate(-24 182 86)" />
+                <ellipse cx="182" cy="88" rx="11" ry="38" fill={c2} opacity="0.88" transform="rotate(-24 182 88)" />
+                <ellipse cx="330" cy="86" rx="22" ry="56" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" transform="rotate(24 330 86)" />
+                <ellipse cx="330" cy="88" rx="11" ry="38" fill={c2} opacity="0.88" transform="rotate(24 330 88)" />
+              </>
+            ) : (
+              <>
+                <path d="M 178 122 C 154 78, 134 52, 118 46 C 144 38, 186 58, 214 96 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" strokeLinejoin="round" />
+                <path d="M 334 122 C 358 78, 378 52, 394 46 C 368 38, 326 58, 298 96 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" strokeLinejoin="round" />
+                <circle cx="118" cy="46" r="12" fill={c2} stroke="#1E1B2E" strokeWidth="2.8" />
+                <circle cx="394" cy="46" r="12" fill={c2} stroke="#1E1B2E" strokeWidth="2.8" />
+              </>
+            )}
+            <path d="M 152 178 C 150 108, 194 76, 256 76 C 318 76, 362 108, 360 178 C 358 214, 344 244, 324 256 L 336 200 C 338 142, 304 106, 256 106 C 208 106, 174 142, 176 200 L 188 256 C 168 244, 154 214, 152 178 Z" fill={c1} stroke="#1E1B2E" strokeWidth="4" strokeLinejoin="round" />
+            <path d={heartPath(256, 92, 0.95)} fill={c2} stroke={c3} strokeWidth="2" />
+          </g>
+        );
+      } else if (variant === 'witch_hat') {
+        content = (
+          <g filter={`url(#${uid}-soft-shadow)`}>
+            <ellipse cx="256" cy="112" rx="112" ry="24" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" />
+            <path d="M 192 108 L 244 22 C 254 10, 274 20, 286 42 L 320 108 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.8" strokeLinejoin="round" />
+            <path d="M 198 100 Q 256 114 314 100" fill="none" stroke={c2} strokeWidth="9" strokeLinecap="round" />
+            <path d={crescentPath(256, 96, 11)} fill={c3} />
+          </g>
+        );
+      } else if (variant === 'crown') {
+        content = (
+          <g filter={`url(#${uid}-soft-shadow)`}>
+            <path d="M 206 108 L 214 66 L 236 86 L 256 54 L 276 86 L 298 66 L 306 108 Q 256 118 206 108 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" strokeLinejoin="round" />
+            <circle cx="256" cy="54" r="7" fill={c3} stroke="#1E1B2E" strokeWidth="2" />
+            <path d={heartPath(256, 92, 0.8)} fill={c2} stroke={c3} strokeWidth="1.8" />
+          </g>
+        );
+      } else if (variant === 'headphones') {
+        content = (
+          <g filter={`url(#${uid}-soft-shadow)`}>
+            <path d="M 156 196 C 154 114, 196 80, 256 80 C 316 80, 358 114, 356 196" fill="none" stroke={c1} strokeWidth="13" strokeLinecap="round" />
+            <ellipse cx="156" cy="196" rx="18" ry="30" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+            <ellipse cx="156" cy="196" rx="9" ry="18" fill={c2} />
+            <ellipse cx="356" cy="196" rx="18" ry="30" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+            <ellipse cx="356" cy="196" rx="9" ry="18" fill={c2} />
+            <path d={sparklePath(256, 80, 7, 2)} fill={c3} />
+          </g>
+        );
+      } else if (variant === 'goggles') {
+        content = (
+          <g filter={`url(#${uid}-soft-shadow)`}>
+            <path d="M 166 138 Q 256 124 346 138 L 346 150 Q 256 136 166 150 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3" />
+            <circle cx="220" cy="138" r="23" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+            <circle cx="220" cy="138" r="16" fill={c2} stroke={c3} strokeWidth="2" />
+            <circle cx="292" cy="138" r="23" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+            <circle cx="292" cy="138" r="16" fill={c2} stroke={c3} strokeWidth="2" />
+          </g>
+        );
+      } else if (variant === 'beret') {
+        content = (
+          <g transform="translate(256, 98) rotate(-8) translate(-256, -98)" filter={`url(#${uid}-soft-shadow)`}>
+            <path d="M 256 54 Q 260 40 268 42" fill="none" stroke="#1E1B2E" strokeWidth="5" strokeLinecap="round" />
+            <path d="M 164 114 C 154 74, 202 50, 260 52 C 322 54, 360 76, 348 114 C 326 130, 186 130, 164 114 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.6" />
+            <path d="M 174 114 Q 256 128 338 114" fill="none" stroke={c2} strokeWidth="5" strokeLinecap="round" />
+            <path d={sparklePath(300, 92, 9, 2.8)} fill={c3} stroke="#1E1B2E" strokeWidth="1.5" />
+          </g>
+        );
+      } else {
+        content = (
+          <g filter={`url(#${uid}-soft-shadow)`}>
+            <path d="M 168 144 C 180 86, 224 72, 256 72 C 288 72, 332 86, 344 144 C 328 110, 290 92, 256 92 C 222 92, 184 110, 168 144 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.4" />
+            <path d="M 186 116 Q 256 72 326 116" fill="none" stroke={c2} strokeWidth="6" strokeDasharray="8 6" strokeLinecap="round" />
+            <path d={heartPath(256, 86, 1.05)} fill={c3} stroke="#1E1B2E" strokeWidth="2" />
+          </g>
+        );
+      }
+      break;
+    }
   }
 
   return (
@@ -2246,8 +2882,73 @@ function renderHandProp(
       );
       break;
 
-    default:
-      return null;
+    default: {
+      const { c1, c2, c3, variant } = getItemPalette(itemId);
+      if (variant === 'plush_bear') {
+        content = (
+          <g transform="translate(352, 326) rotate(8)" filter={`url(#${uid}-soft-shadow)`}>
+            <circle cx="-14" cy="-28" r="10" fill={c1} stroke="#1E1B2E" strokeWidth="2.8" />
+            <circle cx="14" cy="-28" r="10" fill={c1} stroke="#1E1B2E" strokeWidth="2.8" />
+            <circle cx="0" cy="-12" r="22" fill={c1} stroke="#1E1B2E" strokeWidth="3" />
+            <ellipse cx="0" cy="18" rx="19" ry="20" fill={c1} stroke="#1E1B2E" strokeWidth="3" />
+            <circle cx="-7" cy="-14" r="3" fill="#1E1B2E" />
+            <circle cx="7" cy="-14" r="3" fill="#1E1B2E" />
+            <ellipse cx="0" cy="-6" rx="7" ry="5" fill={c2} />
+            <path d={heartPath(0, 16, 0.75)} fill={c3} />
+          </g>
+        );
+      } else if (variant === 'lantern_orb') {
+        content = (
+          <g transform="translate(350, 326)" filter={`url(#${uid}-soft-shadow)`}>
+            <path d="M -12 -30 C -12 -48, 12 -48, 12 -30" fill="none" stroke={c1} strokeWidth="3.5" />
+            <rect x="-14" y="-32" width="28" height="8" rx="4" fill={c1} stroke="#1E1B2E" strokeWidth="2.4" />
+            <circle cx="0" cy="0" r="24" fill={c2} fillOpacity="0.88" stroke={c1} strokeWidth="3.5" />
+            <path d={sparklePath(0, 0, 11, 3.2)} fill={c3} />
+            <rect x="-12" y="22" width="24" height="7" rx="3.5" fill={c1} stroke="#1E1B2E" strokeWidth="2.4" />
+          </g>
+        );
+      } else if (variant === 'parasol_mini') {
+        content = (
+          <g transform="translate(358, 304) rotate(14)" filter={`url(#${uid}-soft-shadow)`}>
+            <line x1="0" y1="-58" x2="0" y2="54" stroke={c3} strokeWidth="4.5" strokeLinecap="round" />
+            <path d="M -52 -16 C -42 -58, 42 -58, 52 -16 Q 26 -8 0 -16 Q -26 -8 -52 -16 Z" fill={c1} stroke="#1E1B2E" strokeWidth="3.2" strokeLinejoin="round" />
+            <path d="M -46 -18 Q 0 -30 46 -18" fill="none" stroke={c2} strokeWidth="4.5" strokeDasharray="6 4" />
+            <path d={sparklePath(0, -56, 7, 2)} fill={c3} />
+          </g>
+        );
+      } else if (variant === 'boba_tea') {
+        content = (
+          <g transform="translate(352, 324) rotate(8)" filter={`url(#${uid}-soft-shadow)`}>
+            <rect x="-4" y="-50" width="8" height="32" rx="3" fill={c3} stroke="#1E1B2E" strokeWidth="2" transform="rotate(10 0 -30)" />
+            <path d="M -20 -18 L 20 -18 L 15 30 Q 0 36 -15 30 Z" fill={c2} stroke="#1E1B2E" strokeWidth="3" />
+            <path d="M -17 -4 L 17 -4 L 14 28 Q 0 33 -14 28 Z" fill={c1} opacity="0.72" />
+            <circle cx="-7" cy="22" r="3.8" fill="#1E1B2E" />
+            <circle cx="1" cy="24" r="3.8" fill="#1E1B2E" />
+            <circle cx="8" cy="21" r="3.8" fill="#1E1B2E" />
+            <path d="M -22 -18 C -20 -34, 20 -34, 22 -18 Z" fill="#FFFDF9" stroke="#1E1B2E" strokeWidth="2.6" />
+          </g>
+        );
+      } else if (variant === 'star_book') {
+        content = (
+          <g transform="translate(352, 330) rotate(12)" filter={`url(#${uid}-soft-shadow)`}>
+            <rect x="-18" y="-26" width="40" height="52" rx="6" fill="#FFFDF9" stroke="#1E1B2E" strokeWidth="2.8" />
+            <rect x="-22" y="-29" width="38" height="52" rx="6" fill={c1} stroke="#1E1B2E" strokeWidth="3" />
+            <line x1="-14" y1="-27" x2="-14" y2="21" stroke={c2} strokeWidth="2.6" />
+            <path d={sparklePath(2, -4, 9, 2.8)} fill={c3} />
+          </g>
+        );
+      } else {
+        content = (
+          <g transform="translate(342, 336) rotate(18)" filter={`url(#${uid}-soft-shadow)`}>
+            <path d="M 0 -54 Q -18 -34 -14 -14 M 0 -54 Q 18 -32 14 -12" fill="none" stroke={c2} strokeWidth="4" strokeLinecap="round" />
+            <rect x="-4.5" y="-56" width="9" height="92" rx="4.5" fill={c1} stroke="#1E1B2E" strokeWidth="2.6" />
+            <path d={crescentPath(0, -76, 19)} fill={c3} stroke="#1E1B2E" strokeWidth="2.4" />
+            <path d={sparklePath(6, -76, 11, 3.4)} fill={c2} stroke="#FFFDF9" strokeWidth="1.8" />
+          </g>
+        );
+      }
+      break;
+    }
   }
 
   return (
@@ -2311,8 +3012,43 @@ function renderAuraFront(
         </g>
       );
 
-    default:
-      return null;
+    default: {
+      const { c1, c2, c3, variant } = getItemPalette(auraId);
+      if (variant === 'sakura_petals') {
+        return (
+          <g data-layer="aura-front" data-item-id={auraId} className={floatCls} filter={`url(#${uid}-glow)`}>
+            <ellipse cx="94" cy="142" rx="11" ry="6" fill={c1} transform="rotate(-28 94 142)" />
+            <ellipse cx="416" cy="148" rx="11" ry="6" fill={c2} transform="rotate(32 416 148)" />
+            <ellipse cx="108" cy="378" rx="10" ry="5.5" fill={c2} transform="rotate(20 108 378)" />
+            <ellipse cx="404" cy="370" rx="10" ry="5.5" fill={c1} transform="rotate(-26 404 370)" />
+            <path d={sparklePath(136, 92, 10, 2.8)} fill={c3} />
+            <path d={sparklePath(382, 96, 10, 2.8)} fill={c3} />
+          </g>
+        );
+      }
+      if (variant === 'bubble_pearls') {
+        return (
+          <g data-layer="aura-front" data-item-id={auraId} className={floatCls} filter={`url(#${uid}-glow)`}>
+            <circle cx="96" cy="146" r="12" fill={c1} fillOpacity="0.45" stroke="#FFFFFF" strokeWidth="2" />
+            <circle cx="416" cy="154" r="14" fill={c2} fillOpacity="0.42" stroke="#FFFFFF" strokeWidth="2" />
+            <circle cx="114" cy="376" r="9" fill={c3} fillOpacity="0.48" stroke="#FFFFFF" strokeWidth="1.8" />
+            <circle cx="402" cy="364" r="11" fill={c1} fillOpacity="0.45" stroke="#FFFFFF" strokeWidth="1.8" />
+            <path d={sparklePath(134, 96, 9, 2.5)} fill="#FFFFFF" />
+            <path d={sparklePath(384, 98, 9, 2.5)} fill={c3} />
+          </g>
+        );
+      }
+      return (
+        <g data-layer="aura-front" data-item-id={auraId} className={floatCls} filter={`url(#${uid}-glow)`}>
+          <path d={crescentPath(90, 132, 14)} fill={c3} />
+          <path d={sparklePath(420, 122, 15, 4)} fill={c1} />
+          <path d={sparklePath(106, 378, 12, 3.4)} fill={c2} />
+          <path d={sparklePath(410, 372, 13, 3.6)} fill={c3} />
+          <circle cx="86" cy="260" r="4.5" fill={c2} />
+          <circle cx="428" cy="252" r="4.5" fill={c1} />
+        </g>
+      );
+    }
   }
 }
 
@@ -2370,6 +3106,11 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
 
   const headwearDef = headwearId ? DOLL_WARDROBE_BY_ID[headwearId] : undefined;
   const isHoodActive = Boolean(headwearDef?.isFullHood);
+  const useClayFigurineBase = !isDango && isSignatureClayLook(charDef.id, layers);
+  const clayAssetPath = useClayFigurineBase ? CLAY_DOLL_BASE_ASSET[charDef.id] : undefined;
+  const showEyewearOnClay =
+    !useClayFigurineBase ||
+    (Boolean(eyewearId) && !(charDef.id === 'berry' && eyewearId === 'dw-eye-star-bandage'));
 
   const activeLayerList = [
     auraId,
@@ -2399,6 +3140,7 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
       style={{ display: 'block', overflow: 'visible', userSelect: 'none', ...style }}
       data-testid="paper-doll-renderer"
       data-doll-id={charDef.id}
+      data-clay-base={useClayFigurineBase ? 'true' : 'false'}
       data-expression={effectiveExpression}
       data-hood-active={isHoodActive ? 'true' : 'false'}
       data-sleeping={effectiveSleeping ? 'true' : 'false'}
@@ -2471,42 +3213,73 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
 
         {/* Layer 3: Back Hair & Full-Hood Back Lining */}
         <g data-render-layer="3">
-          {!isDango && renderHairBack(hairBackId, isHoodActive, uid)}
-          {renderFullHoodBackLining(headwearId, isDango, uid)}
+          {!isDango && !useClayFigurineBase && renderHairBack(hairBackId, isHoodActive, uid)}
+          {!useClayFigurineBase && renderFullHoodBackLining(headwearId, isDango, uid)}
         </g>
 
-        {/* Layer 4: Base Body (Chibi 2.2-head girl or Soft Clay Dango) */}
+        {/* Layer 4: Base Body (3D Clay Figurine for default Berry/Yuzu or 14-Layer Custom SVG Body) */}
         <g data-render-layer="4">
-          {isDango
-            ? renderDangoBodyBase(charDef, isHoodActive, isHeld, uid)
-            : renderChibiBodyBase(charDef, isHeld, uid)}
+          {useClayFigurineBase && clayAssetPath ? (
+            <image
+              href={clayAssetPath}
+              x="16"
+              y="14"
+              width="480"
+              height="480"
+              preserveAspectRatio="xMidYMid meet"
+              data-layer="clay_figurine_base"
+              filter={`url(#${uid}-soft-shadow)`}
+            />
+          ) : isDango ? (
+            renderDangoBodyBase(charDef, isHoodActive, isHeld, uid)
+          ) : (
+            renderChibiBodyBase(charDef, isHeld, uid)
+          )}
         </g>
 
-        {/* Layer 5: Dynamic Expression Face */}
+        {/* Layer 5: Dynamic Expression Face (subtle FX overlay on 3D clay base; full SVG face in custom mode) */}
         <g data-render-layer="5">
-          {renderExpressionFace(charDef, effectiveExpression, animateIdle, uid)}
+          {useClayFigurineBase ? (
+            effectiveSleeping ? (
+              <g className="pd-zzz" data-layer="clay-sleep-fx">
+                <text x="342" y="120" fontSize="28" fontWeight="900" fill="#7C3AED" stroke="#FFFDF9" strokeWidth="4" paintOrder="stroke">
+                  Z
+                </text>
+                <text x="366" y="96" fontSize="21" fontWeight="900" fill="#A855F7" stroke="#FFFDF9" strokeWidth="3.5" paintOrder="stroke">
+                  z
+                </text>
+              </g>
+            ) : effectiveExpression === 'starry' ? (
+              <g data-layer="clay-starry-fx">
+                <path d={sparklePath(146, 126, 11, 3)} fill="#FDE68A" />
+                <path d={sparklePath(366, 130, 10, 2.8)} fill="#F472B6" />
+              </g>
+            ) : null
+          ) : (
+            renderExpressionFace(charDef, effectiveExpression, animateIdle, uid)
+          )}
         </g>
 
-        {/* Layer 6: Shoes & Socks (chibi_girl) */}
-        <g data-render-layer="6">{!isDango && renderShoes(shoesId, isHeld, uid)}</g>
+        {/* Layer 6: Shoes & Socks (chibi_girl custom mode) */}
+        <g data-render-layer="6">{!isDango && !useClayFigurineBase && renderShoes(shoesId, isHeld, uid)}</g>
 
-        {/* Layer 7: Bottom (chibi_girl, skipped if dress equipped) */}
-        <g data-render-layer="7">{!isDango && renderBottom(effectiveBottomId, uid)}</g>
+        {/* Layer 7: Bottom (chibi_girl custom mode, skipped if dress equipped) */}
+        <g data-render-layer="7">{!isDango && !useClayFigurineBase && renderBottom(effectiveBottomId, uid)}</g>
 
-        {/* Layer 8: Top or Dress (chibi_girl) */}
-        <g data-render-layer="8">{!isDango && renderTopOrDress(dressId, topId, uid)}</g>
+        {/* Layer 8: Top or Dress (chibi_girl custom mode) */}
+        <g data-render-layer="8">{!isDango && !useClayFigurineBase && renderTopOrDress(dressId, topId, uid)}</g>
 
         {/* Layer 9: Neck Accessories */}
-        <g data-render-layer="9">{renderNeck(neckId, isDango, uid)}</g>
+        <g data-render-layer="9">{!useClayFigurineBase && renderNeck(neckId, isDango, uid)}</g>
 
-        {/* Layer 10: Hair Front / Bangs (chibi_girl) */}
-        <g data-render-layer="10">{!isDango && renderHairFront(hairFrontId, uid)}</g>
+        {/* Layer 10: Hair Front / Bangs (chibi_girl custom mode) */}
+        <g data-render-layer="10">{!isDango && !useClayFigurineBase && renderHairFront(hairFrontId, uid)}</g>
 
         {/* Layer 11: Eyewear & Face Stickers */}
-        <g data-render-layer="11">{renderEyewear(eyewearId, isDango, uid)}</g>
+        <g data-render-layer="11">{showEyewearOnClay && renderEyewear(eyewearId, isDango, uid)}</g>
 
         {/* Layer 12: Headwear & Front Devil Hood */}
-        <g data-render-layer="12">{renderHeadwearFront(headwearId, isDango, uid)}</g>
+        <g data-render-layer="12">{!useClayFigurineBase && renderHeadwearFront(headwearId, isDango, uid)}</g>
 
         {/* Layer 13: Hand Props (auto-hidden while sleeping) */}
         <g data-render-layer="13">

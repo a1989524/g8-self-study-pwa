@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  Filter,
   Gift,
   Home,
   Play,
+  Search,
   ShieldCheck,
   Shirt,
   ShoppingBag,
@@ -17,8 +19,22 @@ import {
   CABIN_ITEM_BY_ID,
   CABIN_SLOTS_META,
   DEFAULT_STAR_CABIN,
+  SHOP_20_CATEGORIES,
+  SHOP_CATEGORY_BY_ID,
   STARTER_CABIN_ITEM_IDS,
+  type ExpandedCabinItemDef,
+  type ShopCategoryId,
 } from '../data/cabinCatalog';
+import {
+  DOLL_CHARACTER_BY_ID,
+  DOLL_SLOT_META_BY_ID,
+  DOLL_WARDROBE_CATALOG,
+  getDollOutfitForCharacter,
+  getStarterWardrobeIds,
+  mapLegacyMascotItemsToWardrobe,
+  type DollLayerSlot,
+  type DollWardrobeItemDef,
+} from '../core/dollRig';
 import {
   playGachaShake,
   playPlaceFurniture,
@@ -33,10 +49,12 @@ import type {
 } from '../core/types';
 import { AppIcon } from './AppIcon';
 import { GachaCinemaOverlay } from './cabin/GachaCinemaOverlay';
+import { WardrobeItemSwatch } from './cabin/PaperDollRenderer';
 
 export interface CabinShopModalProps {
   state: AppStateV1;
   initialTab: 'gacha' | 'shop';
+  activeDollId?: string;
   onBuyCabinItem: (itemId: string) => { ok: boolean; reason?: string };
   onRollCabinGacha: () => {
     ok: boolean;
@@ -48,38 +66,45 @@ export interface CabinShopModalProps {
     slot: CabinSlotId,
     itemId: string | null
   ) => { ok: boolean; reason?: string };
+  onBuyWardrobeItem?: (
+    itemId: string,
+    priceCoins: number
+  ) => { ok: boolean; reason?: string };
+  onEquipWardrobeItem?: (
+    slot: DollLayerSlot,
+    itemId: string
+  ) => { ok: boolean; reason?: string };
   onClose: () => void;
   onOpenWardrobe?: () => void;
   onOpenAchievements?: () => void;
 }
 
-type ShopFilterKey =
-  | 'all'
-  | 'sweetcool'
-  | 'cream'
-  | 'starry'
-  | 'pet'
-  | 'outfit'
-  | 'achievement';
+type ShopGroupKey = 'all' | 'cabin' | 'wardrobe' | 'achievement';
+type StarFilterKey = 'all' | 3 | 4 | 5;
 
-const SHOP_FILTERS: Array<{ key: ShopFilterKey; label: string }> = [
-  { key: 'all', label: '全部' },
-  { key: 'sweetcool', label: '甜酷小恶魔' },
-  { key: 'cream', label: '奶油暖居' },
-  { key: 'starry', label: '梦幻星空' },
-  { key: 'pet', label: '萌宠' },
-  { key: 'outfit', label: '穿搭' },
-  { key: 'achievement', label: '成就限定' },
-];
-
-const SWEETCOOL_ITEM_IDS: ReadonlySet<string> = new Set([
-  'room-sweetcool',
-  'bed-devil-lace',
-  'vanity-berry',
-  'wardrobe-starry',
-  'guitar-sweetcool',
-  'pet-batcat',
-]);
+type UnifiedShopEntry =
+  | {
+      kind: 'cabin';
+      id: string;
+      name: string;
+      description: string;
+      priceCoins: number;
+      starTier: GachaStarTier;
+      shopCategoryId: ShopCategoryId;
+      isAchievementExclusive: boolean;
+      cabinItem: ExpandedCabinItemDef;
+    }
+  | {
+      kind: 'wardrobe';
+      id: string;
+      name: string;
+      description: string;
+      priceCoins: number;
+      starTier: GachaStarTier;
+      shopCategoryId: ShopCategoryId;
+      isAchievementExclusive: boolean;
+      wardrobeItem: DollWardrobeItemDef;
+    };
 
 const RARITY_LABELS: Record<CabinRarity, string> = {
   starter: '初始珍藏',
@@ -90,6 +115,8 @@ const RARITY_LABELS: Record<CabinRarity, string> = {
 const SLOT_LABELS: Record<CabinSlotId, string> = Object.fromEntries(
   CABIN_SLOTS_META.map((meta) => [meta.slot, meta.label])
 ) as Record<CabinSlotId, string>;
+
+const INITIAL_ALL_RENDER_LIMIT = 60;
 
 function resolveItemStarTier(item: CabinItemDef): GachaStarTier {
   if (item.starTier === 3 || item.starTier === 4 || item.starTier === 5) {
@@ -131,29 +158,28 @@ function getStarTierStyle(tier: GachaStarTier): {
   };
 }
 
-function isSweetCoolItem(item: CabinItemDef): boolean {
-  if (SWEETCOOL_ITEM_IDS.has(item.id)) return true;
-  return (
-    item.name.includes('甜酷') ||
-    item.name.includes('紫莓') ||
-    item.name.includes('蝠猫') ||
-    item.description.includes('甜酷')
-  );
-}
-
 export const CabinShopModal: React.FC<CabinShopModalProps> = ({
   state,
   initialTab,
+  activeDollId,
   onBuyCabinItem,
   onRollCabinGacha,
   onEquipCabinItem,
+  onBuyWardrobeItem,
+  onEquipWardrobeItem,
   onClose,
   onOpenWardrobe,
   onOpenAchievements,
 }) => {
   const [activeTab, setActiveTab] = useState<'gacha' | 'shop'>(initialTab);
-  const [shopFilter, setShopFilter] = useState<ShopFilterKey>('all');
-  const [wonItem, setWonItem] = useState<CabinItemDef | null>(null);
+  const [activeGroup, setActiveGroup] = useState<ShopGroupKey>('all');
+  const [activeCategoryId, setActiveCategoryId] = useState<ShopCategoryId | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [starFilter, setStarFilter] = useState<StarFilterKey>('all');
+  const [onlyUnowned, setOnlyUnowned] = useState<boolean>(false);
+  const [renderLimit, setRenderLimit] = useState<number>(INITIAL_ALL_RENDER_LIMIT);
+
+  const [wonItem, setWonItem] = useState<ExpandedCabinItemDef | null>(null);
   const [wonStarTier, setWonStarTier] = useState<GachaStarTier>(3);
   const [revealSeq, setRevealSeq] = useState(0);
   const [showCinema, setShowCinema] = useState(false);
@@ -171,9 +197,24 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
   const soundEnabled = state.settings.soundEnabled;
   const gachaTokens = state.wallet.gachaTokens ?? 0;
 
+  const resolvedDollId =
+    activeDollId && DOLL_CHARACTER_BY_ID[activeDollId]
+      ? activeDollId
+      : cabin.activeDollId && DOLL_CHARACTER_BY_ID[cabin.activeDollId]
+        ? cabin.activeDollId
+        : 'berry';
+  const activeDollOutfit = useMemo(
+    () => getDollOutfitForCharacter(cabin.dollOutfits, resolvedDollId),
+    [cabin.dollOutfits, resolvedDollId]
+  );
+
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    setRenderLimit(INITIAL_ALL_RENDER_LIMIT);
+  }, [activeGroup, activeCategoryId, searchQuery, starFilter, onlyUnowned]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -196,7 +237,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
     };
   }, []);
 
-  const ownedSet = useMemo(
+  const ownedCabinSet = useMemo(
     () =>
       new Set([
         ...STARTER_CABIN_ITEM_IDS,
@@ -204,6 +245,74 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
       ]),
     [cabin.ownedItemIds]
   );
+
+  const ownedWardrobeSet = useMemo(
+    () =>
+      new Set([
+        ...getStarterWardrobeIds(),
+        ...mapLegacyMascotItemsToWardrobe(cabin.ownedItemIds ?? []),
+      ]),
+    [cabin.ownedItemIds]
+  );
+
+  // Unified 600-item master catalog (360 cabin + 240 wardrobe)
+  const allUnifiedItems = useMemo<UnifiedShopEntry[]>(() => {
+    const cabinEntries: UnifiedShopEntry[] = CABIN_CATALOG.map((item) => ({
+      kind: 'cabin',
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      priceCoins: item.priceCoins,
+      starTier: resolveItemStarTier(item),
+      shopCategoryId: item.shopCategoryId ?? 'cat-decor',
+      isAchievementExclusive: item.acquireMode === 'achievement',
+      cabinItem: item,
+    }));
+    const wardrobeEntries: UnifiedShopEntry[] = DOLL_WARDROBE_CATALOG.map((item) => ({
+      kind: 'wardrobe',
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      priceCoins: item.priceCoins,
+      starTier: item.starTier,
+      shopCategoryId: item.shopCategoryId ?? 'cat-headwear',
+      isAchievementExclusive: item.acquireMode === 'achievement',
+      wardrobeItem: item,
+    }));
+    return [...cabinEntries, ...wardrobeEntries];
+  }, []);
+
+  const totalOwned600 = useMemo(() => {
+    let count = 0;
+    for (const entry of allUnifiedItems) {
+      if (entry.kind === 'cabin' ? ownedCabinSet.has(entry.id) : ownedWardrobeSet.has(entry.id)) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [allUnifiedItems, ownedCabinSet, ownedWardrobeSet]);
+
+  const ownedCountByCategory = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const entry of allUnifiedItems) {
+      const owned =
+        entry.kind === 'cabin' ? ownedCabinSet.has(entry.id) : ownedWardrobeSet.has(entry.id);
+      if (owned) {
+        counts[entry.shopCategoryId] = (counts[entry.shopCategoryId] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [allUnifiedItems, ownedCabinSet, ownedWardrobeSet]);
+
+  const visibleCategoryMetas = useMemo(() => {
+    if (activeGroup === 'cabin') {
+      return SHOP_20_CATEGORIES.filter((c) => c.group === 'cabin');
+    }
+    if (activeGroup === 'wardrobe') {
+      return SHOP_20_CATEGORIES.filter((c) => c.group === 'wardrobe');
+    }
+    return SHOP_20_CATEGORIES;
+  }, [activeGroup]);
 
   // Gacha pool excludes starter items and achievement-exclusive trophies (aligned with rewardEngine.rollCabinGacha)
   const gachaPoolItems = useMemo(
@@ -215,8 +324,8 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
   );
 
   const unownedGachaItems = useMemo(
-    () => gachaPoolItems.filter((item) => !ownedSet.has(item.id)),
-    [gachaPoolItems, ownedSet]
+    () => gachaPoolItems.filter((item) => !ownedCabinSet.has(item.id)),
+    [gachaPoolItems, ownedCabinSet]
   );
 
   const remainingTierCounts = useMemo(() => {
@@ -233,27 +342,58 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
   }, [unownedGachaItems]);
 
   const filteredShopItems = useMemo(() => {
-    switch (shopFilter) {
-      case 'sweetcool':
-        return CABIN_CATALOG.filter((item) => isSweetCoolItem(item));
-      case 'cream':
-        return CABIN_CATALOG.filter(
-          (item) => item.theme === 'cream' && item.acquireMode !== 'achievement'
-        );
-      case 'starry':
-        return CABIN_CATALOG.filter(
-          (item) => item.theme === 'starry' && item.acquireMode !== 'achievement'
-        );
-      case 'pet':
-        return CABIN_CATALOG.filter((item) => item.category === 'pet');
-      case 'outfit':
-        return CABIN_CATALOG.filter((item) => item.category === 'outfit');
-      case 'achievement':
-        return CABIN_CATALOG.filter((item) => item.acquireMode === 'achievement');
-      default:
-        return CABIN_CATALOG;
-    }
-  }, [shopFilter]);
+    const kw = searchQuery.trim().toLowerCase();
+    return allUnifiedItems.filter((entry) => {
+      if (activeGroup === 'achievement') {
+        if (!entry.isAchievementExclusive) return false;
+      } else if (activeGroup === 'cabin') {
+        if (entry.kind !== 'cabin') return false;
+      } else if (activeGroup === 'wardrobe') {
+        if (entry.kind !== 'wardrobe') return false;
+      }
+
+      if (activeCategoryId && entry.shopCategoryId !== activeCategoryId) {
+        return false;
+      }
+
+      if (starFilter !== 'all' && entry.starTier !== starFilter) {
+        return false;
+      }
+
+      if (onlyUnowned) {
+        const owned =
+          entry.kind === 'cabin'
+            ? ownedCabinSet.has(entry.id)
+            : ownedWardrobeSet.has(entry.id);
+        if (owned) return false;
+      }
+
+      if (kw.length > 0) {
+        const catLabel = SHOP_CATEGORY_BY_ID[entry.shopCategoryId]?.label ?? '';
+        const haystack = `${entry.name} ${entry.description} ${catLabel}`.toLowerCase();
+        if (!haystack.includes(kw)) return false;
+      }
+
+      return true;
+    });
+  }, [
+    activeCategoryId,
+    activeGroup,
+    allUnifiedItems,
+    onlyUnowned,
+    ownedCabinSet,
+    ownedWardrobeSet,
+    searchQuery,
+    starFilter,
+  ]);
+
+  const shouldSliceList =
+    activeCategoryId === null &&
+    searchQuery.trim().length === 0 &&
+    filteredShopItems.length > renderLimit;
+  const displayedShopItems = shouldSliceList
+    ? filteredShopItems.slice(0, renderLimit)
+    : filteredShopItems;
 
   const handleRollGacha = useCallback(() => {
     if (unownedGachaItems.length === 0 || gachaTokens < 1) {
@@ -291,7 +431,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
     }
   }, [onEquipCabinItem, soundEnabled, wonItem]);
 
-  const handleShopBuyAndEquip = (item: CabinItemDef) => {
+  const handleShopBuyAndEquipCabin = (item: ExpandedCabinItemDef) => {
     if (item.acquireMode === 'achievement') {
       setFeedbackMsg('该 5 星限定奖杯由成就馆达成免费解锁，商店不售。');
       return;
@@ -310,13 +450,46 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
     }
   };
 
-  const handleShopEquip = (item: CabinItemDef) => {
+  const handleShopEquipCabin = (item: ExpandedCabinItemDef) => {
     const res = onEquipCabinItem(item.slot, item.id);
     if (res.ok) {
       playPlaceFurniture(soundEnabled);
       setFeedbackMsg(`已为星屋换上「${item.name}」！`);
     } else if (res.reason) {
       setFeedbackMsg(res.reason);
+    }
+  };
+
+  const handleShopBuyAndWearWardrobe = (item: DollWardrobeItemDef) => {
+    if (item.acquireMode === 'achievement') {
+      setFeedbackMsg('该 5 星限定穿搭由成就馆达成免费解锁，商店不售。');
+      return;
+    }
+    if (!onBuyWardrobeItem) {
+      setFeedbackMsg('穿搭直购通道暂未开启，可前往魔法换装间试穿。');
+      return;
+    }
+    const buyRes = onBuyWardrobeItem(item.id, item.priceCoins);
+    if (!buyRes.ok) {
+      setFeedbackMsg(buyRes.reason ?? '能量币不足，继续闯关再来买吧。');
+      return;
+    }
+    playPlaceFurniture(soundEnabled);
+    if (onEquipWardrobeItem) {
+      onEquipWardrobeItem(item.slot, item.id);
+      setFeedbackMsg(`已买下并穿戴「${item.name}」！`);
+    } else {
+      setFeedbackMsg(`已买下「${item.name}」，可前往魔法换装间换上！`);
+    }
+  };
+
+  const handleShopWearWardrobe = (item: DollWardrobeItemDef) => {
+    if (onEquipWardrobeItem) {
+      onEquipWardrobeItem(item.slot, item.id);
+      playPlaceFurniture(soundEnabled);
+      setFeedbackMsg(`已为小伙伴穿戴「${item.name}」！`);
+    } else if (onOpenWardrobe) {
+      onOpenWardrobe();
     }
   };
 
@@ -340,7 +513,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="星屋扭蛋机与好物商店"
+      aria-label="星屋扭蛋机与 20 大类百货商店"
       data-testid="cabin-shop-modal"
       onClick={(e) => {
         if (e.target === e.currentTarget && !showCinema) handleCloseModal();
@@ -459,28 +632,164 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
         .csm-replay-btn:hover {
           background: #F3E8FF;
         }
+        .csm-dept-summary {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 9px 12px;
+          border-radius: 14px;
+          background: linear-gradient(135deg, #FAF5FF 0%, #FFFDF9 55%, #FDF2F8 100%);
+          border: 1.5px solid #DDD6FE;
+        }
+        .csm-dept-count {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 0.84rem;
+          font-weight: 800;
+          color: #4C1D95;
+        }
+        .csm-cat-scroll {
+          display: flex;
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          gap: 6px;
+          padding: 2px 2px 6px;
+          scrollbar-width: thin;
+          -webkit-overflow-scrolling: touch;
+        }
+        .csm-cat-pill {
+          flex: 0 0 auto;
+          min-height: 34px;
+          padding: 5px 11px;
+          border-radius: 999px;
+          border: 1.5px solid #E2E8F0;
+          background: #FFFFFF;
+          color: #475569;
+          font-size: 0.76rem;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: all 0.14s ease;
+        }
+        .csm-cat-pill:hover {
+          border-color: #C084FC;
+          color: #6D28D9;
+        }
+        .csm-cat-pill.active {
+          background: linear-gradient(135deg, #6D28D9 0%, #EC4899 100%);
+          border-color: #7C3AED;
+          color: #FFFDF9;
+        }
+        .csm-cat-pill-cnt {
+          padding: 1px 6px;
+          border-radius: 999px;
+          font-size: 0.68rem;
+          font-weight: 800;
+          background: rgba(109, 40, 217, 0.1);
+          color: #6D28D9;
+        }
+        .csm-cat-pill.active .csm-cat-pill-cnt {
+          background: rgba(255, 255, 255, 0.24);
+          color: #FFFDF9;
+        }
+        .csm-toolbar {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        .csm-search-box {
+          flex: 1 1 210px;
+          position: relative;
+          display: flex;
+          align-items: center;
+        }
+        .csm-search-icon {
+          position: absolute;
+          left: 10px;
+          color: #94A3B8;
+          pointer-events: none;
+        }
+        .csm-search-input {
+          width: 100%;
+          min-height: 36px;
+          padding: 6px 30px 6px 32px;
+          border-radius: 11px;
+          border: 1.5px solid #DDD6FE;
+          background: #FFFFFF;
+          color: #1E1B2E;
+          font-size: 0.8rem;
+          font-weight: 600;
+          outline: none;
+        }
+        .csm-search-input:focus {
+          border-color: #7C3AED;
+          box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.12);
+        }
+        .csm-search-clear {
+          position: absolute;
+          right: 6px;
+          border: none;
+          background: transparent;
+          color: #64748B;
+          cursor: pointer;
+          display: inline-flex;
+          padding: 3px;
+        }
+        .csm-subfilters {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 5px;
+        }
+        .csm-mini-pill {
+          min-height: 32px;
+          padding: 4px 9px;
+          border-radius: 9px;
+          border: 1.5px solid #E2E8F0;
+          background: #F8FAFC;
+          color: #475569;
+          font-size: 0.74rem;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          cursor: pointer;
+        }
+        .csm-mini-pill.active {
+          background: #4C1D95;
+          border-color: #4C1D95;
+          color: #FFFDF9;
+        }
         .csm-outfit-banner {
           display: flex;
           flex-wrap: wrap;
           align-items: center;
           justify-content: space-between;
           gap: 8px;
-          padding: 10px 12px;
+          padding: 9px 12px;
           border-radius: 14px;
           background: linear-gradient(135deg, #FAF5FF 0%, #FDF2F8 100%);
           border: 1.5px solid #DDD6FE;
           color: #4C1D95;
-          font-size: 0.82rem;
+          font-size: 0.8rem;
           font-weight: 700;
         }
         .csm-wardrobe-jump {
-          min-height: 36px;
+          min-height: 34px;
           padding: 5px 12px;
           border-radius: 10px;
           border: 1.5px solid #A855F7;
           background: linear-gradient(135deg, #6D28D9 0%, #EC4899 100%);
           color: #FFFDF9;
-          font-size: 0.78rem;
+          font-size: 0.76rem;
           font-weight: 800;
           display: inline-flex;
           align-items: center;
@@ -522,6 +831,19 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
           border-color: #F59E0B !important;
           background: linear-gradient(180deg, #FFFBEB 0%, #FFFFFF 55%) !important;
         }
+        .csm-load-more-row {
+          display: flex;
+          justify-content: center;
+          gap: 10px;
+          padding: 12px 0 4px;
+        }
+        .csm-empty-state {
+          padding: 28px 16px;
+          text-align: center;
+          color: #64748B;
+          font-size: 0.86rem;
+          font-weight: 700;
+        }
         @media (max-width: 620px) {
           .csm-odds-row {
             grid-template-columns: 1fr;
@@ -536,7 +858,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
         <div className="modal-header">
           <div className="cabin-modal-title">
             <AppIcon name="cabin" size={22} />
-            <span>星屋扭蛋与好物屋</span>
+            <span>星屋扭蛋与 20 类百货屋</span>
           </div>
 
           <div className="cabin-modal-header-right">
@@ -595,7 +917,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
             }}
           >
             <ShoppingBag size={17} />
-            <span>家具与穿搭商店</span>
+            <span>20 类百货商城（600 件）</span>
           </button>
         </div>
 
@@ -746,6 +1068,11 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
                         src={wonItem.assetPath}
                         alt={wonItem.name}
                         className="cabin-gacha-reveal-img"
+                        style={
+                          wonItem.visualFilter
+                            ? { filter: wonItem.visualFilter }
+                            : undefined
+                        }
                         draggable={false}
                       />
                     </div>
@@ -865,28 +1192,22 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
           </div>
         ) : (
           <div className="cabin-shop-panel" data-testid="cabin-shop-panel">
-            <div className="cabin-shop-filters" role="group" aria-label="商品分类筛选">
-              {SHOP_FILTERS.map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  className={`cabin-filter-pill ${shopFilter === f.key ? 'active' : ''}`}
-                  data-testid={`cabin-shop-filter-${f.key}`}
-                  onClick={() => {
-                    playTap(soundEnabled);
-                    setShopFilter(f.key);
-                  }}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-
-            {shopFilter === 'outfit' && onOpenWardrobe && (
-              <div className="csm-outfit-banner">
+            {/* Department Store Header Summary */}
+            <div className="csm-dept-summary">
+              <span
+                className="csm-dept-count"
+                data-testid="shop-category-count"
+                data-category-count={SHOP_20_CATEGORIES.length}
+                data-total-items={allUnifiedItems.length}
+              >
+                <Sparkles size={15} />
                 <span>
-                  想体验 14 层零穿模甜酷纸娃娃与 42 件原创发型裙装自由混搭？
+                  {SHOP_20_CATEGORIES.length} 大类 · {allUnifiedItems.length} 件精选好物（已收集{' '}
+                  {totalOwned600} / {allUnifiedItems.length}）
                 </span>
+              </span>
+
+              {onOpenWardrobe && (
                 <button
                   type="button"
                   className="csm-wardrobe-jump"
@@ -896,148 +1217,476 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
                     onOpenWardrobe();
                   }}
                 >
-                  <Shirt size={15} />
+                  <Shirt size={14} />
                   <span>打开魔法换装间</span>
                 </button>
+              )}
+            </div>
+
+            {/* Top Group Selector */}
+            <div className="cabin-shop-filters" role="group" aria-label="商品大区切换">
+              <button
+                type="button"
+                className={`cabin-filter-pill ${
+                  activeGroup === 'all' && activeCategoryId === null ? 'active' : ''
+                }`}
+                data-testid="cabin-shop-filter-all"
+                onClick={() => {
+                  playTap(soundEnabled);
+                  setActiveGroup('all');
+                  setActiveCategoryId(null);
+                }}
+              >
+                全部 20 类（{allUnifiedItems.length}）
+              </button>
+              <button
+                type="button"
+                className={`cabin-filter-pill ${activeGroup === 'cabin' ? 'active' : ''}`}
+                data-testid="cabin-shop-group-cabin"
+                onClick={() => {
+                  playTap(soundEnabled);
+                  setActiveGroup('cabin');
+                  setActiveCategoryId(null);
+                }}
+              >
+                小屋装饰 12 类（{CABIN_CATALOG.length}）
+              </button>
+              <button
+                type="button"
+                className={`cabin-filter-pill ${activeGroup === 'wardrobe' ? 'active' : ''}`}
+                data-testid="cabin-shop-filter-outfit"
+                onClick={() => {
+                  playTap(soundEnabled);
+                  setActiveGroup('wardrobe');
+                  setActiveCategoryId(null);
+                }}
+              >
+                甜酷穿搭 8 类（{DOLL_WARDROBE_CATALOG.length}）
+              </button>
+              <button
+                type="button"
+                className={`cabin-filter-pill ${activeGroup === 'achievement' ? 'active' : ''}`}
+                data-testid="cabin-shop-filter-achievement"
+                onClick={() => {
+                  playTap(soundEnabled);
+                  setActiveGroup('achievement');
+                  setActiveCategoryId(null);
+                }}
+              >
+                成就限定
+              </button>
+            </div>
+
+            {/* Scrollable 20-Category Strip */}
+            {activeGroup !== 'achievement' && (
+              <div
+                className="csm-cat-scroll"
+                role="group"
+                aria-label="20 个细分类别"
+                data-testid="shop-20-categories-bar"
+              >
+                {visibleCategoryMetas.map((cat) => {
+                  const isSelected = activeCategoryId === cat.id;
+                  const ownedInCat = ownedCountByCategory[cat.id] ?? 0;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={`csm-cat-pill ${isSelected ? 'active' : ''}`}
+                      data-testid={
+                        cat.id === 'cat-pet'
+                          ? 'cabin-shop-filter-pet'
+                          : `shop-cat-${cat.id}`
+                      }
+                      data-shop-category={cat.id}
+                      onClick={() => {
+                        playTap(soundEnabled);
+                        setActiveCategoryId((prev) => (prev === cat.id ? null : cat.id));
+                      }}
+                    >
+                      <span>{cat.label}</span>
+                      <span className="csm-cat-pill-cnt">
+                        {ownedInCat}/{cat.count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
-            <div className="cabin-item-grid">
-              {filteredShopItems.map((item) => {
-                const isOwned = ownedSet.has(item.id);
-                const isEquipped = equipped[item.slot] === item.id;
-                const isAchievementExclusive = item.acquireMode === 'achievement';
-                const canAfford = !isAchievementExclusive && state.wallet.coins >= item.priceCoins;
-                const missingCoins = Math.max(0, item.priceCoins - state.wallet.coins);
-                const starTier = resolveItemStarTier(item);
-                const tierMeta = getStarTierStyle(starTier);
-
-                return (
-                  <div
-                    key={item.id}
-                    className={`cabin-item-card ${
-                      isEquipped ? 'is-equipped' : isOwned ? 'is-owned' : ''
-                    } ${starTier === 5 ? 'csm-item-card-tier5' : ''}`}
-                    data-testid={`cabin-item-card-${item.id}`}
+            {/* Search + Star Tier + Unowned Filter Bar */}
+            <div className="csm-toolbar">
+              <div className="csm-search-box">
+                <Search size={15} className="csm-search-icon" />
+                <input
+                  type="text"
+                  className="csm-search-input"
+                  data-testid="shop-search-input"
+                  placeholder="搜索 600 件家具、萌宠、裙装、发饰..."
+                  aria-label="搜索商城物品"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                {searchQuery.length > 0 && (
+                  <button
+                    type="button"
+                    className="csm-search-clear"
+                    aria-label="清空搜索"
+                    onClick={() => setSearchQuery('')}
                   >
-                    <div className="cabin-item-preview-wrap">
-                      <img
-                        src={item.assetPath}
-                        alt={item.name}
-                        className="cabin-item-preview"
-                        loading="lazy"
-                        decoding="async"
-                        draggable={false}
-                      />
-                    </div>
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
 
-                    <div className="cabin-item-badges">
-                      <span
-                        className="csm-tier-badge"
-                        data-testid={`item-star-tier-${item.id}`}
-                        style={{
-                          background: tierMeta.bg,
-                          color: tierMeta.color,
-                          borderColor: tierMeta.border,
-                        }}
-                      >
-                        <Star size={11} fill="currentColor" />
-                        <span>{tierMeta.label}</span>
-                      </span>
-                      <span className="cabin-slot-badge">{SLOT_LABELS[item.slot]}</span>
-                      <span className={`cabin-rarity-badge ${item.rarity}`}>
-                        {isAchievementExclusive ? '成就限定' : RARITY_LABELS[item.rarity]}
-                      </span>
-                    </div>
+              <div className="csm-subfilters" role="group" aria-label="星级与拥有状态筛选">
+                {(['all', 3, 4, 5] as const).map((tier) => (
+                  <button
+                    key={String(tier)}
+                    type="button"
+                    className={`csm-mini-pill ${starFilter === tier ? 'active' : ''}`}
+                    data-testid={`shop-star-filter-${tier}`}
+                    onClick={() => {
+                      playTap(soundEnabled);
+                      setStarFilter(tier);
+                    }}
+                  >
+                    {tier === 'all' ? '全星级' : `${tier} 星`}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className={`csm-mini-pill ${onlyUnowned ? 'active' : ''}`}
+                  data-testid="shop-filter-unowned"
+                  aria-pressed={onlyUnowned}
+                  onClick={() => {
+                    playTap(soundEnabled);
+                    setOnlyUnowned((v) => !v);
+                  }}
+                >
+                  <Filter size={12} />
+                  <span>只看未拥有</span>
+                </button>
+              </div>
+            </div>
 
-                    <div className="cabin-item-name">{item.name}</div>
-                    <div className="cabin-item-desc">{item.description}</div>
+            {activeGroup === 'wardrobe' && (
+              <div className="csm-outfit-banner">
+                <span>
+                  240 件原创 14 层零穿模甜酷穿搭可直接购买穿戴，也可前往魔法换装间自由混搭！
+                </span>
+                <span>当前筛选结果：{filteredShopItems.length} 件</span>
+              </div>
+            )}
 
-                    <div className="cabin-item-footer">
-                      <span className="cabin-item-price">
-                        {isAchievementExclusive ? (
-                          <>
-                            <Trophy size={15} color="#D97706" />
-                            <span>成就解锁</span>
-                          </>
-                        ) : (
-                          <>
-                            <AppIcon name="coin" size={16} />
-                            <span>
-                              {item.priceCoins === 0 ? '初始赠送' : `${item.priceCoins} 币`}
-                            </span>
-                          </>
-                        )}
-                      </span>
+            {displayedShopItems.length === 0 ? (
+              <div className="csm-empty-state" data-testid="shop-empty-state">
+                没有找到符合当前筛选条件的物品，试试切换分类或清空搜索词吧！
+              </div>
+            ) : (
+              <>
+                <div className="cabin-item-grid">
+                  {displayedShopItems.map((entry) => {
+                    const tierMeta = getStarTierStyle(entry.starTier);
+                    const catMeta = SHOP_CATEGORY_BY_ID[entry.shopCategoryId];
 
-                      {isEquipped ? (
-                        <button
-                          type="button"
-                          className="quest-btn-3d sm cabin-item-btn equipped"
-                          data-testid={`btn-equipped-item-${item.id}`}
-                          disabled
-                        >
-                          <Check size={14} />
-                          <span>已摆上</span>
-                        </button>
-                      ) : isOwned ? (
-                        <button
-                          type="button"
-                          className="quest-btn-3d primary sm cabin-item-btn"
-                          data-testid={`btn-equip-item-${item.id}`}
-                          onClick={() => handleShopEquip(item)}
-                        >
-                          <span data-testid={`shop-equip-${item.id}`}>一键换上</span>
-                        </button>
-                      ) : isAchievementExclusive ? (
+                    if (entry.kind === 'cabin') {
+                      const item = entry.cabinItem;
+                      const isOwned = ownedCabinSet.has(item.id);
+                      const isEquipped = equipped[item.slot] === item.id;
+                      const isAchievementExclusive = entry.isAchievementExclusive;
+                      const canAfford =
+                        !isAchievementExclusive && state.wallet.coins >= item.priceCoins;
+                      const missingCoins = Math.max(0, item.priceCoins - state.wallet.coins);
+
+                      return (
                         <div
-                          className="csm-ach-exclusive-box"
-                          data-testid={`badge-achievement-exclusive-${item.id}`}
+                          key={item.id}
+                          className={`cabin-item-card ${
+                            isEquipped ? 'is-equipped' : isOwned ? 'is-owned' : ''
+                          } ${entry.starTier === 5 ? 'csm-item-card-tier5' : ''}`}
+                          data-testid={`cabin-item-card-${item.id}`}
                         >
-                          <span className="csm-ach-pill">
-                            <Trophy size={12} />
-                            <span>成就馆达成免费解锁（商店不售）</span>
-                          </span>
-                          {onOpenAchievements && (
-                            <button
-                              type="button"
-                              className="csm-ach-jump-btn"
-                              data-testid={`btn-goto-achievements-${item.id}`}
-                              onClick={() => {
-                                playTap(soundEnabled);
-                                onOpenAchievements();
+                          <div className="cabin-item-preview-wrap">
+                            <img
+                              src={item.assetPath}
+                              alt={item.name}
+                              className="cabin-item-preview"
+                              style={
+                                item.visualFilter
+                                  ? { filter: item.visualFilter }
+                                  : undefined
+                              }
+                              loading="lazy"
+                              decoding="async"
+                              draggable={false}
+                            />
+                          </div>
+
+                          <div className="cabin-item-badges">
+                            <span
+                              className="csm-tier-badge"
+                              data-testid={`item-star-tier-${item.id}`}
+                              style={{
+                                background: tierMeta.bg,
+                                color: tierMeta.color,
+                                borderColor: tierMeta.border,
                               }}
                             >
-                              前往成就馆查看
+                              <Star size={11} fill="currentColor" />
+                              <span>{tierMeta.label}</span>
+                            </span>
+                            <span className="cabin-slot-badge">
+                              {catMeta?.shortLabel ?? SLOT_LABELS[item.slot]}
+                            </span>
+                            <span className={`cabin-rarity-badge ${item.rarity}`}>
+                              {isAchievementExclusive
+                                ? '成就限定'
+                                : RARITY_LABELS[item.rarity]}
+                            </span>
+                          </div>
+
+                          <div className="cabin-item-name">{item.name}</div>
+                          <div className="cabin-item-desc">{item.description}</div>
+
+                          <div className="cabin-item-footer">
+                            <span className="cabin-item-price">
+                              {isAchievementExclusive ? (
+                                <>
+                                  <Trophy size={15} color="#D97706" />
+                                  <span>成就解锁</span>
+                                </>
+                              ) : (
+                                <>
+                                  <AppIcon name="coin" size={16} />
+                                  <span>
+                                    {item.priceCoins === 0
+                                      ? '初始赠送'
+                                      : `${item.priceCoins} 币`}
+                                  </span>
+                                </>
+                              )}
+                            </span>
+
+                            {isEquipped ? (
+                              <button
+                                type="button"
+                                className="quest-btn-3d sm cabin-item-btn equipped"
+                                data-testid={`btn-equipped-item-${item.id}`}
+                                disabled
+                              >
+                                <Check size={14} />
+                                <span>已摆上</span>
+                              </button>
+                            ) : isOwned ? (
+                              <button
+                                type="button"
+                                className="quest-btn-3d primary sm cabin-item-btn"
+                                data-testid={`btn-equip-item-${item.id}`}
+                                onClick={() => handleShopEquipCabin(item)}
+                              >
+                                <span data-testid={`shop-equip-${item.id}`}>一键换上</span>
+                              </button>
+                            ) : isAchievementExclusive ? (
+                              <div
+                                className="csm-ach-exclusive-box"
+                                data-testid={`badge-achievement-exclusive-${item.id}`}
+                              >
+                                <span className="csm-ach-pill">
+                                  <Trophy size={12} />
+                                  <span>成就馆达成免费解锁（商店不售）</span>
+                                </span>
+                                {onOpenAchievements && (
+                                  <button
+                                    type="button"
+                                    className="csm-ach-jump-btn"
+                                    data-testid={`btn-goto-achievements-${item.id}`}
+                                    onClick={() => {
+                                      playTap(soundEnabled);
+                                      onOpenAchievements();
+                                    }}
+                                  >
+                                    前往成就馆查看
+                                  </button>
+                                )}
+                              </div>
+                            ) : canAfford ? (
+                              <button
+                                type="button"
+                                className="quest-btn-3d amber sm cabin-item-btn"
+                                data-testid={`btn-buy-item-${item.id}`}
+                                onClick={() => handleShopBuyAndEquipCabin(item)}
+                              >
+                                <span data-testid={`shop-buy-${item.id}`}>买下并摆上</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="quest-btn-3d neutral sm cabin-item-btn"
+                                data-testid={`btn-buy-item-${item.id}`}
+                                disabled
+                              >
+                                <span data-testid={`shop-buy-${item.id}`}>
+                                  还差 {missingCoins} 币
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    // Wardrobe item card (240 items)
+                    const item = entry.wardrobeItem;
+                    const isOwned = ownedWardrobeSet.has(item.id);
+                    const isEquipped = activeDollOutfit.equippedLayers[item.slot] === item.id;
+                    const isAchievementExclusive = entry.isAchievementExclusive;
+                    const canAfford =
+                      !isAchievementExclusive &&
+                      Boolean(onBuyWardrobeItem) &&
+                      state.wallet.coins >= item.priceCoins;
+                    const missingCoins = Math.max(0, item.priceCoins - state.wallet.coins);
+                    const slotLabel = DOLL_SLOT_META_BY_ID[item.slot]?.shortLabel ?? item.slot;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`cabin-item-card ${
+                          isEquipped ? 'is-equipped' : isOwned ? 'is-owned' : ''
+                        } ${entry.starTier === 5 ? 'csm-item-card-tier5' : ''}`}
+                        data-testid={`cabin-item-card-${item.id}`}
+                      >
+                        <div className="cabin-item-preview-wrap">
+                          <WardrobeItemSwatch itemId={item.id} size={74} />
+                        </div>
+
+                        <div className="cabin-item-badges">
+                          <span
+                            className="csm-tier-badge"
+                            data-testid={`item-star-tier-${item.id}`}
+                            style={{
+                              background: tierMeta.bg,
+                              color: tierMeta.color,
+                              borderColor: tierMeta.border,
+                            }}
+                          >
+                            <Star size={11} fill="currentColor" />
+                            <span>{tierMeta.label}</span>
+                          </span>
+                          <span className="cabin-slot-badge">{slotLabel}</span>
+                          <span className="cabin-rarity-badge rare">
+                            {isAchievementExclusive
+                              ? '成就限定'
+                              : catMeta?.shortLabel ?? '穿搭'}
+                          </span>
+                        </div>
+
+                        <div className="cabin-item-name">{item.name}</div>
+                        <div className="cabin-item-desc">{item.description}</div>
+
+                        <div className="cabin-item-footer">
+                          <span className="cabin-item-price">
+                            {isAchievementExclusive ? (
+                              <>
+                                <Trophy size={15} color="#D97706" />
+                                <span>成就解锁</span>
+                              </>
+                            ) : (
+                              <>
+                                <AppIcon name="coin" size={16} />
+                                <span>
+                                  {item.priceCoins === 0 ? '初始赠送' : `${item.priceCoins} 币`}
+                                </span>
+                              </>
+                            )}
+                          </span>
+
+                          {isEquipped ? (
+                            <button
+                              type="button"
+                              className="quest-btn-3d sm cabin-item-btn equipped"
+                              data-testid={`btn-equipped-item-${item.id}`}
+                              disabled
+                            >
+                              <Check size={14} />
+                              <span>已穿戴</span>
+                            </button>
+                          ) : isOwned ? (
+                            <button
+                              type="button"
+                              className="quest-btn-3d primary sm cabin-item-btn"
+                              data-testid={`btn-equip-item-${item.id}`}
+                              onClick={() => handleShopWearWardrobe(item)}
+                            >
+                              <span data-testid={`shop-equip-${item.id}`}>一键穿戴</span>
+                            </button>
+                          ) : isAchievementExclusive ? (
+                            <div
+                              className="csm-ach-exclusive-box"
+                              data-testid={`badge-achievement-exclusive-${item.id}`}
+                            >
+                              <span className="csm-ach-pill">
+                                <Trophy size={12} />
+                                <span>成就馆达成免费解锁（商店不售）</span>
+                              </span>
+                              {onOpenAchievements && (
+                                <button
+                                  type="button"
+                                  className="csm-ach-jump-btn"
+                                  data-testid={`btn-goto-achievements-${item.id}`}
+                                  onClick={() => {
+                                    playTap(soundEnabled);
+                                    onOpenAchievements();
+                                  }}
+                                >
+                                  前往成就馆查看
+                                </button>
+                              )}
+                            </div>
+                          ) : canAfford ? (
+                            <button
+                              type="button"
+                              className="quest-btn-3d amber sm cabin-item-btn"
+                              data-testid={`btn-buy-item-${item.id}`}
+                              onClick={() => handleShopBuyAndWearWardrobe(item)}
+                            >
+                              <span data-testid={`shop-buy-${item.id}`}>买下并穿戴</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="quest-btn-3d neutral sm cabin-item-btn"
+                              data-testid={`btn-buy-item-${item.id}`}
+                              disabled
+                            >
+                              <span data-testid={`shop-buy-${item.id}`}>
+                                还差 {missingCoins} 币
+                              </span>
                             </button>
                           )}
                         </div>
-                      ) : canAfford ? (
-                        <button
-                          type="button"
-                          className="quest-btn-3d amber sm cabin-item-btn"
-                          data-testid={`btn-buy-item-${item.id}`}
-                          onClick={() => handleShopBuyAndEquip(item)}
-                        >
-                          <span data-testid={`shop-buy-${item.id}`}>买下并摆上</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="quest-btn-3d neutral sm cabin-item-btn"
-                          data-testid={`btn-buy-item-${item.id}`}
-                          disabled
-                        >
-                          <span data-testid={`shop-buy-${item.id}`}>
-                            还差 {missingCoins} 币
-                          </span>
-                        </button>
-                      )}
-                    </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {shouldSliceList && (
+                  <div className="csm-load-more-row">
+                    <button
+                      type="button"
+                      className="quest-btn-3d primary sm"
+                      data-testid="btn-shop-load-more"
+                      onClick={() => {
+                        playTap(soundEnabled);
+                        setRenderLimit((prev) => prev + 120);
+                      }}
+                    >
+                      继续展开更多（剩余 {filteredShopItems.length - displayedShopItems.length} 件）
+                    </button>
                   </div>
-                );
-              })}
-            </div>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>

@@ -56,8 +56,10 @@ import {
 } from '../src/data/cabinCatalog';
 import {
   ALL_QUESTIONS,
+  CHINESE8A_DEEP_QUESTIONS,
   CHINESE8A_OBJECTIVES,
   CHINESE8A_POETRY_CARDS,
+  PHYSICS8A_DEEP_QUESTIONS,
   PHYSICS8A_KNOWLEDGE,
   PHYSICS8A_OBJECTIVES,
   QUESTION_BY_ID,
@@ -338,14 +340,15 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
   });
 
   it('用例 2：零基础物理 4 步教学（learn-slide-0 内置 PhysicsMicroLab 滑块互动 + 4 步 workedExample 渐隐思考卡 + stepHints 题级分步提示）', () => {
-    // Contract verification: all 28 physics KPs carry 4-step workedExample & all 255 physics objectives carry stepHints
-    expect(PHYSICS8A_KNOWLEDGE.length).toBe(28);
+    // Contract verification: all 46 physics KPs carry 4-step workedExample & all 655 physics objectives/deep questions carry stepHints
+    expect(PHYSICS8A_KNOWLEDGE.length).toBe(46);
     for (const kp of PHYSICS8A_KNOWLEDGE) {
       expect(kp.workedExample, `Physics KP ${kp.id} missing workedExample`).toBeDefined();
       expect(kp.workedExample!.steps.length).toBeGreaterThanOrEqual(4);
     }
     expect(PHYSICS8A_OBJECTIVES.length).toBe(255);
-    for (const q of PHYSICS8A_OBJECTIVES) {
+    expect(PHYSICS8A_DEEP_QUESTIONS.length).toBe(400);
+    for (const q of [...PHYSICS8A_OBJECTIVES, ...PHYSICS8A_DEEP_QUESTIONS]) {
       expect(q.stepHints && q.stepHints.length >= 2, `Physics Q ${q.id} missing stepHints`).toBe(true);
     }
 
@@ -472,16 +475,16 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     });
   });
 
-  it('用例 3：语文 8 站 276 题全考纲 + 4 种轻互动组件（pause_slash / translate_blocks / sentence_surgery / formula_slots）触控交互同步草稿', () => {
-    // Verify 8 Chinese stations & exact 276 questions (39 poetry + 237 objectives)
+  it('用例 3：语文 8 站 708 题全考纲 + 4 种轻互动组件（pause_slash / translate_blocks / sentence_surgery / formula_slots）触控交互同步草稿', () => {
+    // Verify 8 Chinese stations & exact 708 questions (39 poetry + 237 objectives + 432 deep)
     const chineseStations = ALL_STATIONS.filter((st) => st.subject === 'chinese');
     expect(chineseStations.length).toBe(8);
-    expect(CHINESE8A_POETRY_CARDS.length + CHINESE8A_OBJECTIVES.length).toBe(276);
+    expect(CHINESE8A_POETRY_CARDS.length + CHINESE8A_OBJECTIVES.length + CHINESE8A_DEEP_QUESTIONS.length).toBe(708);
     const coveredChQs = chineseStations.reduce(
       (sum, st) => sum + st.levels.reduce((ls, l) => ls + l.questionIds.length, 0),
       0
     );
-    expect(coveredChQs).toBe(276);
+    expect(coveredChQs).toBe(708);
 
     const root = createRoot(container);
 
@@ -1004,7 +1007,7 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     );
     expect(achIds.size).toBe(6);
 
-    st.wallet.gachaTokens = 40;
+    st.wallet.gachaTokens = 360;
     const seen = new Set<string>();
     const tierHistory: number[] = [];
 
@@ -1027,8 +1030,8 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     expect(st.starCabin?.gachaPity4).toBe(0);
     expect(st.starCabin?.gachaPity5).toBe(0);
 
-    // Exhaust remaining 28 items in the 38-item gacha pool: 0 duplicates & 0 achievement trophies
-    for (let roll = 11; roll <= 38; roll++) {
+    // Exhaust remaining 340 items in the 350-item V3 gacha pool: 0 duplicates & 0 achievement trophies
+    for (let roll = 11; roll <= 350; roll++) {
       const res = rollCabinGacha(st, () => 0.25);
       expect(res.ok, `Roll #${roll} failed`).toBe(true);
       expect(seen.has(res.item!.id)).toBe(false);
@@ -1036,7 +1039,7 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
       seen.add(res.item!.id);
       st = res.state;
     }
-    expect(seen.size).toBe(38);
+    expect(seen.size).toBe(350);
     expect(rollCabinGacha(st).ok).toBe(false);
 
     // GachaCinemaOverlay skip flow (5-star item): starts in 'charge', skip jumps straight to 'reveal'
@@ -1192,7 +1195,7 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     expect(persisted.claimedAchievements?.['ach-streak-30']?.rewardGranted).toBe(true);
     expect(persisted.starCabin?.ownedItemIds).toContain('trophy-star-hourglass');
     expect(persisted.wallet.coins).toBe(100);
-    expect(ALL_QUESTIONS.length).toBe(2037);
+    expect(ALL_QUESTIONS.length).toBe(3670);
 
     act(() => {
       root.unmount();
