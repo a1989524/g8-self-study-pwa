@@ -26,7 +26,6 @@ import type {
   EnglishTypeQuestion,
   FillQuestion,
   HistoryHuntQuestion,
-  KnowledgePoint,
   LevelNode,
   MathFormulaTip,
   OcclusionQuestion,
@@ -34,8 +33,18 @@ import type {
   PoetrySelfCheckQuestion,
   SavedQuestSession,
   SubjectKey,
+  SubjectTier,
+  WorkedExampleSpec,
+  WrongChoiceSnapshot,
 } from '../core/types';
-import type { LevelCompletionOutcome, LevelCompletionPayload } from '../core/rewardEngine';
+import {
+  detectBlindGuessByKinds,
+  getMinThinkMsForKind,
+  type LevelCompletionOutcome,
+  type LevelCompletionPayload,
+} from '../core/rewardEngine';
+import { buildWrongSnapshotFromDraft } from '../core/mistakeBook';
+import { getSubjectTier, shouldTriggerL1PitStop, TIER_META } from '../core/tierEngine';
 import {
   countAnsweredDrafts,
   getFirstUnansweredIndex,
@@ -56,6 +65,7 @@ import {
   PHYSICS8A_PHET_TASKS,
   QUESTION_BY_ID,
 } from '../data/catalog';
+import { CHINESE8A_WIDGET_META } from '../data/chinese8a';
 import { OCCLUSION_SVGS } from '../data/diagrams';
 import { ENGLISH_220_WORDS } from '../data/english220';
 import { getBlockIdForSubject, LEVEL_BY_ID } from '../data/levelMap';
@@ -68,22 +78,39 @@ import { AppIcon } from './AppIcon';
 import { BatchReviewSheet } from './BatchReviewSheet';
 import { DiagramPreview } from './DiagramPreview';
 import { MathText } from './MathText';
+import {
+  ChineseInteractiveWidget,
+  getChineseWidgetKindLabel,
+  type ChineseWidgetResult,
+} from './drills/ChineseInteractiveWidgets';
+import {
+  getPhysicsLabIdForKp,
+  PhysicsMicroLab,
+} from './physics/PhysicsMicroLabs';
 
 export interface MicroLessonEngineProps {
   level: LevelNode;
   isRevenge?: boolean;
+  isPracticeOnly?: boolean;
   revengeQuestionIds?: string[];
   state: AppStateV1;
   dateKey: string;
   initialSession?: SavedQuestSession | null;
   nextLevel?: LevelNode | null;
   consecutiveClearsToday: number;
+  subjectTier?: SubjectTier;
   onCardReviewed: (
     questionId: string,
     subject: SubjectKey,
     passed: boolean,
     wrongChars?: string[]
   ) => void;
+  onMistakeRecorded?: (
+    questionId: string,
+    subject: SubjectKey,
+    snapshot: WrongChoiceSnapshot
+  ) => void;
+  onMistakeResolved?: (questionId: string) => void;
   onSaveSession: (session: SavedQuestSession | null) => void;
   onToggleMathHelp: (questionId: string) => void;
   onToggleSound: () => void;
@@ -96,6 +123,37 @@ export interface MicroLessonEngineProps {
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 const CIRCLED_NUMS = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫';
+const RESUMED_DRAFT_BASELINE_ELAPSED_MS = 3000;
+
+function hasSavedDraftContent(draft: BatchDraftAnswer | undefined): boolean {
+  if (!draft) return false;
+  return (
+    (draft.selectedOpts?.length ?? 0) > 0 ||
+    Boolean(draft.textVal && draft.textVal.trim().length > 0) ||
+    Boolean(
+      draft.occAnswers &&
+        Object.values(draft.occAnswers).some((val) => typeof val === 'string' && val.trim().length > 0)
+    ) ||
+    draft.histChoiceIdx === 0 ||
+    draft.histChoiceIdx === 1 ||
+    Boolean(draft.poetryReady) ||
+    Boolean(draft.guidedSkip) ||
+    Boolean(draft.mathPinned)
+  );
+}
+
+function buildRestoredElapsedMap(
+  drafts: Readonly<Record<string, BatchDraftAnswer>> | undefined
+): Record<string, number> {
+  const restored: Record<string, number> = {};
+  if (!drafts) return restored;
+  for (const [qId, draft] of Object.entries(drafts)) {
+    if (hasSavedDraftContent(draft)) {
+      restored[qId] = RESUMED_DRAFT_BASELINE_ELAPSED_MS;
+    }
+  }
+  return restored;
+}
 const SYLLABLE_PALETTE = [
   { bg: '#ccfbf1', fg: '#0f766e', border: '#5eead4' },
   { bg: '#e0e7ff', fg: '#3730a3', border: '#a5b4fc' },
@@ -506,16 +564,69 @@ type PoetryPlayStep = {
   options: Array<{ char: string; isCorrect: boolean }>;
 };
 
+function resolveChineseWidgetOptionLetter(
+  cq: ChoiceQuestion,
+  result: ChineseWidgetResult
+): string | undefined {
+  if (result.mappedOptionLetter) {
+    const normalized = result.mappedOptionLetter.trim().toUpperCase();
+    if (/^[A-D]$/.test(normalized)) return normalized;
+  }
+  if (!result.isComplete) return undefined;
+
+  const answerLetters = new Set(cq.answer.toUpperCase().replace(/[^A-Z]/g, '').split(''));
+  if (result.isCorrect) {
+    for (let i = 0; i < cq.options.length; i++) {
+      const letter = OPTION_LETTERS[i];
+      if (letter && answerLetters.has(letter)) return letter;
+    }
+    return undefined;
+  }
+
+  // Wrong widget completion: pick best-matching distractor (never reveal or select canonical answer)
+  const normVal = result.normalizedValue.replace(/[\s/｜|，。、“”"‘’]/g, '');
+  const segments = result.normalizedValue
+    .split(/[｜|：:/，。]/)
+    .map((seg) => seg.trim())
+    .filter((seg) => seg.length >= 2);
+
+  let bestIdx = -1;
+  let bestScore = -1;
+  for (let i = 0; i < cq.options.length; i++) {
+    const letter = OPTION_LETTERS[i];
+    if (!letter || answerLetters.has(letter)) continue;
+    const opt = cq.options[i] ?? '';
+    const normOpt = opt.replace(/[\s/｜|，。、“”"‘’]/g, '');
+    let score = 0;
+    if (normVal.length > 0 && normOpt === normVal) {
+      score = 1000;
+    } else {
+      for (const seg of segments) {
+        if (opt.includes(seg)) score += seg.length;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  return bestIdx >= 0 ? OPTION_LETTERS[bestIdx] : undefined;
+}
+
 export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   level,
   isRevenge = false,
+  isPracticeOnly = false,
   revengeQuestionIds,
   state,
   dateKey,
   initialSession,
   nextLevel,
   consecutiveClearsToday,
+  subjectTier,
   onCardReviewed,
+  onMistakeRecorded,
+  onMistakeResolved,
   onSaveSession,
   onToggleMathHelp,
   onToggleSound,
@@ -527,6 +638,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 }) => {
   const soundEnabled = state.settings.soundEnabled;
   const speechRate = state.settings.speechRate || 0.85;
+  const effectiveTier: SubjectTier = useMemo(
+    () => subjectTier ?? getSubjectTier(state, level.subject),
+    [subjectTier, state, level.subject]
+  );
   const isDirectChallenge = Boolean(isRevenge || level.kind === 'boss');
   const physicsTask: PhysicsObservationTask | undefined = useMemo(
     () =>
@@ -546,9 +661,19 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       .filter((q): q is DrillQuestion => Boolean(q));
   }, [isRevenge, revengeQuestionIds, level.questionIds]);
 
-  const levelKp: KnowledgePoint | undefined = useMemo(
+  const levelKp = useMemo(
     () => (level.kpId ? KNOWLEDGE_BY_ID[level.kpId] : undefined),
     [level.kpId]
+  );
+
+  const physicsLabId = useMemo(
+    () =>
+      level.subject === 'physics'
+        ? levelKp?.labId ??
+          getPhysicsLabIdForKp(levelKp?.id, level.title) ??
+          getPhysicsLabIdForKp(levelKp?.id, levelKp?.chapter)
+        : null,
+    [level.subject, levelKp?.labId, levelKp?.id, levelKp?.chapter, level.title]
   );
 
   const isKnowledgeSubject =
@@ -714,6 +839,17 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   const skippedCountRef = useRef<number>(0);
   const hintsChargedQIdsRef = useRef<Set<string>>(new Set());
   const firstRoundCommittedRef = useRef<boolean>(false);
+  const retryAllCorrectRef = useRef<boolean>(false);
+
+  // Per-question thinking duration tracker (ms) for gentle anti-blind-guess check
+  const questionElapsedRef = useRef<Record<string, number>>(
+    buildRestoredElapsedMap(initialMatchingSession?.draftAnswers)
+  );
+  const questionEnterMsRef = useRef<{ qId: string | null; enteredAt: number }>({
+    qId: null,
+    enteredAt: 0,
+  });
+  const blindGuessBypassRef = useRef<boolean>(false);
 
   const recordAnswerSync = useCallback((qId: string, passed: boolean) => {
     const next = { ...answersSoFarRef.current, [qId]: passed };
@@ -737,6 +873,12 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   const [learnGuessChoice, setLearnGuessChoice] = useState<number | null>(null);
   const [unlockedPointCount, setUnlockedPointCount] = useState(1);
   const [physicsCheckedSteps, setPhysicsCheckedSteps] = useState<number[]>([]);
+  const [physLabInteracted, setPhysLabInteracted] = useState(false);
+  const [fadeStepRevealed, setFadeStepRevealed] = useState(false);
+
+  // Celebrate L1 Pit Stop expandable drawer states
+  const [pitStopLabOpen, setPitStopLabOpen] = useState(false);
+  const [pitStopExampleOpen, setPitStopExampleOpen] = useState(false);
 
   // Play transient states
   const [exploreAllDone, setExploreAllDone] = useState(false);
@@ -764,6 +906,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   );
   const challengeReviewSummaryRef = useRef<BatchGradeSummary | null>(null);
   const [unansweredWarn, setUnansweredWarn] = useState<string | null>(null);
+  const [blindGuessNotice, setBlindGuessNotice] = useState<string | null>(null);
 
   // Per-question transient UI states in Challenge draft mode
   const isFirstPassLevel =
@@ -827,6 +970,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     skippedCountRef.current = 0;
     hintsChargedQIdsRef.current = new Set();
     firstRoundCommittedRef.current = false;
+    retryAllCorrectRef.current = false;
+    questionElapsedRef.current = buildRestoredElapsedMap(nextDrafts);
+    questionEnterMsRef.current = { qId: null, enteredAt: 0 };
+    blindGuessBypassRef.current = false;
     challengeReviewSummaryRef.current = null;
     challengeDraftsRef.current = nextDrafts;
     setPhase(match ? match.phase : isDirectChallenge ? 'challenge' : 'learn');
@@ -845,11 +992,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     setLearnGuessChoice(null);
     setUnlockedPointCount(1);
     setPhysicsCheckedSteps([]);
+    setPhysLabInteracted(false);
+    setFadeStepRevealed(false);
+    setPitStopLabOpen(false);
+    setPitStopExampleOpen(false);
     setPhysRevealed({});
     setPhysDoneQs({});
     setChallengeDrafts(nextDrafts);
     setChallengeReviewSummary(null);
     setUnansweredWarn(null);
+    setBlindGuessNotice(null);
     setHintTierByQ({});
     setMathHintOpenByQ({});
     setEngFirstLetterByQ({});
@@ -906,6 +1058,40 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       setHistElapsedSec(0);
     }
   }, [phase, currentChallengeQ?.id, currentChallengeQ?.kind, isRetryRound]);
+
+  // Accumulate per-question viewing duration (ms) in challenge draft mode
+  const flushCurrentQuestionElapsed = useCallback(() => {
+    const active = questionEnterMsRef.current;
+    if (active.qId && active.enteredAt > 0) {
+      const now = Date.now();
+      const delta = Math.max(0, now - active.enteredAt);
+      questionElapsedRef.current[active.qId] =
+        (questionElapsedRef.current[active.qId] ?? 0) + delta;
+      questionEnterMsRef.current = { qId: active.qId, enteredAt: now };
+    }
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'challenge' || Boolean(challengeReviewSummary) || completed || isRetryRound) {
+      questionEnterMsRef.current = { qId: null, enteredAt: 0 };
+      return;
+    }
+    const qId = currentChallengeQ?.id ?? null;
+    if (!qId) {
+      questionEnterMsRef.current = { qId: null, enteredAt: 0 };
+      return;
+    }
+    const enteredAt = Date.now();
+    questionEnterMsRef.current = { qId, enteredAt };
+    return () => {
+      const active = questionEnterMsRef.current;
+      if (active.qId === qId && active.enteredAt > 0) {
+        const delta = Math.max(0, Date.now() - active.enteredAt);
+        questionElapsedRef.current[qId] = (questionElapsedRef.current[qId] ?? 0) + delta;
+      }
+      questionEnterMsRef.current = { qId: null, enteredAt: 0 };
+    };
+  }, [phase, challengeReviewSummary, completed, isRetryRound, currentChallengeQ?.id]);
 
   // Reset transient play UI when play step index changes
   useEffect(() => {
@@ -1059,15 +1245,19 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
   // Complete level & enter Celebrate screen
   const finishLevel = useCallback(
-    (overrideStats?: {
-      totalQuestions: number;
-      firstTryCorrectCount: number;
-      firstTryWrongIds: string[];
-      usedHintsCount: number;
-      skippedCount: number;
-    }) => {
+    (
+      overrideStats?: {
+        totalQuestions: number;
+        firstTryCorrectCount: number;
+        firstTryWrongIds: string[];
+        usedHintsCount: number;
+        skippedCount: number;
+      },
+      retryAllCorrect?: boolean
+    ) => {
       if (completeCalledRef.current) return;
       completeCalledRef.current = true;
+      retryAllCorrectRef.current = Boolean(retryAllCorrect);
       // Only clear saved checkpoint when completing the matching non-revenge level (never wipe a paused standard level after Revenge!)
       if (
         canPersistCheckpoint &&
@@ -1104,7 +1294,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         usedHintsCount: overrideStats?.usedHintsCount ?? usedHintsCountRef.current,
         skippedCount: overrideStats?.skippedCount ?? skippedCountRef.current,
         isRevenge: Boolean(isRevenge),
+        isPracticeOnly: Boolean(isPracticeOnly),
         isBoss: level.kind === 'boss',
+        retryAllCorrect: Boolean(retryAllCorrect),
+        tier: effectiveTier,
       };
 
       const outcome = onLevelComplete(payload);
@@ -1123,6 +1316,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       dateKey,
       startedAt,
       isRevenge,
+      isPracticeOnly,
+      effectiveTier,
       onLevelComplete,
       soundEnabled,
     ]
@@ -1131,6 +1326,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   // === Batch Challenge Helpers ===
   const updateQuestionDraft = useCallback((qId: string, patch: Partial<BatchDraftAnswer>) => {
     setUnansweredWarn(null);
+    setBlindGuessNotice(null);
     const hasRealAnswer =
       patch.guidedSkip === undefined &&
       ((patch.selectedOpts !== undefined && patch.selectedOpts.length > 0) ||
@@ -1139,14 +1335,18 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           Object.values(patch.occAnswers).some((v) => v.trim().length > 0)) ||
         patch.histChoiceIdx !== undefined ||
         patch.poetryReady === true);
-    setChallengeDrafts((prev) => ({
-      ...prev,
-      [qId]: {
-        ...(prev[qId] ?? {}),
-        ...patch,
-        ...(hasRealAnswer ? { guidedSkip: false } : {}),
-      },
-    }));
+    setChallengeDrafts((prev) => {
+      const next: Record<string, BatchDraftAnswer> = {
+        ...prev,
+        [qId]: {
+          ...(prev[qId] ?? {}),
+          ...patch,
+          ...(hasRealAnswer ? { guidedSkip: false } : {}),
+        },
+      };
+      challengeDraftsRef.current = next;
+      return next;
+    });
   }, []);
 
   const jumpToChallengeIndex = useCallback(
@@ -1189,10 +1389,36 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             item.passed,
             q.kind === 'poetry_self_check' ? item.poetryWrongChars : undefined
           );
+          if (!item.passed) {
+            const snapshotDraft: BatchDraftAnswer = {
+              ...item.draft,
+              ...(item.mathPinned ? { mathPinned: true } : {}),
+              ...(item.skipped &&
+              !item.draft.selectedOpts?.length &&
+              !(item.draft.textVal && item.draft.textVal.trim().length > 0)
+                ? { guidedSkip: true }
+                : {}),
+            };
+            onMistakeRecorded?.(
+              q.id,
+              q.subject,
+              buildWrongSnapshotFromDraft(q, snapshotDraft, level.id)
+            );
+          } else {
+            onMistakeResolved?.(q.id);
+          }
         }
       }
     },
-    [isRetryRound, recordAnswerSync, addWrongIdSync, onCardReviewed]
+    [
+      isRetryRound,
+      recordAnswerSync,
+      addWrongIdSync,
+      onCardReviewed,
+      onMistakeRecorded,
+      onMistakeResolved,
+      level.id,
+    ]
   );
 
   const retryWrongCandidates = useMemo(() => {
@@ -1206,42 +1432,95 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       .map((it) => it.question);
   }, [challengeReviewSummary, isRetryRound, effectiveMathHelpSet]);
 
-  const handleSubmitBatch = useCallback(() => {
-    const firstUnanswered = getFirstUnansweredIndex(
+  const handleSubmitBatch = useCallback(
+    (bypassBlindGuessCheck: boolean = false) => {
+      const firstUnanswered = getFirstUnansweredIndex(
+        activeChallengeList,
+        challengeDrafts,
+        effectiveMathHelpSet
+      );
+      if (firstUnanswered >= 0) {
+        playGentleWrong(soundEnabled);
+        setUnansweredWarn(
+          `第 ${firstUnanswered + 1} 题还没完成作答，已自动跳到该题（数学难题也可点「贴红标签」先跳过）`
+        );
+        if (isRetryRound) {
+          setRetryIndex(firstUnanswered);
+        } else {
+          setStepIndex(firstUnanswered);
+        }
+        return;
+      }
+
+      flushCurrentQuestionElapsed();
+      const summary = gradeBatchSubmission(activeChallengeList, challengeDrafts, {
+        getHistoryTrap: getHistoryTrapPayload,
+        mathHelpSet: effectiveMathHelpSet,
+      });
+
+      // Gentle anti-blind-guess guardrail: only active on first round with >= 4 questions;
+      // triggers ONLY on >= 3 consecutive submissions that are BOTH faster than kind threshold AND wrong;
+      // NEVER clears student's drafted answers!
+      if (
+        !bypassBlindGuessCheck &&
+        !blindGuessBypassRef.current &&
+        !isRetryRound &&
+        activeChallengeList.length >= 4
+      ) {
+        const elapsedMsList = summary.items.map((it) =>
+          it.skipped ? Number.POSITIVE_INFINITY : (questionElapsedRef.current[it.question.id] ?? 0)
+        );
+        const firstTryFlags = summary.items.map((it) => it.passed);
+        const kinds = summary.items.map((it) => it.question.kind);
+        if (detectBlindGuessByKinds(elapsedMsList, firstTryFlags, kinds)) {
+          let streakStart = -1;
+          let streakLen = 0;
+          for (let i = 0; i < summary.items.length; i++) {
+            const minMs = getMinThinkMsForKind(kinds[i]);
+            const ms = elapsedMsList[i] ?? Number.POSITIVE_INFINITY;
+            if (minMs !== null && Number.isFinite(ms) && ms < minMs && firstTryFlags[i] === false) {
+              if (streakLen === 0) streakStart = i;
+              streakLen += 1;
+              if (streakLen >= 3) break;
+            } else {
+              streakLen = 0;
+              streakStart = -1;
+            }
+          }
+          const suspectIdx = streakStart >= 0 ? streakStart : 0;
+          playGentleWrong(soundEnabled);
+          setUnansweredWarn(null);
+          setBlindGuessNotice(
+            `先深呼吸放慢一点哦！刚才连续几题提交特别快且偏离了题意，已帮你跳回第 ${suspectIdx + 1} 题（已填草稿全部保留），仔细看清关键词再交卷吧。`
+          );
+          setStepIndex(suspectIdx);
+          return;
+        }
+      }
+
+      playTap(soundEnabled);
+      setUnansweredWarn(null);
+      setBlindGuessNotice(null);
+      setHistRunning(false);
+      challengeReviewSummaryRef.current = summary;
+      setChallengeReviewSummary(summary);
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.scrollTo === 'function' &&
+        !(typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))
+      ) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [
       activeChallengeList,
       challengeDrafts,
-      effectiveMathHelpSet
-    );
-    if (firstUnanswered >= 0) {
-      playGentleWrong(soundEnabled);
-      setUnansweredWarn(
-        `第 ${firstUnanswered + 1} 题还没完成作答，已自动跳到该题（数学难题也可点「贴红标签」先跳过）`
-      );
-      if (isRetryRound) {
-        setRetryIndex(firstUnanswered);
-      } else {
-        setStepIndex(firstUnanswered);
-      }
-      return;
-    }
-
-    playTap(soundEnabled);
-    setUnansweredWarn(null);
-    setHistRunning(false);
-    const summary = gradeBatchSubmission(activeChallengeList, challengeDrafts, {
-      getHistoryTrap: getHistoryTrapPayload,
-      mathHelpSet: effectiveMathHelpSet,
-    });
-    challengeReviewSummaryRef.current = summary;
-    setChallengeReviewSummary(summary);
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.scrollTo === 'function' &&
-      !(typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))
-    ) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, [activeChallengeList, challengeDrafts, effectiveMathHelpSet, soundEnabled, isRetryRound]);
+      effectiveMathHelpSet,
+      soundEnabled,
+      isRetryRound,
+      flushCurrentQuestionElapsed,
+    ]
+  );
 
   const handleUpdatePoetryWrongChars = useCallback(
     (qId: string, wrongChars: string[]) => {
@@ -1309,6 +1588,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     challengeReviewSummaryRef.current = null;
     setChallengeReviewSummary(null);
     setUnansweredWarn(null);
+    setBlindGuessNotice(null);
     setOccModeByQ({});
     setOccActiveIdx(0);
     setOccInput('');
@@ -1328,9 +1608,23 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
   const handleFinishFromReview = useCallback(() => {
     playTap(soundEnabled);
-    commitFirstRoundIfNeeded(challengeReviewSummaryRef.current ?? challengeReviewSummary);
-    finishLevel();
-  }, [soundEnabled, commitFirstRoundIfNeeded, challengeReviewSummary, finishLevel]);
+    const latestSummary = challengeReviewSummaryRef.current ?? challengeReviewSummary;
+    commitFirstRoundIfNeeded(latestSummary);
+    const retryClearedAll =
+      isRetryRound &&
+      Boolean(latestSummary) &&
+      (latestSummary?.totalCount ?? 0) > 0 &&
+      (latestSummary?.wrongIds.length ?? 0) === 0 &&
+      retryQueue.length >= wrongIdsRef.current.length;
+    finishLevel(undefined, retryClearedAll);
+  }, [
+    soundEnabled,
+    commitFirstRoundIfNeeded,
+    challengeReviewSummary,
+    isRetryRound,
+    retryQueue.length,
+    finishLevel,
+  ]);
 
   // === Phase Navigation Helpers ===
   const enterPlayPhase = useCallback(() => {
@@ -1352,6 +1646,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       challengeReviewSummaryRef.current = null;
       setChallengeReviewSummary(null);
       setUnansweredWarn(null);
+      setBlindGuessNotice(null);
+      questionElapsedRef.current = {};
+      blindGuessBypassRef.current = false;
       firstRoundCommittedRef.current = false;
     }
   }, [
@@ -1374,6 +1671,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     challengeReviewSummaryRef.current = null;
     setChallengeReviewSummary(null);
     setUnansweredWarn(null);
+    setBlindGuessNotice(null);
+    questionElapsedRef.current = {};
+    blindGuessBypassRef.current = false;
     firstRoundCommittedRef.current = false;
   }, [soundEnabled]);
 
@@ -1886,7 +2186,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             return;
           }
           if (level.subject === 'english') {
-            if (stepIndex + 1 < questions.length) {
+            const isEngVocab = questions[stepIndex]?.kind === 'english_type';
+            if (isEngVocab && stepIndex + 1 < questions.length) {
               playTap(soundEnabled);
               setStepIndex((i) => i + 1);
             } else {
@@ -1910,6 +2211,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             } else {
               enterPlayPhase();
             }
+            return;
+          }
+          if (level.subject === 'chinese' && !isPoetryLesson && !chineseGuide && levelKp) {
+            enterPlayPhase();
             return;
           }
           if (level.subject === 'math') {
@@ -2183,6 +2488,169 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     </header>
   );
 
+  const renderWorkedExampleCard = (
+    example: WorkedExampleSpec,
+    opts?: { testId?: string; interactiveFade?: boolean }
+  ) => {
+    const safeFadeIdx =
+      example.fadeStepIdx >= 0 && example.fadeStepIdx < example.steps.length
+        ? example.fadeStepIdx
+        : Math.max(0, example.steps.length - 1);
+    const interactiveFade = opts?.interactiveFade ?? true;
+
+    return (
+      <div
+        className="worked-example-card"
+        data-testid={opts?.testId ?? 'worked-example-card'}
+        style={{
+          marginTop: 14,
+          marginBottom: 14,
+          padding: '14px 16px',
+          borderRadius: 14,
+          background: '#f8fafc',
+          border: '1.5px solid #cbd5e1',
+          textAlign: 'left',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            marginBottom: 8,
+          }}
+        >
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontWeight: 800,
+              color: '#0f766e',
+              fontSize: '0.94em',
+            }}
+          >
+            <AppIcon name="open-book" size={16} />
+            <span>零基础 4 步手把手示范例题</span>
+          </span>
+          <span
+            className="badge badge-section"
+            style={{ fontSize: '0.78em' }}
+          >
+            渐隐补空思考卡
+          </span>
+        </div>
+
+        <div
+          style={{
+            padding: '10px 12px',
+            borderRadius: 10,
+            background: '#ffffff',
+            border: '1px solid #e2e8f0',
+            fontWeight: 700,
+            color: 'var(--ink-main)',
+            marginBottom: 10,
+            lineHeight: 1.55,
+          }}
+        >
+          <MathText text={example.scenario} />
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {example.steps.map((stepText, idx) => {
+            const isFadedStep = interactiveFade && idx === safeFadeIdx;
+            if (isFadedStep) {
+              return (
+                <div
+                  key={idx}
+                  data-testid="worked-example-fade-card"
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: fadeStepRevealed ? '#f0fdf4' : '#fffbeb',
+                    border: `1.5px ${fadeStepRevealed ? 'solid #86efac' : 'dashed #f59e0b'}`,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <span style={{ fontWeight: 800, fontSize: '0.88em', color: fadeStepRevealed ? '#166534' : '#92400e' }}>
+                      {fadeStepRevealed
+                        ? `第 ${idx + 1} 步思考核对完成`
+                        : `渐隐思考卡（第 ${idx + 1} 步）：先在心里想 3 秒再点开核对`}
+                    </span>
+                    <button
+                      type="button"
+                      className={`btn ${fadeStepRevealed ? 'btn-ghost' : 'btn-amber'}`}
+                      data-testid="btn-reveal-fade-step"
+                      data-allow-native-key="true"
+                      onClick={() => {
+                        playTap(soundEnabled);
+                        setFadeStepRevealed((v) => !v);
+                      }}
+                      style={{ minHeight: 36, padding: '4px 12px', fontSize: '0.84em' }}
+                    >
+                      <Eye size={14} />
+                      <span>{fadeStepRevealed ? '收起此步' : '我想好了，展开示范'}</span>
+                    </button>
+                  </div>
+                  {fadeStepRevealed && (
+                    <div
+                      data-testid="worked-example-fade-content"
+                      style={{ marginTop: 8, color: '#14532d', fontWeight: 600, lineHeight: 1.55 }}
+                    >
+                      <MathText text={stepText} />
+                    </div>
+                  )}
+                </div>
+              );
+            }
+            return (
+              <div
+                key={idx}
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: 10,
+                  background: '#ffffff',
+                  border: '1px solid #e2e8f0',
+                  color: 'var(--ink-main)',
+                  fontSize: '0.92em',
+                  lineHeight: 1.55,
+                }}
+              >
+                <MathText text={stepText} />
+              </div>
+            );
+          })}
+        </div>
+
+        <div
+          style={{
+            marginTop: 10,
+            padding: '9px 12px',
+            borderRadius: 10,
+            background: '#f0fdfa',
+            border: '1px solid #99f6e4',
+            color: '#0f766e',
+            fontSize: '0.88em',
+            fontWeight: 700,
+          }}
+        >
+          <span>迁移口诀：</span>
+          <MathText text={example.takeaway} />
+        </div>
+      </div>
+    );
+  };
+
   // =========================================================================
   // CELEBRATE SCREEN
   // =========================================================================
@@ -2193,14 +2661,37 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       ? totalQ
       : questions.filter((q) => answersSoFar[q.id] === true).length;
     const accuracyPct = totalQ > 0 ? Math.round((firstOk / totalQ) * 100) : 100;
+    const usedHintsCount = usedHintsCountRef.current;
+    const skippedCount = skippedCountRef.current;
+    const maxHintsForThreeStars =
+      effectiveTier === 'L1' && completionOutcome.isFirstClear ? 1 : 0;
     const stars = completionOutcome.starsEarned;
-    const headline = isRevenge
-      ? '复仇成功！昨日卡壳已全部清零！'
-      : stars === 3
-        ? '3 星满分通关，稳得像教科书！'
-        : stars === 2
-          ? '太棒了！本关掌握得很扎实！'
-          : '顺利拿下本关，又往前迈了一大步！';
+    const headline = isPracticeOnly
+      ? '错题重做完成！薄弱点已刷新记忆！'
+      : isRevenge
+        ? '复仇成功！昨日卡壳已全部清零！'
+        : stars === 3
+          ? '3 星满分通关，稳得像教科书！'
+          : stars === 2
+            ? '太棒了！本关掌握得很扎实！'
+            : '顺利拿下本关，又往前迈了一大步！';
+
+    const threeStarGaps: string[] = [];
+    if (stars < 3) {
+      if (accuracyPct < 95) {
+        threeStarGaps.push(`首作率还差 ${95 - accuracyPct}%（需达到 95%）`);
+      }
+      if (usedHintsCount > maxHintsForThreeStars) {
+        threeStarGaps.push(
+          `减少 ${usedHintsCount - maxHintsForThreeStars} 次提示（3 星需 <= ${maxHintsForThreeStars} 次）`
+        );
+      }
+      if (skippedCount > 0) {
+        threeStarGaps.push(`补答跳过的 ${skippedCount} 题（3 星需 0 跳过）`);
+      }
+    }
+    const showL1PitStop =
+      !isStandalonePhysicsTask && shouldTriggerL1PitStop(accuracyPct, effectiveTier);
 
     return (
       <div
@@ -2301,17 +2792,24 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 }}
               >
                 <div style={{ fontSize: '0.8em', color: 'var(--ink-sub)' }}>
-                  {completionOutcome.isFirstClear ? '首次通关奖励' : '重温巩固状态'}
+                  {isPracticeOnly
+                    ? '错题重做状态'
+                    : completionOutcome.isFirstClear
+                      ? '首次通关奖励'
+                      : '重温巩固状态'}
                 </div>
                 <div
                   style={{
-                    fontSize: completionOutcome.isFirstClear ? '1.35em' : '1.02em',
+                    fontSize:
+                      !isPracticeOnly && completionOutcome.isFirstClear ? '1.35em' : '1.02em',
                     fontWeight: 800,
                     color: '#b45309',
-                    marginTop: completionOutcome.isFirstClear ? 0 : 4,
+                    marginTop: !isPracticeOnly && completionOutcome.isFirstClear ? 0 : 4,
                   }}
                 >
-                  {completionOutcome.isFirstClear && completionOutcome.coinsAwarded > 0 ? (
+                  {isPracticeOnly ? (
+                    '错题清零与 FSRS 刷新完成（0 币巩固）'
+                  ) : completionOutcome.isFirstClear && completionOutcome.coinsAwarded > 0 ? (
                     <span
                       style={{
                         display: 'inline-flex',
@@ -2351,6 +2849,158 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               >
                 <AppIcon name="gacha" size={18} />
                 <span>+{completionOutcome.gachaTokensAwarded} 扭蛋币</span>
+              </div>
+            )}
+
+            {/* Transparent 1/2/3-star breakdown strip */}
+            <div
+              className="celebrate-star-breakdown"
+              data-testid="celebrate-star-breakdown"
+              style={{
+                margin: '0 auto 14px',
+                maxWidth: 540,
+                padding: '12px 14px',
+                borderRadius: 14,
+                background: '#f8fafc',
+                border: '1.5px solid #e2e8f0',
+                textAlign: 'left',
+                fontSize: '0.88em',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  marginBottom: 8,
+                }}
+              >
+                <span style={{ fontWeight: 800, color: 'var(--ink-main)' }}>
+                  本关 1 / 2 / 3 星判定明细（{TIER_META[effectiveTier].shortLabel}）
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  <span className="badge badge-main">首作率 {accuracyPct}%</span>
+                  <span className="badge badge-section">用提示 {usedHintsCount} 次</span>
+                  <span className="badge badge-bonus">跳过 {skippedCount} 题</span>
+                </div>
+              </div>
+              <div style={{ color: 'var(--ink-sub)', lineHeight: 1.55, marginBottom: 6 }}>
+                1 星：通关保底 ｜ 2 星：首作 {'>='} 80% 且 0 跳过{retryAllCorrectRef.current ? '（本次错题重做全对已保底 2 星）' : '（或错题重做全对）'} ｜ 3 星：首作 {'>='} 95%、0 跳过且提示 {'<='} {maxHintsForThreeStars} 次
+                {maxHintsForThreeStars === 1 ? '（L1 首通宽容 1 次提示）' : ''}
+              </div>
+              <div
+                data-testid="celebrate-star-gap"
+                style={{
+                  fontWeight: 700,
+                  color: stars === 3 ? '#0f766e' : '#b45309',
+                }}
+              >
+                {stars === 3
+                  ? '已达成 3 星最高评级！'
+                  : `冲击 3 星（补领 +4 币）差额：${threeStarGaps.join('；')}`}
+              </div>
+            </div>
+
+            {showL1PitStop && (
+              <div
+                className="celebrate-pitstop-card"
+                data-testid="l1-pitstop-card"
+                style={{
+                  margin: '0 auto 16px',
+                  maxWidth: 560,
+                  padding: '14px 16px',
+                  borderRadius: 14,
+                  background: '#f0fdfa',
+                  border: '1.5px solid #5eead4',
+                  textAlign: 'left',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    marginBottom: 6,
+                  }}
+                >
+                  <strong
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      color: '#0f766e',
+                      fontSize: '0.96em',
+                    }}
+                  >
+                    <AppIcon name="bulb" size={17} />
+                    <span>L1 加油站 · 温和基础充电站（0 惩罚）</span>
+                  </strong>
+                  <span className="badge badge-main">不扣星 · 不扣币</span>
+                </div>
+                <div style={{ fontSize: '0.9em', color: 'var(--ink-sub)', lineHeight: 1.55, marginBottom: 10 }}>
+                  本关在 {TIER_META[effectiveTier].shortLabel} 档首作率 {accuracyPct}%，先花 1 分钟把直觉补稳，下次重刷马上提星！
+                  {levelKp?.mnemonic && (
+                    <div style={{ marginTop: 6, fontWeight: 700, color: '#0f766e' }}>
+                      核心口诀：{levelKp.mnemonic}
+                    </div>
+                  )}
+                </div>
+
+                {(physicsLabId || levelKp?.workedExample) && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {physicsLabId && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        data-testid="btn-pitstop-toggle-lab"
+                        data-allow-native-key="true"
+                        onClick={() => {
+                          playTap(soundEnabled);
+                          setPitStopLabOpen((v) => !v);
+                        }}
+                        style={{ minHeight: 40, padding: '6px 14px', fontSize: '0.86em' }}
+                      >
+                        <FlaskConical size={16} />
+                        <span>{pitStopLabOpen ? '收起物理微实验室' : '一键展开物理微实验室'}</span>
+                      </button>
+                    )}
+                    {levelKp?.workedExample && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        data-testid="btn-pitstop-toggle-example"
+                        data-allow-native-key="true"
+                        onClick={() => {
+                          playTap(soundEnabled);
+                          setPitStopExampleOpen((v) => !v);
+                        }}
+                        style={{ minHeight: 40, padding: '6px 14px', fontSize: '0.86em' }}
+                      >
+                        <AppIcon name="open-book" size={15} />
+                        <span>{pitStopExampleOpen ? '收起 4 步示范例题' : '一键展开 4 步示范例题'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {pitStopLabOpen && physicsLabId && (
+                  <div style={{ marginTop: 12 }} data-testid="pitstop-physics-lab">
+                    <PhysicsMicroLab labId={physicsLabId} />
+                  </div>
+                )}
+
+                {pitStopExampleOpen && levelKp?.workedExample && (
+                  <div style={{ marginTop: 10 }}>
+                    {renderWorkedExampleCard(levelKp.workedExample, {
+                      testId: 'pitstop-worked-example',
+                      interactiveFade: false,
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -2494,15 +3144,50 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         ) : null;
 
       if (stepIndex === 0) {
+        const showPhysicsFourStep =
+          level.subject === 'physics' && Boolean(physicsLabId || levelKp.workedExample);
         return (
           <div className="lesson-slide-card card" data-testid="learn-slide-0">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <span className="badge badge-main">① 先懂 · 1/2</span>
+              {showPhysicsFourStep && (
+                <span className="badge badge-bonus">物理零基础 4 步透彻学</span>
+              )}
               <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>{levelKp.section}</span>
             </div>
             <h2 style={{ margin: '4px 0 14px', fontSize: '1.3em' }}>{levelKp.title}</h2>
 
             {openBookCoordBanner}
+
+            {showPhysicsFourStep && physicsLabId && (
+              <div
+                data-testid="physics-learn-micro-lab"
+                style={{ marginBottom: 16 }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    marginBottom: 8,
+                    fontSize: '0.88em',
+                    fontWeight: 700,
+                    color: '#0f766e',
+                  }}
+                >
+                  <span>第 1 步 · 先动手拖滑块建直觉（完全离线，无需背公式）</span>
+                  {physLabInteracted && (
+                    <span className="badge badge-main">已动手体验滑块</span>
+                  )}
+                </div>
+                <PhysicsMicroLab
+                  labId={physicsLabId}
+                  onInteracted={() => setPhysLabInteracted(true)}
+                />
+              </div>
+            )}
 
             {bioGeoGuessOptions ? (
               <>
@@ -2518,7 +3203,11 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   }}
                 >
                   <AppIcon name="think" size={18} />
-                  <span>先凭直觉快猜一下：下面哪句话说得更靠谱？（猜错 0 惩罚）</span>
+                  <span>
+                    {showPhysicsFourStep
+                      ? '第 2 步 · 凭刚才的实验直觉快猜一下（猜错 0 惩罚）：'
+                      : '先凭直觉快猜一下：下面哪句话说得更靠谱？（猜错 0 惩罚）'}
+                  </span>
                 </div>
                 <div className="option-list" style={{ marginBottom: 14 }}>
                   {bioGeoGuessOptions.options.map((opt, idx) => {
@@ -2549,6 +3238,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                     );
                   })}
                 </div>
+
+                {showPhysicsFourStep &&
+                  levelKp.workedExample &&
+                  renderWorkedExampleCard(levelKp.workedExample, {
+                    testId: 'physics-worked-example',
+                    interactiveFade: true,
+                  })}
 
                 {learnGuessChoice !== null && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -2635,9 +3331,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 >
                   {levelKp.intuition}
                 </div>
+                {showPhysicsFourStep &&
+                  levelKp.workedExample &&
+                  renderWorkedExampleCard(levelKp.workedExample, {
+                    testId: 'physics-worked-example',
+                    interactiveFade: true,
+                  })}
                 <button
                   type="button"
                   className="btn btn-primary quest-btn-3d primary"
+                  data-testid="btn-learn-next-slide"
                   onClick={() => {
                     playTap(soundEnabled);
                     setStepIndex(1);
@@ -2784,6 +3487,76 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     if (level.subject === 'english') {
       const w = questions[stepIndex];
       if (!w || w.kind !== 'english_type') {
+        if (levelKp) {
+          return (
+            <div className="lesson-slide-card card" data-testid="english-grammar-learn-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <span className="badge badge-main">① 先懂 · 语法与语篇锦囊</span>
+                <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>{levelKp.section}</span>
+              </div>
+              <h2 style={{ margin: '4px 0 12px', fontSize: '1.24em' }}>{levelKp.title}</h2>
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  background: '#fffbeb',
+                  border: '1.5px solid #fde68a',
+                  color: '#78350f',
+                  marginBottom: 12,
+                }}
+              >
+                {levelKp.intuition}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+                {levelKp.corePoints.map((pt, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      background: '#f0fdfa',
+                      border: '1px solid #99f6e4',
+                      fontSize: '0.94em',
+                    }}
+                  >
+                    <strong style={{ color: '#0f766e', marginRight: 6 }}>
+                      {CIRCLED_NUMS[idx] ?? `${idx + 1}.`}
+                    </strong>
+                    {pt}
+                  </div>
+                ))}
+              </div>
+              {levelKp.workedExample &&
+                renderWorkedExampleCard(levelKp.workedExample, {
+                  testId: 'english-worked-example',
+                  interactiveFade: true,
+                })}
+              <div
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                  background: '#f5f3ff',
+                  border: '1.5px solid #c4b5fd',
+                  color: '#5b21b6',
+                  fontWeight: 800,
+                  marginBottom: 14,
+                }}
+              >
+                记忆口诀：{levelKp.mnemonic}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary quest-btn-3d primary"
+                  data-testid="btn-learn-done"
+                  onClick={enterPlayPhase}
+                >
+                  懂了！进入小闯关 <ArrowRight size={18} />
+                </button>
+              </div>
+            </div>
+          );
+        }
         return (
           <div className="lesson-slide-card card">
             <button type="button" className="btn btn-primary quest-btn-3d" onClick={enterPlayPhase}>
@@ -3120,6 +3893,78 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               </button>
             </div>
           )}
+        </div>
+      );
+    }
+
+    // 1D-2. Chinese V2 Knowledge Card (when mapped via level.kpId without legacy guide)
+    if (level.subject === 'chinese' && !isPoetryLesson && !chineseGuide && levelKp) {
+      return (
+        <div className="lesson-slide-card card" data-testid="chinese-kp-learn-card">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <span className="badge badge-main">① 先懂 · 语文答题锦囊</span>
+            <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>{levelKp.section}</span>
+          </div>
+          <h2 style={{ margin: '4px 0 12px', fontSize: '1.24em' }}>{levelKp.title}</h2>
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 12,
+              background: '#fffbeb',
+              border: '1.5px solid #fde68a',
+              color: '#78350f',
+              marginBottom: 12,
+            }}
+          >
+            {levelKp.intuition}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+            {levelKp.corePoints.map((pt, idx) => (
+              <div
+                key={idx}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  background: '#fffdf9',
+                  border: '1px solid #fcd34d',
+                  fontSize: '0.94em',
+                }}
+              >
+                <strong style={{ color: '#b45309', marginRight: 6 }}>
+                  {CIRCLED_NUMS[idx] ?? `${idx + 1}.`}
+                </strong>
+                {pt}
+              </div>
+            ))}
+          </div>
+          {levelKp.workedExample &&
+            renderWorkedExampleCard(levelKp.workedExample, {
+              testId: 'chinese-worked-example',
+              interactiveFade: true,
+            })}
+          <div
+            style={{
+              padding: '10px 14px',
+              borderRadius: 12,
+              background: '#f0fdfa',
+              border: '1.5px solid #5eead4',
+              color: '#0f766e',
+              fontWeight: 800,
+              marginBottom: 14,
+            }}
+          >
+            秒记口诀：{levelKp.mnemonic}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              className="btn btn-primary quest-btn-3d primary"
+              data-testid="btn-learn-done"
+              onClick={enterPlayPhase}
+            >
+              懂了！进入小闯关 <ArrowRight size={18} />
+            </button>
+          </div>
         </div>
       );
     }
@@ -4218,23 +5063,29 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     const hintTier = hintTierByQ[q.id] ?? 0;
     const currentDraft = challengeDrafts[q.id];
     const isGuidedSkipped = Boolean(currentDraft?.guidedSkip);
+    const stepHint0 = q.stepHints?.[0]?.trim() || undefined;
+    const stepHint1 = q.stepHints?.[1]?.trim() || undefined;
+    const stepHint2 = q.stepHints?.[2]?.trim() || undefined;
     const tier1Text =
+      stepHint0 ??
       qKp?.mnemonic ??
       chineseGuide?.mnemonic ??
       (q.kind === 'occlusion' ? q.hotspots[occActiveIdx]?.hint : undefined) ??
       `抓住关键词：${q.tag}`;
     const tier2Text =
+      stepHint1 ??
       qKp?.corePoints[0] ??
       chineseGuide?.bullets[0] ??
       (q.kind === 'occlusion'
         ? `当前标号提示：${q.hotspots[occActiveIdx]?.hint ?? q.diagramTitle}`
         : `围绕「${q.chapter} · ${q.tag}」排查干扰项`);
     const tier3Tip =
-      q.kind === 'mc' || q.kind === 'multi_mc'
+      stepHint2 ??
+      (q.kind === 'mc' || q.kind === 'multi_mc'
         ? '对照题干限定词逐项排除，若仍不确定可先标记跳过，交卷后统一核对原题解析。'
         : q.kind === 'fill'
           ? '注意课本规范专名用字，若卡壳可先标记跳过，交卷后统一看原题规范答案。'
-          : '先填最有把握的标号，剩余词条交卷后在核对页一次对照巩固。';
+          : '先填最有把握的标号，剩余词条交卷后在核对页一次对照巩固。');
 
     return (
       <div style={{ marginTop: 12 }}>
@@ -4272,22 +5123,23 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               fontSize: '0.92em',
             }}
           >
-            <div>
+            <div data-testid="hint-tier-1">
               <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
-                <AppIcon name="bulb" size={15} /> 1 阶口诀：
+                <AppIcon name="bulb" size={15} /> {stepHint0 ? '1 阶定位线索：' : '1 阶口诀：'}
               </strong>
               {tier1Text}
             </div>
             {hintTier >= 2 && (
-              <div>
+              <div data-testid="hint-tier-2">
                 <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
-                  <AppIcon name="magnifier" size={15} /> 2 阶要点：
+                  <AppIcon name="magnifier" size={15} /> {stepHint1 ? '2 阶思路指引：' : '2 阶要点：'}
                 </strong>
                 {tier2Text}
               </div>
             )}
             {hintTier >= 3 && (
               <div
+                data-testid="hint-tier-3"
                 style={{
                   paddingTop: 8,
                   borderTop: '1px dashed #fbbf24',
@@ -4295,7 +5147,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               >
                 <div>
                   <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
-                    <AppIcon name="open-book" size={15} /> 3 阶方向提示：
+                    <AppIcon name="open-book" size={15} /> {stepHint2 ? '3 阶关键推演：' : '3 阶方向提示：'}
                   </strong>
                   {tier3Tip}
                 </div>
@@ -4452,11 +5304,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     if (challengeReviewSummary) {
       const reviewTitle = isRetryRound
         ? '错题复盘 · 核对答案'
-        : isRevenge
-          ? '顺路复仇 · 整组核对'
-          : level.kind === 'boss'
-            ? '守关 Boss 战 · 整卷核对'
-            : '③ 小闯关 · 整组对答案';
+        : isPracticeOnly
+          ? '错题重做 · 核对答案'
+          : isRevenge
+            ? '顺路复仇 · 整组核对'
+            : level.kind === 'boss'
+              ? '守关 Boss 战 · 整卷核对'
+              : '③ 小闯关 · 整组对答案';
       return (
         <BatchReviewSheet
           title={reviewTitle}
@@ -4496,6 +5350,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
     const qKp = q.kpId ? KNOWLEDGE_BY_ID[q.kpId] : levelKp;
     const mathTipForQ = q.subject === 'math' ? getMathTipForQuestions([q])[0] : undefined;
+    const chineseWidgetSpec = CHINESE8A_WIDGET_META[q.id];
     const currentDraft: BatchDraftAnswer = challengeDrafts[q.id] ?? {};
     const isMathPinned =
       q.subject === 'math' && Boolean(currentDraft.mathPinned ?? effectiveMathHelpSet.has(q.id));
@@ -4503,6 +5358,28 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     const engFirstLetterHint = Boolean(engFirstLetterByQ[q.id]);
     const selectedOpts = currentDraft.selectedOpts ?? [];
     const textVal = currentDraft.textVal ?? '';
+
+    const handleChineseWidgetChange = (result: ChineseWidgetResult) => {
+      if (q.kind === 'mc' || q.kind === 'multi_mc' || q.kind === 'math_mc') {
+        const cq = q as ChoiceQuestion;
+        if (result.isComplete) {
+          const syncedLetter = resolveChineseWidgetOptionLetter(cq, result);
+          updateQuestionDraft(cq.id, {
+            ...(syncedLetter ? { selectedOpts: [syncedLetter] } : {}),
+            textVal: result.normalizedValue,
+          });
+        } else if (challengeDraftsRef.current[cq.id]?.textVal) {
+          updateQuestionDraft(cq.id, {
+            selectedOpts: [],
+            textVal: '',
+          });
+        }
+      } else if (q.kind === 'fill' || q.kind === 'math_fill') {
+        updateQuestionDraft(q.id, {
+          textVal: result.isComplete ? result.normalizedValue : '',
+        });
+      }
+    };
 
     return (
       <div className="lesson-slide-card card" data-testid="challenge-card">
@@ -4562,6 +5439,48 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           </div>
         )}
 
+        {blindGuessNotice && (
+          <div
+            className="batch-blind-guess-banner"
+            role="status"
+            data-testid="blind-guess-banner"
+            style={{
+              marginTop: 0,
+              marginBottom: 12,
+              padding: '12px 14px',
+              borderRadius: 12,
+              background: '#fffbeb',
+              border: '1.5px solid #f59e0b',
+              color: '#92400e',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              fontSize: '0.92em',
+              fontWeight: 700,
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flex: '1 1 240px' }}>
+              <AppIcon name="bulb" size={17} />
+              <span>{blindGuessNotice}</span>
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="btn-blind-guess-continue"
+              data-allow-native-key="true"
+              onClick={() => {
+                blindGuessBypassRef.current = true;
+                handleSubmitBatch(true);
+              }}
+              style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.86em' }}
+            >
+              我已复核，继续交卷
+            </button>
+          </div>
+        )}
+
         {/* Gentle auto-scaffold during the 1-time retry round */}
         {isRetryRound && (
           <div
@@ -4579,13 +5498,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               <AppIcon name="bulb" size={15} /> 降阶口诀助攻：
             </strong>
             {q.subject === 'math' ? (
-              <MathText text={mathTipForQ?.firstStepHint ?? '先标已知条件，逐步列式检验符号！'} />
+              <MathText text={q.stepHints?.[0]?.trim() || mathTipForQ?.firstStepHint || '先标已知条件，逐步列式检验符号！'} />
             ) : q.kind === 'english_type' ? (
               <span>
                 首字母 <strong>{q.word[0]}</strong>，共 {q.word.length} 个字母（{q.example}）
               </span>
             ) : (
-              qKp?.mnemonic ?? chineseGuide?.mnemonic ?? '稳稳读清题干关键词，这次一定能拿下！'
+              q.stepHints?.[0]?.trim() || qKp?.mnemonic || chineseGuide?.mnemonic || '稳稳读清题干关键词，这次一定能拿下！'
             )}
           </div>
         )}
@@ -4771,6 +5690,44 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 <MathText text={cq.prompt} />
               </div>
               {cq.figUrl && <img src={cq.figUrl} alt="题图" className="math-fig-img" />}
+
+              {chineseWidgetSpec && (
+                <div
+                  className="chinese-widget-wrapper"
+                  data-testid="chinese-widget-wrapper"
+                  style={{ marginBottom: 14 }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      fontSize: '0.84em',
+                      fontWeight: 700,
+                      color: '#b45309',
+                    }}
+                  >
+                    <span className="badge badge-bonus">
+                      语文轻互动 · {getChineseWidgetKindLabel(chineseWidgetSpec.kind)}
+                    </span>
+                    <span style={{ color: 'var(--ink-muted)' }}>
+                      {textVal
+                        ? '已同步轻互动答案到草稿，也可点下方选项微调'
+                        : '点一点完成轻互动即可自动同步选项，也可直接选下方 A–D'}
+                    </span>
+                  </div>
+                  <ChineseInteractiveWidget
+                    key={cq.id}
+                    spec={chineseWidgetSpec}
+                    value={textVal || undefined}
+                    showFeedback={false}
+                    onChange={handleChineseWidgetChange}
+                  />
+                </div>
+              )}
+
               <div className="option-list">
                 {cq.options.map((opt, idx) => {
                   const letter = OPTION_LETTERS[idx]!;
@@ -4820,6 +5777,21 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 <MathText text={fq.prompt} />
               </div>
               {fq.figUrl && <img src={fq.figUrl} alt="题图" className="math-fig-img" />}
+              {chineseWidgetSpec && (
+                <div
+                  className="chinese-widget-wrapper"
+                  data-testid="chinese-widget-wrapper"
+                  style={{ marginBottom: 12 }}
+                >
+                  <ChineseInteractiveWidget
+                    key={fq.id}
+                    spec={chineseWidgetSpec}
+                    value={textVal || undefined}
+                    showFeedback={false}
+                    onChange={handleChineseWidgetChange}
+                  />
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
                 <input
                   ref={inputRef}
@@ -4878,7 +5850,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               </button>
             </div>
 
-            {mathHintOpen && mathTipForQ && (
+            {mathHintOpen && (q.stepHints?.[0]?.trim() || mathTipForQ) && (
               <div
                 className="hint-kit-box"
                 data-testid="math-hint-box"
@@ -4895,14 +5867,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
                     <AppIcon name="bulb" size={15} /> 第一步思路（通法指引）：
                   </strong>
-                  <MathText text={mathTipForQ.firstStepHint} />
+                  <MathText text={q.stepHints?.[0]?.trim() || mathTipForQ?.firstStepHint || ''} />
                 </div>
-                <div style={{ marginTop: 6, color: '#1e40af' }}>
-                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
-                    <AppIcon name="magnifier" size={15} /> 常见避坑：
-                  </strong>
-                  <MathText text={mathTipForQ.avoidTrap} />
-                </div>
+                {(q.stepHints?.[1]?.trim() || mathTipForQ?.avoidTrap) && (
+                  <div style={{ marginTop: 6, color: '#1e40af' }}>
+                    <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
+                      <AppIcon name="magnifier" size={15} /> 常见避坑：
+                    </strong>
+                    <MathText text={q.stepHints?.[1]?.trim() || mathTipForQ?.avoidTrap || ''} />
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -5174,7 +6148,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 type="button"
                 className="btn btn-primary quest-btn-3d primary"
                 data-testid="btn-submit-batch"
-                onClick={handleSubmitBatch}
+                onClick={() => handleSubmitBatch(false)}
               >
                 交卷对答案
               </button>

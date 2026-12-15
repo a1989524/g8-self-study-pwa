@@ -5,7 +5,7 @@ import { App } from '../src/App';
 import { DrillRunner } from '../src/components/drills/DrillRunner';
 import { KnowledgeHub } from '../src/components/KnowledgeHub';
 import { buildDailyReceipt } from '../src/core/rewardEngine';
-import { STORAGE_KEY, getLocalDateKey, loadState } from '../src/core/storage';
+import { DRAFT_SESSION_STORAGE_KEY, STORAGE_KEY, getLocalDateKey, loadState } from '../src/core/storage';
 import {
   ALL_KNOWLEDGE_POINTS,
   ALL_QUESTIONS,
@@ -216,11 +216,13 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
       );
     });
 
-    // Verify all 4 subject tabs exist with accurate counts
-    expect(container.querySelector('[data-testid="kh-tab-bio"]')?.textContent).toContain('30点 · 200题');
-    expect(container.querySelector('[data-testid="kh-tab-geo"]')?.textContent).toContain('36点 · 186题');
-    expect(container.querySelector('[data-testid="kh-tab-history"]')?.textContent).toContain('23点 · 122题');
-    expect(container.querySelector('[data-testid="kh-tab-physics"]')?.textContent).toContain('28点 · 125题');
+    // Verify all 6 subject tabs exist with accurate V2 counts
+    expect(container.querySelector('[data-testid="kh-tab-bio"]')?.textContent).toContain('30点 · 260题');
+    expect(container.querySelector('[data-testid="kh-tab-geo"]')?.textContent).toContain('36点 · 246题');
+    expect(container.querySelector('[data-testid="kh-tab-history"]')?.textContent).toContain('23点 · 186题');
+    expect(container.querySelector('[data-testid="kh-tab-physics"]')?.textContent).toContain('28点 · 264题');
+    expect(container.querySelector('[data-testid="kh-tab-chinese"]')?.textContent).toContain('32点 · 276题');
+    expect(container.querySelector('[data-testid="kh-tab-english"]')?.textContent).toContain('12点 · 220题');
 
     const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="搜索四科知识点"]')!;
     const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
@@ -250,7 +252,7 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
     });
     expect(onStartPractice).toHaveBeenCalledTimes(1);
     const histCall = onStartPractice.mock.calls[0]?.[0];
-    expect(histCall.queue.length).toBe(6);
+    expect(histCall.queue.length).toBe(10);
     expect(histCall.queue.every((q: { subject: string }) => q.subject === 'history')).toBe(true);
 
     // Switch to Physics -> clear search -> verify formulaCard -> search "凸透镜" -> launch targeted drill
@@ -294,6 +296,7 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
 
   it('App 级集成回归：经家长锁 2026 进入懒加载家长中心 → 全库速查字典完成 DL-K01 专测仅同步 FSRS，不污染钱包与回执校验码', async () => {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
     const dateKey = getLocalDateKey();
     const initialState = loadState();
     const initialReceipt = buildDailyReceipt(initialState, dateKey);
@@ -358,6 +361,12 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
       drillBtn!.click();
     });
 
+    // Wait for React.lazy DrillRunner chunk to resolve
+    for (let i = 0; i < 40 && !container.querySelector('[data-testid="drill-runner"]'); i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      });
+    }
     expect(container.querySelector('[data-testid="drill-runner"]')).not.toBeNull();
 
     // Q1: GEO-16 (fill -> "天津市地图") -> advance to Q2 without premature spoiler
@@ -410,5 +419,6 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
     });
     container.remove();
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
   });
 });

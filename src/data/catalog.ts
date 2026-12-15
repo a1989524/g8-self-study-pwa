@@ -1,5 +1,6 @@
 import type {
   DrillQuestion,
+  ExtendedKnowledgePoint,
   KnowledgePoint,
   KnowledgeSubject,
   OcclusionQuestion,
@@ -14,8 +15,14 @@ import { BIO8A_KNOWLEDGE } from './bio8aKnowledge';
 import { GEO8A_OCCLUSIONS, GEO8A_OBJECTIVES } from './geo8a';
 import { GEO8A_KNOWLEDGE } from './geo8aKnowledge';
 import { CHINESE8A_POETRY_CARDS, CHINESE8A_OBJECTIVES } from './chinese8a';
+import { CHINESE8A_KNOWLEDGE_POINTS } from './chinese8aKnowledge';
 import { ENGLISH_220_WORDS } from './english220';
+import {
+  ENGLISH8A_GRAMMAR_QUESTIONS,
+  ENGLISH8A_KNOWLEDGE_POINTS,
+} from './englishGrammar';
 import { MATH_V1_V10_OBJECTIVES, MATH_PAPERS_META } from './mathV1to10';
+import { MATH8A_L1_CHAPTER_QUESTIONS } from './mathChaptersL1';
 import { HISTORY8A_HUNTS, PHYSICS8A_PHET_TASKS } from './histPhys8a';
 import { HISTORY8A_KNOWLEDGE } from './history8aKnowledge';
 import { PHYSICS8A_KNOWLEDGE } from './physics8aKnowledge';
@@ -26,6 +33,16 @@ import {
   HISTORY8A_OCCLUSIONS,
 } from './history8a';
 import { PHYSICS8A_OBJECTIVES, PHYSICS8A_OCCLUSIONS } from './physics8a';
+import {
+  BIO8A_EXTRA_QUESTIONS,
+  GEO8A_EXTRA_QUESTIONS,
+  HISTORY8A_EXTRA_QUESTIONS,
+} from './hbgeoExpand';
+
+export const PHYSICS8A_QUESTIONS: DrillQuestion[] = [
+  ...PHYSICS8A_OCCLUSIONS,
+  ...PHYSICS8A_OBJECTIVES,
+];
 
 export {
   MATH_PAPERS_META,
@@ -34,11 +51,20 @@ export {
   GEO8A_KNOWLEDGE,
   HISTORY8A_KNOWLEDGE,
   PHYSICS8A_KNOWLEDGE,
+  CHINESE8A_KNOWLEDGE_POINTS,
+  ENGLISH8A_KNOWLEDGE_POINTS,
   HISTORY8A_ALL_HUNTS,
   HISTORY8A_OCCLUSIONS,
   HISTORY8A_OBJECTIVES,
+  HISTORY8A_EXTRA_QUESTIONS,
+  BIO8A_EXTRA_QUESTIONS,
+  GEO8A_EXTRA_QUESTIONS,
   PHYSICS8A_OCCLUSIONS,
   PHYSICS8A_OBJECTIVES,
+  ENGLISH8A_GRAMMAR_QUESTIONS,
+  CHINESE8A_POETRY_CARDS,
+  CHINESE8A_OBJECTIVES,
+  MATH8A_L1_CHAPTER_QUESTIONS,
 };
 
 export const ALL_KNOWLEDGE_POINTS: KnowledgePoint[] = [
@@ -48,8 +74,14 @@ export const ALL_KNOWLEDGE_POINTS: KnowledgePoint[] = [
   ...PHYSICS8A_KNOWLEDGE,
 ];
 
-export const KNOWLEDGE_BY_ID: Record<string, KnowledgePoint> = Object.fromEntries(
-  ALL_KNOWLEDGE_POINTS.map((kp) => [kp.id, kp])
+export const ALL_EXTENDED_KNOWLEDGE_POINTS: ExtendedKnowledgePoint[] = [
+  ...ALL_KNOWLEDGE_POINTS,
+  ...CHINESE8A_KNOWLEDGE_POINTS,
+  ...ENGLISH8A_KNOWLEDGE_POINTS,
+];
+
+export const KNOWLEDGE_BY_ID: Record<string, ExtendedKnowledgePoint> = Object.fromEntries(
+  ALL_EXTENDED_KNOWLEDGE_POINTS.map((kp) => [kp.id, kp])
 );
 
 export const OCCLUSION_BY_DIAGRAM_ID: Record<string, OcclusionQuestion> = Object.fromEntries(
@@ -61,22 +93,38 @@ export const OCCLUSION_BY_DIAGRAM_ID: Record<string, OcclusionQuestion> = Object
   ].map((q) => [q.diagramId, q])
 );
 
-export const ALL_QUESTIONS: DrillQuestion[] = [
+function dedupeQuestionsInOrder(list: readonly DrillQuestion[]): DrillQuestion[] {
+  const seen = new Set<string>();
+  const out: DrillQuestion[] = [];
+  for (const q of list) {
+    if (!seen.has(q.id)) {
+      seen.add(q.id);
+      out.push(q);
+    }
+  }
+  return out;
+}
+
+export const ALL_QUESTIONS: DrillQuestion[] = dedupeQuestionsInOrder([
   ...BIO8A_OCCLUSIONS,
   ...BIO8A_OBJECTIVES,
+  ...BIO8A_EXTRA_QUESTIONS,
   ...GEO8A_OCCLUSIONS,
   ...GEO8A_OBJECTIVES,
+  ...GEO8A_EXTRA_QUESTIONS,
   ...CHINESE8A_POETRY_CARDS,
   ...CHINESE8A_OBJECTIVES,
   ...MATH_V1_V10_OBJECTIVES,
+  ...MATH8A_L1_CHAPTER_QUESTIONS,
   ...ENGLISH_220_WORDS,
+  ...ENGLISH8A_GRAMMAR_QUESTIONS,
   ...HISTORY8A_HUNTS,
   ...HISTORY8A_EXTRA_HUNTS,
   ...HISTORY8A_OCCLUSIONS,
   ...HISTORY8A_OBJECTIVES,
-  ...PHYSICS8A_OCCLUSIONS,
-  ...PHYSICS8A_OBJECTIVES,
-];
+  ...HISTORY8A_EXTRA_QUESTIONS,
+  ...PHYSICS8A_QUESTIONS,
+]);
 
 export const QUESTION_BY_ID: Record<string, DrillQuestion> = Object.fromEntries(
   ALL_QUESTIONS.map((q) => [q.id, q])
@@ -241,7 +289,10 @@ export function buildBlockQueue(params: {
 
   if (params.blockId === 'block1_biogeo') {
     const occs = params.bioGeoMode === 'bio' ? BIO8A_OCCLUSIONS : GEO8A_OCCLUSIONS;
-    const objs = params.bioGeoMode === 'bio' ? BIO8A_OBJECTIVES : GEO8A_OBJECTIVES;
+    const objs: DrillQuestion[] =
+      params.bioGeoMode === 'bio'
+        ? [...BIO8A_OBJECTIVES, ...BIO8A_EXTRA_QUESTIONS]
+        : [...GEO8A_OBJECTIVES, ...GEO8A_EXTRA_QUESTIONS];
     const subject: SubjectKey = params.bioGeoMode;
     const pickedOccs = selectAdaptiveQueue(occs, params.fsrsCards, 2, now);
     const pickedObjs = selectAdaptiveQueue(objs, params.fsrsCards, 8, now);
@@ -262,7 +313,8 @@ export function buildBlockQueue(params: {
   }
 
   if (params.blockId === 'block4_english') {
-    const picked = selectAdaptiveQueue(ENGLISH_220_WORDS, params.fsrsCards, 12, now, 6);
+    const engPool: DrillQuestion[] = [...ENGLISH_220_WORDS, ...ENGLISH8A_GRAMMAR_QUESTIONS];
+    const picked = selectAdaptiveQueue(engPool, params.fsrsCards, 12, now, 6);
     const overnightDue = countOvernightDueCards(params.fsrsCards, now, 'english');
     return { queue: picked, isT1ReviewBonus: overnightDue >= 4 };
   }
@@ -271,7 +323,10 @@ export function buildBlockQueue(params: {
     if (params.rotateMode === 'biogeo_review') {
       const otherMode = params.bioGeoMode === 'bio' ? 'geo' : 'bio';
       const occs = otherMode === 'bio' ? BIO8A_OCCLUSIONS : GEO8A_OCCLUSIONS;
-      const objs = otherMode === 'bio' ? BIO8A_OBJECTIVES : GEO8A_OBJECTIVES;
+      const objs: DrillQuestion[] =
+        otherMode === 'bio'
+          ? [...BIO8A_OBJECTIVES, ...BIO8A_EXTRA_QUESTIONS]
+          : [...GEO8A_OBJECTIVES, ...GEO8A_EXTRA_QUESTIONS];
       const pickedOccs = selectAdaptiveQueue(occs, params.fsrsCards, 1, now);
       const pickedObjs = selectAdaptiveQueue(objs, params.fsrsCards, 6, now);
       const overnightDue = countOvernightDueCards(params.fsrsCards, now, otherMode);
@@ -285,7 +340,8 @@ export function buildBlockQueue(params: {
     }
     const pickedHunts = selectAdaptiveQueue(HISTORY8A_ALL_HUNTS, params.fsrsCards, 4, now, 2);
     const pickedOccs = selectAdaptiveQueue(HISTORY8A_OCCLUSIONS, params.fsrsCards, 1, now);
-    const pickedObjs = selectAdaptiveQueue(HISTORY8A_OBJECTIVES, params.fsrsCards, 5, now);
+    const histObjs: DrillQuestion[] = [...HISTORY8A_OBJECTIVES, ...HISTORY8A_EXTRA_QUESTIONS];
+    const pickedObjs = selectAdaptiveQueue(histObjs, params.fsrsCards, 5, now);
     const overnightDue = countOvernightDueCards(params.fsrsCards, now, 'history');
     return {
       queue: [...pickedHunts, ...pickedOccs, ...pickedObjs],
@@ -410,13 +466,22 @@ export function buildSectionDrillQueue(params: {
 
   let pool: DrillQuestion[];
   if (params.subject === 'bio') {
-    pool = includeOcc ? [...BIO8A_OCCLUSIONS, ...BIO8A_OBJECTIVES] : [...BIO8A_OBJECTIVES];
+    pool = includeOcc
+      ? [...BIO8A_OCCLUSIONS, ...BIO8A_OBJECTIVES, ...BIO8A_EXTRA_QUESTIONS]
+      : [...BIO8A_OBJECTIVES, ...BIO8A_EXTRA_QUESTIONS];
   } else if (params.subject === 'geo') {
-    pool = includeOcc ? [...GEO8A_OCCLUSIONS, ...GEO8A_OBJECTIVES] : [...GEO8A_OBJECTIVES];
+    pool = includeOcc
+      ? [...GEO8A_OCCLUSIONS, ...GEO8A_OBJECTIVES, ...GEO8A_EXTRA_QUESTIONS]
+      : [...GEO8A_OBJECTIVES, ...GEO8A_EXTRA_QUESTIONS];
   } else if (params.subject === 'history') {
     pool = includeOcc
-      ? [...HISTORY8A_ALL_HUNTS, ...HISTORY8A_OCCLUSIONS, ...HISTORY8A_OBJECTIVES]
-      : [...HISTORY8A_ALL_HUNTS, ...HISTORY8A_OBJECTIVES];
+      ? [
+          ...HISTORY8A_ALL_HUNTS,
+          ...HISTORY8A_OCCLUSIONS,
+          ...HISTORY8A_OBJECTIVES,
+          ...HISTORY8A_EXTRA_QUESTIONS,
+        ]
+      : [...HISTORY8A_ALL_HUNTS, ...HISTORY8A_OBJECTIVES, ...HISTORY8A_EXTRA_QUESTIONS];
   } else {
     pool = includeOcc
       ? [...PHYSICS8A_OCCLUSIONS, ...PHYSICS8A_OBJECTIVES]

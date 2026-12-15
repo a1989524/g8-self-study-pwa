@@ -8,7 +8,7 @@ import { ICON_PATHS, MASCOT_PATHS } from '../src/data/iconManifest';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOFTWARE_ROOT = path.resolve(__dirname, '..');
 
-describe('[ZERO-EMOJI & 76-ASSET DISK GATE] 全站源码零 Emoji 与 76 张生图磁盘完整性硬门禁', () => {
+describe('[ZERO-EMOJI & 96-ASSET DISK GATE] 全站源码零 Emoji 与 96 张生图磁盘完整性硬门禁', () => {
   it('全站 src/ 下所有 .ts/.tsx/.css 及 index.html 严格 0 Emoji 字符', () => {
     const srcRoot = path.join(SOFTWARE_ROOT, 'src');
     const files = [];
@@ -40,9 +40,33 @@ describe('[ZERO-EMOJI & 76-ASSET DISK GATE] 全站源码零 Emoji 与 76 张生�
     expect(hits, `Emoji found:\n${hits.join('\n')}`).toEqual([]);
   });
 
-  it('全部 76 张独立生图资源（44 图标/勋章 + 5 吉祥物 + 24 星屋图鉴 + 3 PWA 图标）磁盘存在、非空且总 WebP 体积 < 2.0 MB', () => {
+  it('全部 96 张独立生图资源（44 图标/勋章 + 5 吉祥物 + 44 星屋/甜酷/萌宠/奖杯 WebP + 3 PWA 图标，含 20 张 V2 新图）磁盘存在、体积健康且总 WebP < 2.0 MB', () => {
     const publicRoot = path.join(SOFTWARE_ROOT, 'public');
     const artRoot = path.join(publicRoot, 'art');
+
+    const v2NewAssets = [
+      './art/cabin/room-sweetcool.webp',
+      './art/cabin/bed-devil-lace.webp',
+      './art/cabin/vanity-berry.webp',
+      './art/cabin/wardrobe-starry.webp',
+      './art/cabin/trophy-cabinet.webp',
+      './art/cabin/table-dessert.webp',
+      './art/cabin/gramophone-retro.webp',
+      './art/cabin/cat-tree.webp',
+      './art/cabin/swing-star.webp',
+      './art/cabin/crystal-orrery.webp',
+      './art/cabin/gacha-booth.webp',
+      './art/cabin/plant-monstera.webp',
+      './art/cabin/fireplace-cozy.webp',
+      './art/cabin/guitar-sweetcool.webp',
+      './art/cabin/pet-batcat.webp',
+      './art/cabin/pet-bunny.webp',
+      './art/cabin/pet-hamster.webp',
+      './art/cabin/pet-fox.webp',
+      './art/cabin/trophy-mistake-mirror.webp',
+      './art/cabin/trophy-star-hourglass.webp',
+    ];
+    expect(v2NewAssets.length).toBe(20);
 
     const allRelativePaths = new Set([
       ...Object.values(ICON_PATHS),
@@ -52,7 +76,16 @@ describe('[ZERO-EMOJI & 76-ASSET DISK GATE] 全站源码零 Emoji 与 76 张生�
       './icon-192.png',
       './icon-512.png',
     ]);
-    expect(allRelativePaths.size).toBe(76);
+    expect(allRelativePaths.size).toBe(96);
+
+    for (const rel of v2NewAssets) {
+      expect(allRelativePaths.has(rel), `V2 new asset not registered in catalog: ${rel}`).toBe(true);
+      const abs = path.resolve(publicRoot, rel.replace(/^\.\//, ''));
+      expect(fs.existsSync(abs), `Missing V2 new asset on disk: ${rel}`).toBe(true);
+      const stat = fs.statSync(abs);
+      expect(stat.size, `Empty/corrupt V2 asset on disk: ${rel}`).toBeGreaterThan(500);
+      expect(stat.size, `Oversized V2 WebP asset on disk: ${rel}`).toBeLessThan(200 * 1024);
+    }
 
     for (const rel of allRelativePaths) {
       const abs = path.resolve(publicRoot, rel.replace(/^\.\//, ''));
@@ -74,7 +107,7 @@ describe('[ZERO-EMOJI & 76-ASSET DISK GATE] 全站源码零 Emoji 与 76 张生�
       }
     };
     walkArt(artRoot);
-    expect(totalArtFiles).toBe(73);
+    expect(totalArtFiles).toBe(93);
     expect(totalArtBytes).toBeLessThan(2 * 1024 * 1024);
   });
 });

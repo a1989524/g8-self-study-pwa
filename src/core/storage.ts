@@ -1,24 +1,39 @@
 import { ensureCardDates } from './fsrsEngine';
+import { DOLL_CHARACTER_BY_ID, DOLL_WARDROBE_BY_ID } from './dollRig';
 import {
   CABIN_ITEM_BY_ID,
   DEFAULT_STAR_CABIN,
   STARTER_CABIN_ITEM_IDS,
 } from '../data/cabinCatalog';
+import { LEVEL_BY_ID } from '../data/levelMap';
 import type {
+  AchievementClaimRecord,
   AppStateV1,
   BatchDraftAnswer,
   CabinSlotId,
+  DollOutfitState,
   LevelProgressRecord,
+  MistakeRecord,
   QuestSubjectTab,
   SavedQuestSession,
   StarCabinState,
   StoredCardRecord,
+  SubjectKey,
+  SubjectTier,
+  TownPlacement,
   WishRequestRecord,
   WishRewardItem,
+  WrongChoiceSnapshot,
 } from './types';
 
 export const STORAGE_KEY = 'g8_self_study_pwa_state_v1';
+export const DRAFT_SESSION_STORAGE_KEY = 'g8_saved_session_v1';
 export const DEFAULT_PARENT_PIN = '2026';
+
+const STORAGE_QUOTA_BYTES = 5 * 1024 * 1024;
+const QUOTA_PRUNE_RETENTION_DAYS = 180;
+const MAX_SNAPSHOT_TEXT_LEN = 120;
+const MAX_MISTAKE_HISTORY = 3;
 
 const PARENT_PIN_SALT_A = 'G8-PARENT-PIN-V1-A::';
 const PARENT_PIN_SALT_B = '::G8-QUEST-LOCK-B-2026';
@@ -33,6 +48,26 @@ const VALID_QUEST_SUBJECTS = new Set<QuestSubjectTab>([
   'math',
 ]);
 
+const VALID_SUBJECT_KEYS = new Set<SubjectKey>([
+  'bio',
+  'geo',
+  'chinese',
+  'math',
+  'english',
+  'history',
+  'physics',
+]);
+
+const VALID_SUBJECT_TIERS = new Set<SubjectTier>(['L1', 'L2', 'L3']);
+
+const VALID_DOLL_EXPRESSIONS = new Set<NonNullable<DollOutfitState['expression']>>([
+  'happy',
+  'wink',
+  'starry',
+  'sleep',
+  'think',
+]);
+
 const VALID_SESSION_PHASES = new Set<SavedQuestSession['phase']>([
   'learn',
   'play',
@@ -44,6 +79,38 @@ const VALID_WISH_STATUSES = new Set<WishRequestRecord['status']>([
   'approved',
   'rejected',
 ]);
+
+/**
+ * Lossless V1 -> V2 Chinese level ID migration map:
+ * Maps all 16 legacy V1 poetry levels (ch-poem-01..16) and 4 objective levels (ch-obj-01..04)
+ * to their exact V2 `ch-yw-*` level IDs defined in `src/data/levelMap.ts`.
+ */
+export const LEGACY_CHINESE_LEVEL_ID_MAP: Readonly<Record<string, string>> = {
+  'ch-poem-01': 'ch-yw-k15-poem',
+  'ch-poem-02': 'ch-yw-k15-poem',
+  'ch-poem-03': 'ch-yw-k15-poem',
+  'ch-poem-04': 'ch-yw-k15-poem',
+  'ch-poem-05': 'ch-yw-k15-poem',
+  'ch-poem-06': 'ch-yw-k16-poem',
+  'ch-poem-07': 'ch-yw-k16-poem',
+  'ch-poem-08': 'ch-yw-k06-p2',
+  'ch-poem-09': 'ch-yw-k08-p2',
+  'ch-poem-10': 'ch-yw-k09-p2',
+  'ch-poem-11': 'ch-yw-k17-poem',
+  'ch-poem-12': 'ch-yw-k17-poem',
+  'ch-poem-13': 'ch-yw-k17-poem',
+  'ch-poem-14': 'ch-yw-k18-poem',
+  'ch-poem-15': 'ch-yw-k18-poem',
+  'ch-poem-16': 'ch-yw-k12-p2',
+  'ch-obj-01': 'ch-yw-k01',
+  'ch-obj-02': 'ch-yw-k04',
+  'ch-obj-03': 'ch-yw-k21',
+  'ch-obj-04': 'ch-yw-k22',
+};
+
+function migrateLegacyLevelId(levelId: string): string {
+  return LEGACY_CHINESE_LEVEL_ID_MAP[levelId] ?? levelId;
+}
 
 function fnv1a32(input: string): string {
   let hash = 0x811c9dc5;
@@ -171,6 +238,11 @@ export function createInitialState(now: Date = new Date()): AppStateV1 {
     lastActiveSubject: 'bio',
     dailyLevelsCleared: {},
     starCabin: cloneDefaultStarCabin(),
+    mistakeBook: {},
+    subjectTier: {},
+    claimedAchievements: {},
+    dailyCabinMinutes: {},
+    dailyEyeRestPrompts: {},
   };
 }
 
@@ -228,19 +300,37 @@ function sanitizeLevelProgress(raw: unknown): Record<string, LevelProgressRecord
     const completedCount = isNonNegFinite(val['completedCount'])
       ? Math.floor(val['completedCount'])
       : 0;
-    const levelId =
+    const rawLevelId =
       typeof val['levelId'] === 'string' && val['levelId'].trim().length > 0
-        ? val['levelId']
+        ? val['levelId'].trim()
         : key;
     const lastPlayedAt =
       typeof val['lastPlayedAt'] === 'string' ? val['lastPlayedAt'] : '';
-    out[key] = {
-      levelId,
-      stars,
-      bestAccuracyPct,
-      completedCount,
-      lastPlayedAt,
-    };
+
+    const mappedFromKey = LEGACY_CHINESE_LEVEL_ID_MAP[key];
+    const mappedFromId = LEGACY_CHINESE_LEVEL_ID_MAP[rawLevelId];
+    const targetKey = mappedFromKey ?? mappedFromId ?? key;
+    const targetLevelId = mappedFromKey ?? mappedFromId ?? rawLevelId;
+
+    const existing = out[targetKey];
+    if (existing) {
+      out[targetKey] = {
+        levelId: targetLevelId,
+        stars: Math.max(existing.stars, stars) as 0 | 1 | 2 | 3,
+        bestAccuracyPct: Math.max(existing.bestAccuracyPct, bestAccuracyPct),
+        completedCount: Math.max(existing.completedCount, completedCount),
+        lastPlayedAt:
+          existing.lastPlayedAt >= lastPlayedAt ? existing.lastPlayedAt : lastPlayedAt,
+      };
+    } else {
+      out[targetKey] = {
+        levelId: targetLevelId,
+        stars,
+        bestAccuracyPct,
+        completedCount,
+        lastPlayedAt,
+      };
+    }
   }
   return out;
 }
@@ -341,6 +431,17 @@ function sanitizeSavedSession(raw: unknown): SavedQuestSession | null {
   ) {
     return null;
   }
+  const rawLevelId = raw['levelId'].trim();
+  const mappedLevelId = migrateLegacyLevelId(rawLevelId);
+  const targetNode = LEVEL_BY_ID[mappedLevelId];
+  if (!targetNode) {
+    return null;
+  }
+  const rawStepIndex = Math.floor(raw['stepIndex']);
+  const safeStepIndex =
+    mappedLevelId !== rawLevelId && phase === 'challenge'
+      ? Math.min(rawStepIndex, Math.max(0, targetNode.questionIds.length - 1))
+      : rawStepIndex;
   const answersSoFar: Record<string, boolean> = {};
   if (isPlainObject(raw['answersSoFar'])) {
     for (const [k, v] of Object.entries(raw['answersSoFar'])) {
@@ -349,9 +450,9 @@ function sanitizeSavedSession(raw: unknown): SavedQuestSession | null {
   }
   const draftAnswers = sanitizeDraftAnswers(raw['draftAnswers']);
   return {
-    levelId: raw['levelId'],
+    levelId: mappedLevelId,
     phase: phase as SavedQuestSession['phase'],
-    stepIndex: Math.floor(raw['stepIndex']),
+    stepIndex: safeStepIndex,
     answersSoFar,
     wrongIds: sanitizeUniqueStrings(raw['wrongIds']),
     ...(draftAnswers ? { draftAnswers } : {}),
@@ -369,6 +470,93 @@ function cloneDefaultStarCabin(): StarCabinState {
   };
 }
 
+function sanitizeTownPlacements(raw: unknown): TownPlacement[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: TownPlacement[] = [];
+  const seenIds = new Set<string>();
+  for (const item of raw) {
+    if (!isPlainObject(item)) continue;
+    const instanceId = typeof item['instanceId'] === 'string' ? item['instanceId'].trim() : '';
+    const itemId = typeof item['itemId'] === 'string' ? item['itemId'].trim() : '';
+    const roomId = typeof item['roomId'] === 'string' ? item['roomId'].trim() : '';
+    const xPct = item['xPct'];
+    const yPct = item['yPct'];
+    if (
+      !instanceId ||
+      seenIds.has(instanceId) ||
+      !itemId ||
+      !roomId ||
+      typeof xPct !== 'number' ||
+      !Number.isFinite(xPct) ||
+      typeof yPct !== 'number' ||
+      !Number.isFinite(yPct)
+    ) {
+      continue;
+    }
+    seenIds.add(instanceId);
+    const placement: TownPlacement = {
+      instanceId,
+      itemId,
+      roomId,
+      xPct: Math.max(0, Math.min(100, xPct)),
+      yPct: Math.max(0, Math.min(100, yPct)),
+    };
+    if (
+      typeof item['scale'] === 'number' &&
+      Number.isFinite(item['scale']) &&
+      item['scale'] > 0
+    ) {
+      placement.scale = Math.max(0.2, Math.min(3, item['scale']));
+    }
+    if (typeof item['flipped'] === 'boolean') {
+      placement.flipped = item['flipped'];
+    }
+    if (typeof item['zBoost'] === 'number' && Number.isInteger(item['zBoost'])) {
+      placement.zBoost = item['zBoost'];
+    }
+    out.push(placement);
+  }
+  return out;
+}
+
+function sanitizeDollOutfits(raw: unknown): Record<string, DollOutfitState> | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: Record<string, DollOutfitState> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!isPlainObject(val)) continue;
+    const dollId =
+      typeof val['dollId'] === 'string' && val['dollId'].trim().length > 0
+        ? val['dollId'].trim()
+        : key.trim();
+    if (!dollId) continue;
+    const equippedLayers: Record<string, string> = {};
+    if (isPlainObject(val['equippedLayers'])) {
+      for (const [layerKey, itemId] of Object.entries(val['equippedLayers'])) {
+        if (
+          layerKey.trim().length > 0 &&
+          typeof itemId === 'string' &&
+          itemId.trim().length > 0
+        ) {
+          equippedLayers[layerKey] = itemId.trim();
+        }
+      }
+    }
+    const outfit: DollOutfitState = {
+      dollId,
+      equippedLayers,
+    };
+    const expr = val['expression'];
+    if (
+      typeof expr === 'string' &&
+      VALID_DOLL_EXPRESSIONS.has(expr as NonNullable<DollOutfitState['expression']>)
+    ) {
+      outfit.expression = expr as NonNullable<DollOutfitState['expression']>;
+    }
+    out[key] = outfit;
+  }
+  return out;
+}
+
 function sanitizeStarCabin(raw: unknown): StarCabinState {
   if (!isPlainObject(raw)) {
     return cloneDefaultStarCabin();
@@ -376,7 +564,13 @@ function sanitizeStarCabin(raw: unknown): StarCabinState {
   const ownedSet = new Set<string>(STARTER_CABIN_ITEM_IDS);
   if (Array.isArray(raw['ownedItemIds'])) {
     for (const itemId of raw['ownedItemIds']) {
-      if (typeof itemId === 'string' && CABIN_ITEM_BY_ID[itemId]) {
+      if (
+        typeof itemId === 'string' &&
+        (Boolean(CABIN_ITEM_BY_ID[itemId]) ||
+          Boolean(DOLL_WARDROBE_BY_ID[itemId]) ||
+          Boolean(DOLL_CHARACTER_BY_ID[itemId]) ||
+          (itemId.startsWith('doll-') && Boolean(DOLL_CHARACTER_BY_ID[itemId.slice(5)])))
+      ) {
         ownedSet.add(itemId);
       }
     }
@@ -408,19 +602,199 @@ function sanitizeStarCabin(raw: unknown): StarCabinState {
       ? raw['mascotName'].trim().slice(0, 24)
       : DEFAULT_STAR_CABIN.mascotName;
 
-  return {
+  const result: StarCabinState = {
     ownedItemIds: Array.from(ownedSet),
     equipped,
     lampOn,
     mascotName,
   };
+
+  const placements = sanitizeTownPlacements(raw['placements']);
+  if (placements !== undefined) {
+    result.placements = placements;
+  }
+  const dollOutfits = sanitizeDollOutfits(raw['dollOutfits']);
+  if (dollOutfits !== undefined) {
+    result.dollOutfits = dollOutfits;
+  }
+  if (typeof raw['activeDollId'] === 'string' && raw['activeDollId'].trim().length > 0) {
+    result.activeDollId = raw['activeDollId'].trim();
+  }
+  if (isNonNegInt(raw['gachaPity4'])) {
+    result.gachaPity4 = raw['gachaPity4'];
+  }
+  if (isNonNegInt(raw['gachaPity5'])) {
+    result.gachaPity5 = raw['gachaPity5'];
+  }
+  if (isNonNegInt(raw['townLayoutVersion'])) {
+    result.townLayoutVersion = raw['townLayoutVersion'];
+  }
+
+  return result;
+}
+
+function sanitizeWrongChoiceSnapshot(raw: unknown): WrongChoiceSnapshot | null {
+  if (!isPlainObject(raw) || typeof raw['at'] !== 'string' || raw['at'].trim().length === 0) {
+    return null;
+  }
+  const snap: WrongChoiceSnapshot = {
+    at: raw['at'].trim(),
+  };
+  if (Array.isArray(raw['selectedOpts'])) {
+    const opts = sanitizeUniqueStrings(raw['selectedOpts']);
+    if (opts.length > 0) snap.selectedOpts = opts;
+  }
+  if (typeof raw['textVal'] === 'string') {
+    const trimmed = raw['textVal'].trim();
+    if (trimmed.length > 0) {
+      snap.textVal = trimmed.slice(0, MAX_SNAPSHOT_TEXT_LEN);
+    }
+  }
+  if (isPlainObject(raw['wrongOccAnswers'])) {
+    const occ: Record<number, string> = {};
+    for (const [k, v] of Object.entries(raw['wrongOccAnswers'])) {
+      const num = Number(k);
+      if (Number.isInteger(num) && num > 0 && typeof v === 'string') {
+        occ[num] = v.trim().slice(0, MAX_SNAPSHOT_TEXT_LEN);
+      }
+    }
+    if (Object.keys(occ).length > 0) snap.wrongOccAnswers = occ;
+  }
+  if (raw['histChoiceIdx'] === 0 || raw['histChoiceIdx'] === 1) {
+    snap.histChoiceIdx = raw['histChoiceIdx'];
+  }
+  if (isNonNegFinite(raw['histElapsedSec'])) {
+    snap.histElapsedSec = Math.floor(raw['histElapsedSec']);
+  }
+  if (Array.isArray(raw['poetryWrongChars'])) {
+    const chars = sanitizeUniqueStrings(raw['poetryWrongChars']);
+    if (chars.length > 0) snap.poetryWrongChars = chars;
+  }
+  if (typeof raw['guidedSkip'] === 'boolean') {
+    snap.guidedSkip = raw['guidedSkip'];
+  }
+  if (typeof raw['levelId'] === 'string' && raw['levelId'].trim().length > 0) {
+    snap.levelId = migrateLegacyLevelId(raw['levelId'].trim());
+  }
+  return snap;
+}
+
+function sanitizeMistakeBook(raw: unknown): Record<string, MistakeRecord> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, MistakeRecord> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!isPlainObject(val)) continue;
+    const rawSubject = val['subject'];
+    if (
+      typeof rawSubject !== 'string' ||
+      !VALID_SUBJECT_KEYS.has(rawSubject as SubjectKey)
+    ) {
+      continue;
+    }
+    const rawStatus = val['status'];
+    if (rawStatus !== 'active' && rawStatus !== 'resolved') {
+      continue;
+    }
+    const lastWrong = sanitizeWrongChoiceSnapshot(val['lastWrong']);
+    if (!lastWrong) continue;
+
+    const questionId =
+      typeof val['questionId'] === 'string' && val['questionId'].trim().length > 0
+        ? val['questionId'].trim()
+        : key;
+    const firstWrongAt =
+      typeof val['firstWrongAt'] === 'string' && val['firstWrongAt'].trim().length > 0
+        ? val['firstWrongAt'].trim()
+        : lastWrong.at;
+    const lastWrongAt =
+      typeof val['lastWrongAt'] === 'string' && val['lastWrongAt'].trim().length > 0
+        ? val['lastWrongAt'].trim()
+        : lastWrong.at;
+    const wrongCount =
+      isNonNegInt(val['wrongCount']) && val['wrongCount'] >= 1 ? val['wrongCount'] : 1;
+
+    const record: MistakeRecord = {
+      questionId,
+      subject: rawSubject as SubjectKey,
+      firstWrongAt,
+      lastWrongAt,
+      wrongCount,
+      status: rawStatus,
+      lastWrong,
+    };
+
+    if (typeof val['levelId'] === 'string' && val['levelId'].trim().length > 0) {
+      record.levelId = migrateLegacyLevelId(val['levelId'].trim());
+    }
+    if (
+      rawStatus === 'resolved' &&
+      typeof val['resolvedAt'] === 'string' &&
+      val['resolvedAt'].trim().length > 0
+    ) {
+      record.resolvedAt = val['resolvedAt'].trim();
+    }
+    if (Array.isArray(val['recentHistory'])) {
+      const hist: WrongChoiceSnapshot[] = [];
+      for (const h of val['recentHistory']) {
+        const clean = sanitizeWrongChoiceSnapshot(h);
+        if (clean) hist.push(clean);
+      }
+      if (hist.length > 0) {
+        record.recentHistory = hist.slice(-MAX_MISTAKE_HISTORY);
+      }
+    }
+
+    out[key] = record;
+  }
+  return out;
+}
+
+function sanitizeSubjectTier(raw: unknown): Partial<Record<QuestSubjectTab, SubjectTier>> {
+  if (!isPlainObject(raw)) return {};
+  const out: Partial<Record<QuestSubjectTab, SubjectTier>> = {};
+  for (const [subj, tier] of Object.entries(raw)) {
+    if (
+      VALID_QUEST_SUBJECTS.has(subj as QuestSubjectTab) &&
+      typeof tier === 'string' &&
+      VALID_SUBJECT_TIERS.has(tier as SubjectTier)
+    ) {
+      out[subj as QuestSubjectTab] = tier as SubjectTier;
+    }
+  }
+  return out;
+}
+
+function sanitizeClaimedAchievements(raw: unknown): Record<string, AchievementClaimRecord> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, AchievementClaimRecord> = {};
+  for (const [id, val] of Object.entries(raw)) {
+    if (!id.trim() || !isPlainObject(val)) continue;
+    if (typeof val['claimedAt'] === 'string' && typeof val['rewardGranted'] === 'boolean') {
+      out[id] = {
+        claimedAt: val['claimedAt'],
+        rewardGranted: val['rewardGranted'],
+      };
+    }
+  }
+  return out;
+}
+
+function sanitizeDailyNumberMap(raw: unknown, integerOnly: boolean): Record<string, number> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [dateKey, val] of Object.entries(raw)) {
+    if (!dateKey.trim() || !isNonNegFinite(val)) continue;
+    out[dateKey] = integerOnly ? Math.floor(val) : Math.round(val * 100) / 100;
+  }
+  return out;
 }
 
 function sanitizeDailyLevelsCleared(raw: unknown): Record<string, string[]> {
   if (!isPlainObject(raw)) return {};
   const out: Record<string, string[]> = {};
   for (const [dateKey, ids] of Object.entries(raw)) {
-    out[dateKey] = sanitizeUniqueStrings(ids);
+    const cleaned = sanitizeUniqueStrings(ids).map((id) => migrateLegacyLevelId(id));
+    out[dateKey] = Array.from(new Set(cleaned));
   }
   return out;
 }
@@ -454,6 +828,23 @@ function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
     rawCabinUnlock === 0 || rawCabinUnlock === 3 || rawCabinUnlock === 6
       ? rawCabinUnlock
       : 0;
+  const rawCabinSoftLimit = mergedSettings.cabinDailySoftLimitMins;
+  if (
+    rawCabinSoftLimit === 0 ||
+    rawCabinSoftLimit === 10 ||
+    rawCabinSoftLimit === 15 ||
+    rawCabinSoftLimit === 20
+  ) {
+    mergedSettings.cabinDailySoftLimitMins = rawCabinSoftLimit;
+  } else {
+    delete mergedSettings.cabinDailySoftLimitMins;
+  }
+  const rawEyeRest = mergedSettings.eyeRestIntervalLevels;
+  if (rawEyeRest === 3 || rawEyeRest === 4) {
+    mergedSettings.eyeRestIntervalLevels = rawEyeRest;
+  } else {
+    delete mergedSettings.eyeRestIntervalLevels;
+  }
 
   const rawWallet: Record<string, unknown> = isPlainObject(parsed.wallet) ? parsed.wallet : {};
   const hasRawGacha = Object.prototype.hasOwnProperty.call(rawWallet, 'gachaTokens');
@@ -491,6 +882,15 @@ function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
       ? parsed.parentPinResetAt.trim()
       : undefined;
 
+  const lastBackupAt =
+    typeof parsed.lastBackupAt === 'string' && parsed.lastBackupAt.trim().length > 0
+      ? parsed.lastBackupAt.trim()
+      : undefined;
+
+  const lastBackupClearedLevels = isNonNegInt(parsed.lastBackupClearedLevels)
+    ? parsed.lastBackupClearedLevels
+    : undefined;
+
   return {
     ...defaults,
     ...parsed,
@@ -516,29 +916,234 @@ function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
     lastActiveSubject,
     dailyLevelsCleared: sanitizeDailyLevelsCleared(parsed.dailyLevelsCleared),
     starCabin: sanitizeStarCabin(parsed.starCabin),
+    mistakeBook: sanitizeMistakeBook(parsed.mistakeBook),
+    subjectTier: sanitizeSubjectTier(parsed.subjectTier),
+    claimedAchievements: sanitizeClaimedAchievements(parsed.claimedAchievements),
+    ...(lastBackupAt !== undefined ? { lastBackupAt } : { lastBackupAt: undefined }),
+    ...(lastBackupClearedLevels !== undefined
+      ? { lastBackupClearedLevels }
+      : { lastBackupClearedLevels: undefined }),
+    dailyCabinMinutes: sanitizeDailyNumberMap(parsed.dailyCabinMinutes, false),
+    dailyEyeRestPrompts: sanitizeDailyNumberMap(parsed.dailyEyeRestPrompts, true),
   };
 }
 
+function isQuotaExceededError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const rec = err as { name?: unknown; code?: unknown; message?: unknown };
+  if (rec.name === 'QuotaExceededError' || rec.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+    return true;
+  }
+  if (rec.code === 22 || rec.code === 1014) {
+    return true;
+  }
+  if (typeof rec.message === 'string' && rec.message.includes('QuotaExceededError')) {
+    return true;
+  }
+  return false;
+}
+
+function isDateKeyOlderThanCutoff(dateKey: string, cutoffMs: number): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!m) return false;
+  const ts = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+  return Number.isFinite(ts) && ts < cutoffMs;
+}
+
+function pruneOldDailyDataForQuota(
+  state: AppStateV1,
+  now: Date
+): { pruned: AppStateV1; removedCount: number } {
+  const cutoffMs = now.getTime() - QUOTA_PRUNE_RETENTION_DAYS * 86400 * 1000;
+  let removedCount = 0;
+
+  const nextDailyRecords: AppStateV1['dailyRecords'] = {};
+  for (const [dateKey, rec] of Object.entries(state.dailyRecords)) {
+    if (isDateKeyOlderThanCutoff(dateKey, cutoffMs)) {
+      removedCount += 1;
+    } else {
+      nextDailyRecords[dateKey] = rec;
+    }
+  }
+
+  let nextDailyCabinMinutes: Record<string, number> | undefined;
+  if (state.dailyCabinMinutes) {
+    nextDailyCabinMinutes = {};
+    for (const [dateKey, mins] of Object.entries(state.dailyCabinMinutes)) {
+      if (isDateKeyOlderThanCutoff(dateKey, cutoffMs)) {
+        removedCount += 1;
+      } else {
+        nextDailyCabinMinutes[dateKey] = mins;
+      }
+    }
+  }
+
+  return {
+    pruned: {
+      ...state,
+      dailyRecords: nextDailyRecords,
+      ...(nextDailyCabinMinutes !== undefined
+        ? { dailyCabinMinutes: nextDailyCabinMinutes }
+        : {}),
+    },
+    removedCount,
+  };
+}
+
+export function saveDraftSession(
+  session: SavedQuestSession | null,
+  now: Date = new Date()
+): boolean {
+  if (session === null) {
+    return clearDraftSession();
+  }
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return false;
+  }
+  const serialized = JSON.stringify(session);
+  try {
+    window.localStorage.setItem(DRAFT_SESSION_STORAGE_KEY, serialized);
+    return true;
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      try {
+        const rawMain = window.localStorage.getItem(STORAGE_KEY);
+        if (rawMain) {
+          const parsedMain = importStateJson(rawMain, now);
+          if (parsedMain.ok) {
+            const { pruned, removedCount } = pruneOldDailyDataForQuota(parsedMain.state, now);
+            if (removedCount > 0) {
+              window.localStorage.setItem(STORAGE_KEY, JSON.stringify(pruned));
+            }
+          }
+        }
+        window.localStorage.setItem(DRAFT_SESSION_STORAGE_KEY, serialized);
+        return true;
+      } catch (retryErr) {
+        console.warn(
+          'Failed to persist draft session even after pruning >180d daily records:',
+          retryErr
+        );
+        return false;
+      }
+    }
+    console.warn('Failed to persist draft session to localStorage:', err);
+    return false;
+  }
+}
+
+export function loadDraftSession(): SavedQuestSession | null {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(DRAFT_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return sanitizeSavedSession(parsed);
+  } catch (err) {
+    console.warn('Failed to read draft session from localStorage:', err);
+    return null;
+  }
+}
+
+export function clearDraftSession(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return false;
+  }
+  try {
+    window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
+    return true;
+  } catch (err) {
+    console.warn('Failed to clear draft session from localStorage:', err);
+    return false;
+  }
+}
+
+/** Estimate localStorage occupancy percentage relative to a 5 MB quota (UTF-16 2 bytes/char). */
+export function estimateStorageUsagePct(): number {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return 0;
+  }
+  try {
+    let totalBytes = 0;
+    const len = window.localStorage.length;
+    for (let i = 0; i < len; i++) {
+      const key = window.localStorage.key(i);
+      if (key === null) continue;
+      const val = window.localStorage.getItem(key) ?? '';
+      totalBytes += (key.length + val.length) * 2;
+    }
+    const pct = (totalBytes / STORAGE_QUOTA_BYTES) * 100;
+    return Math.min(100, Math.max(0, Number(pct.toFixed(1))));
+  } catch (err) {
+    console.warn('Failed to estimate localStorage usage:', err);
+    return 0;
+  }
+}
+
 export function loadState(now: Date = new Date()): AppStateV1 {
+  const draftSession = loadDraftSession();
+  if (typeof window === 'undefined' || !window.localStorage) {
+    const init = createInitialState(now);
+    return draftSession ? { ...init, savedSession: draftSession } : init;
+  }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialState(now);
+    if (!raw) {
+      const init = createInitialState(now);
+      return draftSession ? { ...init, savedSession: draftSession } : init;
+    }
     const res = importStateJson(raw, now);
-    return res.ok ? res.state : createInitialState(now);
+    const hydrated = res.ok ? res.state : createInitialState(now);
+    return draftSession ? { ...hydrated, savedSession: draftSession } : hydrated;
   } catch (err) {
     console.warn('localStorage unavailable, fallback to initial state:', err);
-    return createInitialState(now);
+    const init = createInitialState(now);
+    return draftSession ? { ...init, savedSession: draftSession } : init;
+  }
+}
+
+export function saveStateWithQuotaGuard(
+  state: AppStateV1,
+  now: Date = new Date()
+): { ok: boolean; warning?: string } {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return { ok: false, warning: '当前环境不支持本地存储，请及时导出 JSON 备份。' };
+  }
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return { ok: true };
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      const { pruned, removedCount } = pruneOldDailyDataForQuota(state, now);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(pruned));
+        return {
+          ok: true,
+          warning:
+            removedCount > 0
+              ? `本地存储空间接近上限，已自动清理 ${removedCount} 条超过 180 天的旧记录并完成保存，建议尽快导出 JSON 备份。`
+              : '本地存储空间接近上限，已自动重试保存成功，建议尽快导出 JSON 备份。',
+        };
+      } catch (retryErr) {
+        console.warn('Failed to persist state even after pruning >180d records:', retryErr);
+        return {
+          ok: false,
+          warning: '本地存储空间已满，清理 180 天前旧记录后仍无法保存，请立即导出 JSON 备份。',
+        };
+      }
+    }
+    console.warn('Failed to persist state to localStorage:', err);
+    return {
+      ok: false,
+      warning: '写入本地存储失败（可能处于无痕模式或存储受限），请及时导出 JSON 备份。',
+    };
   }
 }
 
 export function saveState(state: AppStateV1): boolean {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, exportStateJson(state));
-    return true;
-  } catch (err) {
-    console.warn('Failed to persist state to localStorage:', err);
-    return false;
-  }
+  return saveStateWithQuotaGuard(state).ok;
 }
 
 export function exportStateJson(state: AppStateV1): string {

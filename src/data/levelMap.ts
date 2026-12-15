@@ -18,18 +18,29 @@ import { BIO8A_OBJECTIVES, BIO8A_OCCLUSIONS } from './bio8a';
 import { BIO8A_KNOWLEDGE } from './bio8aKnowledge';
 import { QUESTION_BY_ID } from './catalog';
 import { CHINESE8A_OBJECTIVES, CHINESE8A_POETRY_CARDS } from './chinese8a';
+import { CHINESE8A_KNOWLEDGE_POINTS } from './chinese8aKnowledge';
 import { ENGLISH_220_WORDS } from './english220';
+import {
+  ENGLISH8A_GRAMMAR_QUESTIONS,
+  ENGLISH8A_KNOWLEDGE_POINTS,
+} from './englishGrammar';
 import { GEO8A_OBJECTIVES, GEO8A_OCCLUSIONS } from './geo8a';
 import { GEO8A_KNOWLEDGE } from './geo8aKnowledge';
+import {
+  BIO8A_EXTRA_QUESTIONS,
+  GEO8A_EXTRA_QUESTIONS,
+  HISTORY8A_EXTRA_QUESTIONS,
+} from './hbgeoExpand';
 import {
   HISTORY8A_ALL_HUNTS,
   HISTORY8A_OBJECTIVES,
   HISTORY8A_OCCLUSIONS,
 } from './history8a';
 import { HISTORY8A_KNOWLEDGE } from './history8aKnowledge';
+import { MATH8A_L1_CHAPTER_QUESTIONS } from './mathChaptersL1';
+import { MATH_PAPERS_META, MATH_V1_V10_OBJECTIVES } from './mathV1to10';
 import { PHYSICS8A_OBJECTIVES, PHYSICS8A_OCCLUSIONS } from './physics8a';
 import { PHYSICS8A_KNOWLEDGE } from './physics8aKnowledge';
-import { MATH_PAPERS_META, MATH_V1_V10_OBJECTIVES } from './mathV1to10';
 
 const BIO_STATION_ACCENTS = ['#0F766E', '#0D9488', '#059669', '#16A34A', '#047857'] as const;
 const GEO_STATION_ACCENTS = ['#0284C7', '#0369A1', '#0EA5E9', '#2563EB', '#0891B2', '#0F766E'] as const;
@@ -44,12 +55,54 @@ const HIST_STATION_ACCENTS = [
   '#78350F',
 ] as const;
 const PHYS_STATION_ACCENTS = ['#1E40AF', '#0369A1', '#0E7490', '#3730A3', '#1D4ED8', '#0F766E'] as const;
-const ENG_STATION_ACCENTS = ['#7C3AED', '#6D28D9', '#8B5CF6', '#9333EA', '#4F46E5'] as const;
-const CHN_STATION_ACCENTS = ['#B45309', '#D97706', '#EA580C'] as const;
-const MATH_STATION_ACCENTS = ['#1D4ED8', '#2563EB', '#3B82F6', '#4338CA', '#1E40AF'] as const;
+const ENG_STATION_ACCENTS = [
+  '#7C3AED',
+  '#6D28D9',
+  '#8B5CF6',
+  '#9333EA',
+  '#4F46E5',
+  '#6366F1',
+  '#7E22CE',
+  '#5B21B6',
+  '#4338CA',
+] as const;
+const CHN_STATION_ACCENTS = [
+  '#B45309',
+  '#D97706',
+  '#C2410C',
+  '#EA580C',
+  '#9A3412',
+  '#A16207',
+  '#B91C1C',
+  '#92400E',
+] as const;
+const MATH_STATION_ACCENTS = [
+  '#1D4ED8',
+  '#2563EB',
+  '#3B82F6',
+  '#4338CA',
+  '#1E40AF',
+  '#0284C7',
+  '#0369A1',
+  '#4F46E5',
+  '#3730A3',
+] as const;
 
 const CHEST_COINS = 15;
 const BOSS_QUESTION_TARGET = 6;
+const MAX_KP_LEVEL_QUESTIONS = 10;
+
+/**
+ * Parallel track entry nodes unlocked from day 1 alongside each subject's first node:
+ * - English grammar track (`eng-en-k01`) so students can drill grammar alongside vocabulary
+ * - Math Ch13-Ch18 L1 zero-foundation track (`math-l1-ch13-1`) for foundation building before V01-V10
+ * - Math Q18-Q25 solution decomposition track (`math-sol-cong-1`) for structured-problem mastery
+ */
+const PARALLEL_ENTRY_LEVEL_IDS = new Set<string>([
+  'eng-en-k01',
+  'math-l1-ch13-1',
+  'math-sol-cong-1',
+]);
 
 const SUBJECT_TO_BLOCK: Record<QuestSubjectTab, StudyBlockId> = {
   bio: 'block1_biogeo',
@@ -83,6 +136,41 @@ function questionDifficultyRank(q: DrillQuestion): number {
   if (q.level === 'L2') return 1;
   if (q.level === 'L3') return 3;
   return 1;
+}
+
+function estimateLessonMinutes(qCount: number, diagCount: number = 0, hasPhet: boolean = false): number {
+  return Math.max(
+    4,
+    Math.min(
+      8,
+      Math.round(qCount * 0.75 + (diagCount > 0 ? 1.5 : 1) + (hasPhet ? 1.5 : 0))
+    )
+  );
+}
+
+function splitBalancedTwo<T>(items: readonly T[]): [T[], T[]] {
+  const firstLen = Math.ceil(items.length / 2);
+  return [items.slice(0, firstLen), items.slice(firstLen)];
+}
+
+function splitIntoChunksBySizes<T>(items: readonly T[], sizes: readonly number[]): T[][] {
+  const chunks: T[][] = [];
+  let cursor = 0;
+  for (const size of sizes) {
+    if (cursor >= items.length) break;
+    chunks.push(items.slice(cursor, cursor + size));
+    cursor += size;
+  }
+  if (cursor < items.length) {
+    chunks.push(items.slice(cursor));
+  }
+  return chunks.filter((c) => c.length > 0);
+}
+
+function extractBracketTopic(prompt: string, fallback: string): string {
+  const match = prompt.match(/【[^·】]*·\s*([^】()（）]+)(?:[（(][^】]*[）)])?】/);
+  const topic = match?.[1]?.trim();
+  return topic && topic.length > 0 ? topic : fallback;
 }
 
 function buildChestsForStation(
@@ -179,8 +267,9 @@ function buildKnowledgeStations(
     const stationId = `${subject}-st-${stationOrder}`;
     const list = chapterKps.get(chapter) ?? [];
     const accent = accents[idx % accents.length] ?? '#0F766E';
+    const levels: LevelNode[] = [];
 
-    const levels: LevelNode[] = list.map((kp, i) => {
+    for (const kp of list) {
       const rawQs = questionsByKp.get(kp.id) ?? [];
       const sortedQs = [...rawQs].sort(
         (a, b) => questionDifficultyRank(a) - questionDifficultyRank(b)
@@ -193,40 +282,88 @@ function buildKnowledgeStations(
         }
       }
       const diagramIds = Array.from(diagSet);
-      const qCount = sortedQs.length;
-      const estMinutes = Math.max(
-        4,
-        Math.min(
-          8,
-          Math.round(
-            qCount * 0.75 +
-              (diagramIds.length > 0 ? 1.5 : 1) +
-              (kp.phetTaskId ? 1.5 : 0)
-          )
-        )
-      );
-
       const diagSuffix = diagramIds.length > 0 ? ` · ${diagramIds.length} 张识图` : '';
       const phetSuffix = kp.phetTaskId ? ' · 含PhET实验' : '';
+      const baseId = `${subject}-${kp.id.toLowerCase()}`;
 
-      return {
-        id: `${subject}-${kp.id.toLowerCase()}`,
-        subject,
-        stationId,
-        stationTitle: chapter,
-        indexInStation: i + 1,
-        globalIndex: 0,
-        title: kp.title,
-        subtitle: `${kp.section} · ${qCount} 题${diagSuffix}${phetSuffix}`,
-        estMinutes,
-        kind: 'lesson',
-        kpId: kp.id,
-        diagramIds: diagramIds.length > 0 ? diagramIds : undefined,
-        questionIds: sortedQs.map((q) => q.id),
-        physicsTaskId: kp.phetTaskId,
-        unitIndex: stationOrder,
-      };
-    });
+      if (sortedQs.length <= MAX_KP_LEVEL_QUESTIONS) {
+        levels.push({
+          id: baseId,
+          subject,
+          stationId,
+          stationTitle: chapter,
+          indexInStation: levels.length + 1,
+          globalIndex: 0,
+          title: kp.title,
+          subtitle: `${kp.section} · ${sortedQs.length} 题${diagSuffix}${phetSuffix}`,
+          estMinutes: estimateLessonMinutes(
+            sortedQs.length,
+            diagramIds.length,
+            Boolean(kp.phetTaskId)
+          ),
+          kind: 'lesson',
+          kpId: kp.id,
+          diagramIds: diagramIds.length > 0 ? diagramIds : undefined,
+          questionIds: sortedQs.map((q) => q.id),
+          physicsTaskId: kp.phetTaskId,
+          unitIndex: stationOrder,
+        });
+      } else {
+        // Keep all interactive core items (history_hunt + occlusion) on the canonical legacy level ID
+        const coreQs = sortedQs.filter(
+          (q) => q.kind === 'history_hunt' || q.kind === 'occlusion'
+        );
+        const regularQs = sortedQs.filter(
+          (q) => q.kind !== 'history_hunt' && q.kind !== 'occlusion'
+        );
+        const targetPart1 = Math.max(coreQs.length, Math.ceil(sortedQs.length / 2));
+        const regularForPart1 = Math.max(0, targetPart1 - coreQs.length);
+        const part1Qs = [...coreQs, ...regularQs.slice(0, regularForPart1)].sort(
+          (a, b) => questionDifficultyRank(a) - questionDifficultyRank(b)
+        );
+        const part2Qs = regularQs.slice(regularForPart1);
+
+        levels.push({
+          id: baseId,
+          subject,
+          stationId,
+          stationTitle: chapter,
+          indexInStation: levels.length + 1,
+          globalIndex: 0,
+          title: kp.title,
+          subtitle: `${kp.section}（核心精练）· ${part1Qs.length} 题${diagSuffix}${phetSuffix}`,
+          estMinutes: estimateLessonMinutes(
+            part1Qs.length,
+            diagramIds.length,
+            Boolean(kp.phetTaskId)
+          ),
+          kind: 'lesson',
+          kpId: kp.id,
+          diagramIds: diagramIds.length > 0 ? diagramIds : undefined,
+          questionIds: part1Qs.map((q) => q.id),
+          physicsTaskId: kp.phetTaskId,
+          unitIndex: stationOrder,
+        });
+
+        if (part2Qs.length > 0) {
+          levels.push({
+            id: `${baseId}-p2`,
+            subject,
+            stationId,
+            stationTitle: chapter,
+            indexInStation: levels.length + 1,
+            globalIndex: 0,
+            title: `${kp.title}（拔高进阶）`,
+            subtitle: `${kp.section}（综合拓展）· ${part2Qs.length} 题`,
+            estMinutes: estimateLessonMinutes(part2Qs.length),
+            kind: 'lesson',
+            kpId: kp.id,
+            questionIds: part2Qs.map((q) => q.id),
+            unitIndex: stationOrder,
+          });
+        }
+      }
+    }
 
     let bossLevel: LevelNode | undefined;
     if (levels.length >= 2) {
@@ -282,7 +419,7 @@ function buildEnglishStations(): StationGroup[] {
     wordsByWeek.get(w.weekLabel)!.push(w);
   }
 
-  return weekOrder.map((weekLabel, wIdx) => {
+  const vocabStations: StationGroup[] = weekOrder.map((weekLabel, wIdx) => {
     const stationOrder = wIdx + 1;
     const stationId = `eng-st-${stationOrder}`;
     const words = wordsByWeek.get(weekLabel) ?? [];
@@ -391,158 +528,492 @@ function buildEnglishStations(): StationGroup[] {
       bossLevel,
     };
   });
+
+  // Stations 6-9: Grammar, Collocation/Word-form, Cloze & Dialogue, Micro-Reading (220 questions)
+  const grammarQsByKp = new Map<string, DrillQuestion[]>();
+  for (const q of ENGLISH8A_GRAMMAR_QUESTIONS) {
+    if (!q.kpId) continue;
+    const arr = grammarQsByKp.get(q.kpId) ?? [];
+    arr.push(q);
+    grammarQsByKp.set(q.kpId, arr);
+  }
+
+  const grammarStations: StationGroup[] = [];
+  const sortedEngKps = [...ENGLISH8A_KNOWLEDGE_POINTS].sort((a, b) => a.order - b.order);
+
+  // Station 6: Grammar & Core Sentence Patterns (EN-K01..EN-K08, 70 questions)
+  {
+    const stationOrder = vocabStations.length + 1;
+    const stationId = `eng-st-${stationOrder}`;
+    const stationTitle = '语法与核心句型';
+    const accent = ENG_STATION_ACCENTS[(stationOrder - 1) % ENG_STATION_ACCENTS.length] ?? '#6366F1';
+    const st6Kps = sortedEngKps.filter((kp) => kp.chapter === stationTitle);
+    const levels: LevelNode[] = [];
+
+    for (const kp of st6Kps) {
+      const qs = grammarQsByKp.get(kp.id) ?? [];
+      const baseId = `eng-${kp.id.toLowerCase()}`;
+      if (qs.length <= 8) {
+        levels.push({
+          id: baseId,
+          subject: 'english',
+          stationId,
+          stationTitle,
+          indexInStation: levels.length + 1,
+          globalIndex: 0,
+          title: kp.title,
+          subtitle: `${kp.section} · ${qs.length} 题`,
+          estMinutes: estimateLessonMinutes(qs.length),
+          kind: 'lesson',
+          kpId: kp.id,
+          questionIds: qs.map((q) => q.id),
+          unitIndex: stationOrder,
+        });
+      } else {
+        const [part1, part2] = splitBalancedTwo(qs);
+        levels.push({
+          id: baseId,
+          subject: 'english',
+          stationId,
+          stationTitle,
+          indexInStation: levels.length + 1,
+          globalIndex: 0,
+          title: `${kp.title}（基础）`,
+          subtitle: `${kp.section} · ${part1.length} 题`,
+          estMinutes: estimateLessonMinutes(part1.length),
+          kind: 'lesson',
+          kpId: kp.id,
+          questionIds: part1.map((q) => q.id),
+          unitIndex: stationOrder,
+        });
+        if (part2.length > 0) {
+          levels.push({
+            id: `${baseId}-p2`,
+            subject: 'english',
+            stationId,
+            stationTitle,
+            indexInStation: levels.length + 1,
+            globalIndex: 0,
+            title: `${kp.title}（进阶）`,
+            subtitle: `${kp.section} · ${part2.length} 题`,
+            estMinutes: estimateLessonMinutes(part2.length),
+            kind: 'lesson',
+            kpId: kp.id,
+            questionIds: part2.map((q) => q.id),
+            unitIndex: stationOrder,
+          });
+        }
+      }
+    }
+
+    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
+    const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
+    grammarStations.push({
+      id: stationId,
+      subject: 'english',
+      order: stationOrder,
+      title: `第 ${stationOrder} 站 · 八上核心语法与句型`,
+      subtitle: `${levels.length} 个微关 · 共 ${totalQs} 题`,
+      accent,
+      levels,
+      chests: buildChestsForStation('english', stationId, levels),
+      bossLevel: {
+        id: `${stationId}-boss`,
+        subject: 'english',
+        stationId,
+        stationTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: '核心语法句型 · 守关 Boss',
+        subtitle: `U1–U10 语法综合挑战 · ${bossQIds.length} 题`,
+        estMinutes: 6,
+        kind: 'boss',
+        questionIds: bossQIds,
+        unitIndex: stationOrder,
+      },
+    });
+  }
+
+  // Station 7: Collocations & Word-Form Fill (EN-K09, 50 questions: 25 fill + 25 mc)
+  {
+    const stationOrder = vocabStations.length + 2;
+    const stationId = `eng-st-${stationOrder}`;
+    const stationTitle = '短语搭配与词形填空';
+    const accent = ENG_STATION_ACCENTS[(stationOrder - 1) % ENG_STATION_ACCENTS.length] ?? '#7E22CE';
+    const k09Qs = grammarQsByKp.get('EN-K09') ?? [];
+    const fillQs = k09Qs.filter((q) => q.kind === 'fill');
+    const mcQs = k09Qs.filter((q) => q.kind !== 'fill');
+    const levels: LevelNode[] = [];
+
+    const fillChunks = splitIntoChunksBySizes(fillQs, [6, 6, 6, 7]);
+    fillChunks.forEach((chunk, idx) => {
+      levels.push({
+        id: `eng-en-k09-f${idx + 1}`,
+        subject: 'english',
+        stationId,
+        stationTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: `词形变换填空 · 第 ${idx + 1} 组`,
+        subtitle: `所给词适当形式填空 · ${chunk.length} 题`,
+        estMinutes: estimateLessonMinutes(chunk.length),
+        kind: 'lesson',
+        kpId: 'EN-K09',
+        questionIds: chunk.map((q) => q.id),
+        unitIndex: stationOrder,
+      });
+    });
+
+    const mcChunks = splitIntoChunksBySizes(mcQs, [6, 6, 6, 7]);
+    mcChunks.forEach((chunk, idx) => {
+      levels.push({
+        id: `eng-en-k09-c${idx + 1}`,
+        subject: 'english',
+        stationId,
+        stationTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: `八上高频短语搭配 · 第 ${idx + 1} 组`,
+        subtitle: `语境固定短语与易混辨析 · ${chunk.length} 题`,
+        estMinutes: estimateLessonMinutes(chunk.length),
+        kind: 'lesson',
+        kpId: 'EN-K09',
+        questionIds: chunk.map((q) => q.id),
+        unitIndex: stationOrder,
+      });
+    });
+
+    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
+    const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
+    grammarStations.push({
+      id: stationId,
+      subject: 'english',
+      order: stationOrder,
+      title: `第 ${stationOrder} 站 · 短语搭配与词形填空`,
+      subtitle: `${levels.length} 个微关 · 共 ${totalQs} 题`,
+      accent,
+      levels,
+      chests: buildChestsForStation('english', stationId, levels),
+      bossLevel: {
+        id: `${stationId}-boss`,
+        subject: 'english',
+        stationId,
+        stationTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: '短语与词形 · 守关 Boss',
+        subtitle: `词形填空 + 短语辨析混测 · ${bossQIds.length} 题`,
+        estMinutes: 6,
+        kind: 'boss',
+        questionIds: bossQIds,
+        unitIndex: stationOrder,
+      },
+    });
+  }
+
+  // Station 8: Cloze & Situational Dialogue (EN-K10 25 + EN-K11 25 = 50 questions)
+  {
+    const stationOrder = vocabStations.length + 3;
+    const stationId = `eng-st-${stationOrder}`;
+    const stationTitle = '完形填空与补全对话';
+    const accent = ENG_STATION_ACCENTS[(stationOrder - 1) % ENG_STATION_ACCENTS.length] ?? '#5B21B6';
+    const clozeQs = grammarQsByKp.get('EN-K10') ?? [];
+    const dialogueQs = grammarQsByKp.get('EN-K11') ?? [];
+    const levels: LevelNode[] = [];
+
+    for (let i = 0; i < clozeQs.length; i += 5) {
+      const chunk = clozeQs.slice(i, i + 5);
+      const passageNo = Math.floor(i / 5) + 1;
+      const topic = extractBracketTopic(chunk[0]?.prompt ?? '', `第 ${passageNo} 篇`);
+      levels.push({
+        id: `eng-en-k10-p${passageNo}`,
+        subject: 'english',
+        stationId,
+        stationTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: `微完形 · ${topic}`,
+        subtitle: `上下文语篇线索连贯选词 · ${chunk.length} 题`,
+        estMinutes: estimateLessonMinutes(chunk.length),
+        kind: 'lesson',
+        kpId: 'EN-K10',
+        questionIds: chunk.map((q) => q.id),
+        unitIndex: stationOrder,
+      });
+    }
+
+    for (let i = 0; i < dialogueQs.length; i += 5) {
+      const chunk = dialogueQs.slice(i, i + 5);
+      const groupNo = Math.floor(i / 5) + 1;
+      levels.push({
+        id: `eng-en-k11-p${groupNo}`,
+        subject: 'english',
+        stationId,
+        stationTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: `补全对话 · 第 ${groupNo} 组`,
+        subtitle: `高频交际套路与礼貌应答 · ${chunk.length} 题`,
+        estMinutes: estimateLessonMinutes(chunk.length),
+        kind: 'lesson',
+        kpId: 'EN-K11',
+        questionIds: chunk.map((q) => q.id),
+        unitIndex: stationOrder,
+      });
+    }
+
+    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
+    const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
+    grammarStations.push({
+      id: stationId,
+      subject: 'english',
+      order: stationOrder,
+      title: `第 ${stationOrder} 站 · 完形填空与补全对话`,
+      subtitle: `${levels.length} 个微关 · 共 ${totalQs} 题`,
+      accent,
+      levels,
+      chests: buildChestsForStation('english', stationId, levels),
+      bossLevel: {
+        id: `${stationId}-boss`,
+        subject: 'english',
+        stationId,
+        stationTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: '完形与对话 · 守关 Boss',
+        subtitle: `语篇逻辑与交际应答综合 · ${bossQIds.length} 题`,
+        estMinutes: 6,
+        kind: 'boss',
+        questionIds: bossQIds,
+        unitIndex: stationOrder,
+      },
+    });
+  }
+
+  // Station 9: Micro-Reading Comprehension (EN-K12, 10 passages x 5 = 50 questions)
+  {
+    const stationOrder = vocabStations.length + 4;
+    const stationId = `eng-st-${stationOrder}`;
+    const stationTitle = '微语段阅读理解';
+    const accent = ENG_STATION_ACCENTS[(stationOrder - 1) % ENG_STATION_ACCENTS.length] ?? '#4338CA';
+    const readingQs = grammarQsByKp.get('EN-K12') ?? [];
+    const levels: LevelNode[] = [];
+
+    for (let i = 0; i < readingQs.length; i += 5) {
+      const chunk = readingQs.slice(i, i + 5);
+      const passageNo = Math.floor(i / 5) + 1;
+      const topic = extractBracketTopic(chunk[0]?.prompt ?? '', `第 ${passageNo} 篇`);
+      levels.push({
+        id: `eng-en-k12-p${passageNo}`,
+        subject: 'english',
+        stationId,
+        stationTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: `微阅读 · ${topic}`,
+        subtitle: `细节定位 / 词义猜测 / 推理主旨 · ${chunk.length} 题`,
+        estMinutes: estimateLessonMinutes(chunk.length),
+        kind: 'lesson',
+        kpId: 'EN-K12',
+        questionIds: chunk.map((q) => q.id),
+        unitIndex: stationOrder,
+      });
+    }
+
+    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
+    const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
+    grammarStations.push({
+      id: stationId,
+      subject: 'english',
+      order: stationOrder,
+      title: `第 ${stationOrder} 站 · 微语段阅读理解`,
+      subtitle: `${levels.length} 篇主题短文 · 共 ${totalQs} 题`,
+      accent,
+      levels,
+      chests: buildChestsForStation('english', stationId, levels),
+      bossLevel: {
+        id: `${stationId}-boss`,
+        subject: 'english',
+        stationId,
+        stationTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: '微语段阅读 · 守关 Boss',
+        subtitle: `跨篇阅读推理综合抽测 · ${bossQIds.length} 题`,
+        estMinutes: 6,
+        kind: 'boss',
+        questionIds: bossQIds,
+        unitIndex: stationOrder,
+      },
+    });
+  }
+
+  return [...vocabStations, ...grammarStations];
 }
 
 function buildChineseStations(): StationGroup[] {
-  // Station 1: Unit 3 poems & prose (YW-POEM-01..10)
-  const unit3Poems = CHINESE8A_POETRY_CARDS.slice(0, 10);
-  // Station 2: Unit 6 poems, ci & Mencius (YW-POEM-11..16)
-  const unit6Poems = CHINESE8A_POETRY_CARDS.slice(10);
+  const allChineseQs: DrillQuestion[] = [...CHINESE8A_POETRY_CARDS, ...CHINESE8A_OBJECTIVES];
+  const qsByKp = new Map<string, DrillQuestion[]>();
+  for (const q of allChineseQs) {
+    if (!q.kpId) continue;
+    const arr = qsByKp.get(q.kpId) ?? [];
+    arr.push(q);
+    qsByKp.set(q.kpId, arr);
+  }
 
-  const st1Id = 'ch-st-1';
-  const st1Title = '第 1 站 · 第三单元 唐诗与文言名句';
-  const st1Levels: LevelNode[] = unit3Poems.map((p, idx) => ({
-    id: `ch-poem-${String(idx + 1).padStart(2, '0')}`,
-    subject: 'chinese',
-    stationId: st1Id,
-    stationTitle: '第三单元 · 唐诗与文言名句',
-    indexInStation: idx + 1,
-    globalIndex: 0,
-    title: `《${p.workTitle}》· ${p.tag.replace(/^《[^》]+》/, '').trim() || '默写'}`,
-    subtitle: `${p.author} · 易错偏旁 ${p.radicalAlerts.length} 处`,
-    estMinutes: 5,
-    kind: 'lesson',
-    questionIds: [p.id],
-    unitIndex: 1,
-  }));
-  const st1BossQIds = pickInterleavedBossQuestions(
-    [st1Levels[0]!, st1Levels[2]!, st1Levels[3]!, st1Levels[5]!, st1Levels[7]!, st1Levels[9]!],
-    6,
-    false
-  );
-  const st1Boss: LevelNode = {
-    id: `${st1Id}-boss`,
-    subject: 'chinese',
-    stationId: st1Id,
-    stationTitle: '第三单元 · 唐诗与文言名句',
-    indexInStation: st1Levels.length + 1,
-    globalIndex: 0,
-    title: '第三单元古诗文 · 守关 Boss',
-    subtitle: `高危易错名句抽测 · ${st1BossQIds.length} 句`,
-    estMinutes: 6,
-    kind: 'boss',
-    questionIds: st1BossQIds,
-    unitIndex: 1,
-  };
+  const sortedKps = [...CHINESE8A_KNOWLEDGE_POINTS].sort((a, b) => a.order - b.order);
+  const chapterOrder: string[] = [];
+  const chapterKps = new Map<string, typeof sortedKps>();
+  for (const kp of sortedKps) {
+    if (!chapterKps.has(kp.chapter)) {
+      chapterOrder.push(kp.chapter);
+      chapterKps.set(kp.chapter, []);
+    }
+    chapterKps.get(kp.chapter)!.push(kp);
+  }
 
-  const st2Id = 'ch-st-2';
-  const st2Title = '第 2 站 · 第六单元 古诗词与孟子';
-  const st2Levels: LevelNode[] = unit6Poems.map((p, idx) => ({
-    id: `ch-poem-${String(idx + 11).padStart(2, '0')}`,
-    subject: 'chinese',
-    stationId: st2Id,
-    stationTitle: '第六单元 · 古诗词与孟子',
-    indexInStation: idx + 1,
-    globalIndex: 0,
-    title: `《${p.workTitle}》· ${p.tag.replace(/^《[^》]+》/, '').trim() || '默写'}`,
-    subtitle: `${p.author} · 易错偏旁 ${p.radicalAlerts.length} 处`,
-    estMinutes: 5,
-    kind: 'lesson',
-    questionIds: [p.id],
-    unitIndex: 2,
-  }));
-  const st2BossQIds = st2Levels.map((l) => l.questionIds[0]!);
-  const st2Boss: LevelNode = {
-    id: `${st2Id}-boss`,
-    subject: 'chinese',
-    stationId: st2Id,
-    stationTitle: '第六单元 · 古诗词与孟子',
-    indexInStation: st2Levels.length + 1,
-    globalIndex: 0,
-    title: '第六单元古诗文 · 守关 Boss',
-    subtitle: `全篇名句通关抽测 · ${st2BossQIds.length} 句`,
-    estMinutes: 6,
-    kind: 'boss',
-    questionIds: st2BossQIds,
-    unitIndex: 2,
-  };
+  return chapterOrder.map((chapter, idx) => {
+    const stationOrder = idx + 1;
+    const stationId = `ch-st-${stationOrder}`;
+    const list = chapterKps.get(chapter) ?? [];
+    const accent = CHN_STATION_ACCENTS[idx % CHN_STATION_ACCENTS.length] ?? '#B45309';
+    const cleanStationName = chapter.replace(/^第\s*\d+\s*站\s*·\s*/, '').trim() || chapter;
+    const levels: LevelNode[] = [];
 
-  const st3Id = 'ch-st-3';
-  const st3Title = '第 3 站 · 字形实词与《红星照耀中国》';
-  const objMeta = [
-    { title: '偏旁辨形与多音字排雷', subtitle: '《黄鹤楼》《三峡》《野望》高频字形 · 5 题' },
-    { title: '标点规则与第三单元实词', subtitle: '选择问句 + 盖/但/奔/阙/轩邈 · 5 题' },
-    { title: '第六单元实词与《红星》人物（上）', subtitle: '《愚公》《孟子》+ 斯诺/贺龙/周恩来 · 5 题' },
-    { title: '《红星》人物（下）与文学常识', subtitle: '彭德怀/毛泽东/红小鬼 + 结尾段公式 · 5 题' },
-  ] as const;
-  const st3Levels: LevelNode[] = objMeta.map((meta, idx) => {
-    const chunk = CHINESE8A_OBJECTIVES.slice(idx * 5, idx * 5 + 5);
-    return {
-      id: `ch-obj-${String(idx + 1).padStart(2, '0')}`,
+    for (const kp of list) {
+      const rawQs = qsByKp.get(kp.id) ?? [];
+      if (rawQs.length === 0) continue;
+
+      const poems = rawQs.filter((q) => q.kind === 'poetry_self_check');
+      const objs = rawQs
+        .filter((q) => q.kind !== 'poetry_self_check')
+        .sort((a, b) => questionDifficultyRank(a) - questionDifficultyRank(b));
+      const baseId = `ch-${kp.id.toLowerCase()}`;
+
+      // Stations 4 & 5 (poem-heavy KPs): group poetry handwriting cards together (4-7 lines/level)
+      // and group objective appreciation questions together (4-6 Qs/level) — zero 1-line hollow levels!
+      if (poems.length >= 3 && objs.length >= 3) {
+        levels.push({
+          id: `${baseId}-poem`,
+          subject: 'chinese',
+          stationId,
+          stationTitle: cleanStationName,
+          indexInStation: levels.length + 1,
+          globalIndex: 0,
+          title: `${kp.title} · 名句默写`,
+          subtitle: `${kp.section} · ${poems.length} 句手写自查`,
+          estMinutes: estimateLessonMinutes(poems.length),
+          kind: 'lesson',
+          kpId: kp.id,
+          questionIds: poems.map((q) => q.id),
+          unitIndex: stationOrder,
+        });
+        levels.push({
+          id: `${baseId}-app`,
+          subject: 'chinese',
+          stationId,
+          stationTitle: cleanStationName,
+          indexInStation: levels.length + 1,
+          globalIndex: 0,
+          title: `${kp.title} · 鉴赏辨析`,
+          subtitle: `${kp.section} · ${objs.length} 道客观题`,
+          estMinutes: estimateLessonMinutes(objs.length),
+          kind: 'lesson',
+          kpId: kp.id,
+          questionIds: objs.map((q) => q.id),
+          unitIndex: stationOrder,
+        });
+        continue;
+      }
+
+      // Classical prose, language foundation, classics & reading KPs:
+      // keep MC items first so knowledge card learn flow triggers cleanly, with any prose quote appended.
+      const combined = [...objs, ...poems];
+      if (combined.length <= 8) {
+        const poemSuffix = poems.length > 0 ? `（含 ${poems.length} 句默写）` : '';
+        levels.push({
+          id: baseId,
+          subject: 'chinese',
+          stationId,
+          stationTitle: cleanStationName,
+          indexInStation: levels.length + 1,
+          globalIndex: 0,
+          title: kp.title,
+          subtitle: `${kp.section} · ${combined.length} 题${poemSuffix}`,
+          estMinutes: estimateLessonMinutes(combined.length),
+          kind: 'lesson',
+          kpId: kp.id,
+          questionIds: combined.map((q) => q.id),
+          unitIndex: stationOrder,
+        });
+      } else {
+        const [part1, part2] = splitBalancedTwo(combined);
+        levels.push({
+          id: baseId,
+          subject: 'chinese',
+          stationId,
+          stationTitle: cleanStationName,
+          indexInStation: levels.length + 1,
+          globalIndex: 0,
+          title: `${kp.title}（基础精练）`,
+          subtitle: `${kp.section} · ${part1.length} 题`,
+          estMinutes: estimateLessonMinutes(part1.length),
+          kind: 'lesson',
+          kpId: kp.id,
+          questionIds: part1.map((q) => q.id),
+          unitIndex: stationOrder,
+        });
+        if (part2.length > 0) {
+          const p2Poems = part2.filter((q) => q.kind === 'poetry_self_check').length;
+          const poemSuffix = p2Poems > 0 ? `（含 ${p2Poems} 句默写）` : '';
+          levels.push({
+            id: `${baseId}-p2`,
+            subject: 'chinese',
+            stationId,
+            stationTitle: cleanStationName,
+            indexInStation: levels.length + 1,
+            globalIndex: 0,
+            title: `${kp.title}（拔高综合）`,
+            subtitle: `${kp.section} · ${part2.length} 题${poemSuffix}`,
+            estMinutes: estimateLessonMinutes(part2.length),
+            kind: 'lesson',
+            kpId: kp.id,
+            questionIds: part2.map((q) => q.id),
+            unitIndex: stationOrder,
+          });
+        }
+      }
+    }
+
+    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
+    const bossLevel: LevelNode = {
+      id: `${stationId}-boss`,
       subject: 'chinese',
-      stationId: st3Id,
-      stationTitle: '字形实词与《红星照耀中国》',
-      indexInStation: idx + 1,
+      stationId,
+      stationTitle: cleanStationName,
+      indexInStation: levels.length + 1,
       globalIndex: 0,
-      title: meta.title,
-      subtitle: meta.subtitle,
-      estMinutes: 5,
-      kind: 'lesson',
-      questionIds: chunk.map((q) => q.id),
-      unitIndex: 3,
+      title: `${cleanStationName} · 守关 Boss`,
+      subtitle: `本站高频易错综合抽测 · ${bossQIds.length} 题`,
+      estMinutes: 6,
+      kind: 'boss',
+      questionIds: bossQIds,
+      unitIndex: stationOrder,
+    };
+
+    const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
+    return {
+      id: stationId,
+      subject: 'chinese',
+      order: stationOrder,
+      title: `第 ${stationOrder} 站 · ${cleanStationName}`,
+      subtitle: `${levels.length} 个微关 · ${list.length} 张知识卡 · 共 ${totalQs} 题`,
+      accent,
+      levels,
+      chests: buildChestsForStation('chinese', stationId, levels),
+      bossLevel,
     };
   });
-  const st3BossQIds = pickInterleavedBossQuestions(st3Levels, BOSS_QUESTION_TARGET, false);
-  const st3Boss: LevelNode = {
-    id: `${st3Id}-boss`,
-    subject: 'chinese',
-    stationId: st3Id,
-    stationTitle: '字形实词与《红星照耀中国》',
-    indexInStation: st3Levels.length + 1,
-    globalIndex: 0,
-    title: '语文客观防坑 · 守关 Boss',
-    subtitle: `字形 + 文言实词 + 名著混测 · ${st3BossQIds.length} 题`,
-    estMinutes: 6,
-    kind: 'boss',
-    questionIds: st3BossQIds,
-    unitIndex: 3,
-  };
-
-  return [
-    {
-      id: st1Id,
-      subject: 'chinese',
-      order: 1,
-      title: st1Title,
-      subtitle: `${st1Levels.length} 首名篇手写自查`,
-      accent: CHN_STATION_ACCENTS[0],
-      levels: st1Levels,
-      chests: buildChestsForStation('chinese', st1Id, st1Levels),
-      bossLevel: st1Boss,
-    },
-    {
-      id: st2Id,
-      subject: 'chinese',
-      order: 2,
-      title: st2Title,
-      subtitle: `${st2Levels.length} 首名篇手写自查`,
-      accent: CHN_STATION_ACCENTS[1],
-      levels: st2Levels,
-      chests: buildChestsForStation('chinese', st2Id, st2Levels),
-      bossLevel: st2Boss,
-    },
-    {
-      id: st3Id,
-      subject: 'chinese',
-      order: 3,
-      title: st3Title,
-      subtitle: `${st3Levels.length} 个微关 · 共 ${CHINESE8A_OBJECTIVES.length} 题`,
-      accent: CHN_STATION_ACCENTS[2],
-      levels: st3Levels,
-      chests: buildChestsForStation('chinese', st3Id, st3Levels),
-      bossLevel: st3Boss,
-    },
-  ];
 }
 
 function buildMathStations(): StationGroup[] {
@@ -646,6 +1117,213 @@ function buildMathStations(): StationGroup[] {
       bossLevel,
     });
   }
+
+  // Parallel Tracks: Stations 6-7 (Ch13-Ch18 L1 Foundation) & Stations 8-9 (Q18-Q25 Solution Decomposition)
+  const mathL1ByChapter = new Map<string, DrillQuestion[]>();
+  for (const q of MATH8A_L1_CHAPTER_QUESTIONS) {
+    const arr = mathL1ByChapter.get(q.chapter) ?? [];
+    arr.push(q);
+    mathL1ByChapter.set(q.chapter, arr);
+  }
+
+  const extraStationSpecs: ReadonlyArray<{
+    order: number;
+    shortTitle: string;
+    bossTitle: string;
+    bossSubtitlePrefix: string;
+    chapters: ReadonlyArray<{
+      chapter: string;
+      idPrefix: string;
+      part1Label: string;
+      part2Label: string;
+      splitAt?: number;
+    }>;
+  }> = [
+    {
+      order: 6,
+      shortTitle: 'Ch13–Ch15 · 几何 L1 零基础扫盲',
+      bossTitle: '几何 L1 扫盲 · 守关 Boss',
+      bossSubtitlePrefix: '三角形与轴对称基础复检',
+      chapters: [
+        {
+          chapter: 'Ch13 · 三角形基础扫盲',
+          idPrefix: 'math-l1-ch13',
+          part1Label: 'Ch13 三角形 · 三边与三线基础',
+          part2Label: 'Ch13 三角形 · 内外角计算扫盲',
+          splitAt: 8,
+        },
+        {
+          chapter: 'Ch14 · 全等三角形基础扫盲',
+          idPrefix: 'math-l1-ch14',
+          part1Label: 'Ch14 全等三角形 · 概念与五判定（上）',
+          part2Label: 'Ch14 全等三角形 · 判定与角平分线（下）',
+          splitAt: 8,
+        },
+        {
+          chapter: 'Ch15 · 轴对称与等腰三角形扫盲',
+          idPrefix: 'math-l1-ch15',
+          part1Label: 'Ch15 轴对称 · 对称坐标与垂平线',
+          part2Label: 'Ch15 轴对称 · 等腰等边与30°角',
+          splitAt: 7,
+        },
+      ],
+    },
+    {
+      order: 7,
+      shortTitle: 'Ch16–Ch18 · 代数 L1 零基础扫盲',
+      bossTitle: '代数 L1 扫盲 · 守关 Boss',
+      bossSubtitlePrefix: '整式、因式与分式基础复检',
+      chapters: [
+        {
+          chapter: 'Ch16 · 整式乘法与公式扫盲',
+          idPrefix: 'math-l1-ch16',
+          part1Label: 'Ch16 整式乘法 · 幂运算与多项式乘',
+          part2Label: 'Ch16 整式乘法 · 平方差与完全平方',
+          splitAt: 8,
+        },
+        {
+          chapter: 'Ch17 · 因式分解基础扫盲',
+          idPrefix: 'math-l1-ch17',
+          part1Label: 'Ch17 因式分解 · 概念与提公因式',
+          part2Label: 'Ch17 因式分解 · 公式法分解扫盲',
+          splitAt: 8,
+        },
+        {
+          chapter: 'Ch18 · 分式基础扫盲',
+          idPrefix: 'math-l1-ch18',
+          part1Label: 'Ch18 分式 · 概念、有意义与约分',
+          part2Label: 'Ch18 分式 · 乘除加减与负指数',
+          splitAt: 8,
+        },
+      ],
+    },
+    {
+      order: 8,
+      shortTitle: 'Q18–Q25 · 几何与整式解答拆解',
+      bossTitle: '几何整式解答 · 守关 Boss',
+      bossSubtitlePrefix: '证明模型、将军饮马与化简综合',
+      chapters: [
+        {
+          chapter: '解答拆解 · 全等几何证明与辅助线',
+          idPrefix: 'math-sol-cong',
+          part1Label: '解答拆解 · 全等隐含条件与经典模型',
+          part2Label: '解答拆解 · 全等辅助线与导角计算',
+        },
+        {
+          chapter: '解答拆解 · 轴对称与将军饮马最值',
+          idPrefix: 'math-sol-sym',
+          part1Label: '解答拆解 · 将军饮马与分类讨论',
+          part2Label: '解答拆解 · 折叠导角与30°角连锁',
+        },
+        {
+          chapter: '解答拆解 · 整式化简求值与因式应用',
+          idPrefix: 'math-sol-poly',
+          part1Label: '解答拆解 · 整式去括号与分组分解',
+          part2Label: '解答拆解 · 整体代换与知二求二',
+        },
+      ],
+    },
+    {
+      order: 9,
+      shortTitle: 'Q18–Q25 · 分式与方程解答拆解',
+      bossTitle: '分式方程解答 · 守关 Boss',
+      bossSubtitlePrefix: '化简避增根与工程行程应用综合',
+      chapters: [
+        {
+          chapter: '解答拆解 · 分式化简求值与避增根',
+          idPrefix: 'math-sol-feval',
+          part1Label: '解答拆解 · 分式通分约分与禁忌值',
+          part2Label: '解答拆解 · 混合化简与规范代值',
+        },
+        {
+          chapter: '解答拆解 · 分式方程去分母与验增根',
+          idPrefix: 'math-sol-feq',
+          part1Label: '解答拆解 · 去分母排雷与含参讨论',
+          part2Label: '解答拆解 · 分式方程精准求解验根',
+        },
+        {
+          chapter: '解答拆解 · 工程与行程分式方程应用',
+          idPrefix: 'math-sol-fapp',
+          part1Label: '解答拆解 · 工程与行程列方程建模',
+          part2Label: '解答拆解 · 顺逆水与提效双检验求解',
+        },
+      ],
+    },
+  ];
+
+  for (const spec of extraStationSpecs) {
+    const stationId = `math-st-${spec.order}`;
+    const accent = MATH_STATION_ACCENTS[(spec.order - 1) % MATH_STATION_ACCENTS.length] ?? '#0284C7';
+    const levels: LevelNode[] = [];
+
+    for (const ch of spec.chapters) {
+      const chQs = mathL1ByChapter.get(ch.chapter) ?? [];
+      if (chQs.length === 0) continue;
+      const cut = ch.splitAt ?? Math.ceil(chQs.length / 2);
+      const part1 = chQs.slice(0, cut);
+      const part2 = chQs.slice(cut);
+
+      levels.push({
+        id: `${ch.idPrefix}-1`,
+        subject: 'math',
+        stationId,
+        stationTitle: spec.shortTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: ch.part1Label,
+        subtitle: `${ch.chapter} · ${part1.length} 题（草稿纸演算）`,
+        estMinutes: estimateLessonMinutes(part1.length),
+        kind: 'lesson',
+        questionIds: part1.map((q) => q.id),
+        unitIndex: spec.order,
+      });
+
+      if (part2.length > 0) {
+        levels.push({
+          id: `${ch.idPrefix}-2`,
+          subject: 'math',
+          stationId,
+          stationTitle: spec.shortTitle,
+          indexInStation: levels.length + 1,
+          globalIndex: 0,
+          title: ch.part2Label,
+          subtitle: `${ch.chapter} · ${part2.length} 题（草稿纸演算）`,
+          estMinutes: estimateLessonMinutes(part2.length),
+          kind: 'lesson',
+          questionIds: part2.map((q) => q.id),
+          unitIndex: spec.order,
+        });
+      }
+    }
+
+    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
+    const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
+    stations.push({
+      id: stationId,
+      subject: 'math',
+      order: spec.order,
+      title: `第 ${spec.order} 站 · ${spec.shortTitle}`,
+      subtitle: `${levels.length} 个微关 · 共 ${totalQs} 题（可与模拟卷并行攻克）`,
+      accent,
+      levels,
+      chests: buildChestsForStation('math', stationId, levels),
+      bossLevel: {
+        id: `${stationId}-boss`,
+        subject: 'math',
+        stationId,
+        stationTitle: spec.shortTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: spec.bossTitle,
+        subtitle: `${spec.bossSubtitlePrefix} · ${bossQIds.length} 题`,
+        estMinutes: 8,
+        kind: 'boss',
+        questionIds: bossQIds,
+        unitIndex: spec.order,
+      },
+    });
+  }
+
   return stations;
 }
 
@@ -653,19 +1331,24 @@ const RAW_STATIONS: StationGroup[] = [
   ...buildKnowledgeStations(
     'bio',
     BIO8A_KNOWLEDGE,
-    [...BIO8A_OCCLUSIONS, ...BIO8A_OBJECTIVES],
+    [...BIO8A_OCCLUSIONS, ...BIO8A_OBJECTIVES, ...BIO8A_EXTRA_QUESTIONS],
     BIO_STATION_ACCENTS
   ),
   ...buildKnowledgeStations(
     'geo',
     GEO8A_KNOWLEDGE,
-    [...GEO8A_OCCLUSIONS, ...GEO8A_OBJECTIVES],
+    [...GEO8A_OCCLUSIONS, ...GEO8A_OBJECTIVES, ...GEO8A_EXTRA_QUESTIONS],
     GEO_STATION_ACCENTS
   ),
   ...buildKnowledgeStations(
     'history',
     HISTORY8A_KNOWLEDGE,
-    [...HISTORY8A_ALL_HUNTS, ...HISTORY8A_OCCLUSIONS, ...HISTORY8A_OBJECTIVES],
+    [
+      ...HISTORY8A_ALL_HUNTS,
+      ...HISTORY8A_OCCLUSIONS,
+      ...HISTORY8A_OBJECTIVES,
+      ...HISTORY8A_EXTRA_QUESTIONS,
+    ],
     HIST_STATION_ACCENTS
   ),
   ...buildKnowledgeStations(
@@ -728,7 +1411,7 @@ function isLevelCleared(levelId: string, state: AppStateV1): boolean {
 
 /**
  * Determine whether a level (standard or Boss) is unlocked for the student:
- * - First standard level of every subject is always unlocked.
+ * - First standard level of every subject (and parallel curriculum track entries) is always unlocked.
  * - Any already-cleared level remains unlocked.
  * - `settings.freeJumpUnlocked === true` unlocks everything immediately.
  * - Standard levels unlock once the immediately preceding standard level in the same subject is cleared.
@@ -746,6 +1429,8 @@ export function isLevelUnlocked(levelId: string, state: AppStateV1): boolean {
     return station.levels.every((lvl) => isLevelCleared(lvl.id, state));
   }
 
+  if (PARALLEL_ENTRY_LEVEL_IDS.has(levelId)) return true;
+
   const subjectLevels = STANDARD_BY_SUBJECT[node.subject];
   const idx = subjectLevels.findIndex((lvl) => lvl.id === levelId);
   if (idx <= 0) return true;
@@ -755,7 +1440,15 @@ export function isLevelUnlocked(levelId: string, state: AppStateV1): boolean {
 
 /** Recommend the next best level in a subject: first uncleared lesson/boss, else lowest-star level for polish. */
 export function getRecommendedNextLevel(state: AppStateV1, subject: QuestSubjectTab): LevelNode {
-  const stations = getStationsBySubject(subject);
+  const rawStations = getStationsBySubject(subject);
+  const stations =
+    subject === 'math' && state.subjectTier?.math === 'L1'
+      ? [
+          ...rawStations.filter((st) => st.id === 'math-st-6' || st.id === 'math-st-7'),
+          ...rawStations.filter((st) => st.id !== 'math-st-6' && st.id !== 'math-st-7'),
+        ]
+      : rawStations;
+
   for (const st of stations) {
     for (const lvl of st.levels) {
       if (!isLevelCleared(lvl.id, state)) {

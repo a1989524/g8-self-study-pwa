@@ -1,4 +1,119 @@
-import type { CabinItemDef, CabinSlotId, StarCabinState } from '../core/types';
+import type {
+  CabinItemDef,
+  CabinSlotId,
+  StarCabinState,
+  TownPlacement,
+} from '../core/types';
+
+export const MIGA_WORLD_WIDTH = 1600;
+export const MIGA_WORLD_HEIGHT = 960;
+
+export type MigaRoomId =
+  | 'room-bedroom'
+  | 'room-study'
+  | 'room-living'
+  | 'room-garden';
+
+export interface MigaRoomMeta {
+  id: MigaRoomId;
+  name: string;
+  fullTitle: string;
+  subtitle: string;
+  floor: 1 | 2;
+  side: 'left' | 'right';
+  bounds: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  /** Relative vertical percentage (0-100) where the baseboard / floor begins */
+  floorLinePct: number;
+  accentColor: string;
+  wallBg: string;
+  wallPattern: string;
+  wainscotColor: string;
+  floorBg: string;
+  defaultRoomBgAsset: string;
+}
+
+export const MIGA_ROOMS_META: readonly MigaRoomMeta[] = [
+  {
+    id: 'room-bedroom',
+    name: '甜酷卧室',
+    fullTitle: '2F 左 · 甜酷公主卧室',
+    subtitle: '蕾丝公主床、魔镜梳妆台与星夜梦境角落',
+    floor: 2,
+    side: 'left',
+    bounds: { x: 24, y: 56, width: 704, height: 436 },
+    floorLinePct: 68,
+    accentColor: '#A855F7',
+    wallBg: 'linear-gradient(180deg, #F5EEFF 0%, #FDF2F8 64%, #FCE7F3 100%)',
+    wallPattern:
+      'repeating-linear-gradient(90deg, rgba(168, 85, 247, 0.055) 0 28px, transparent 28px 56px)',
+    wainscotColor: '#E9D5FF',
+    floorBg: 'linear-gradient(180deg, #EAD8C8 0%, #DFC6B2 55%, #D2B29C 100%)',
+    defaultRoomBgAsset: './art/cabin/room-sweetcool.webp',
+  },
+  {
+    id: 'room-study',
+    name: '星空书房',
+    fullTitle: '2F 右 · 星空学霸书房与荣誉厅',
+    subtitle: '专注学习书桌、星轨天文仪与全科荣誉展柜',
+    floor: 2,
+    side: 'right',
+    bounds: { x: 872, y: 56, width: 704, height: 436 },
+    floorLinePct: 68,
+    accentColor: '#6366F1',
+    wallBg: 'linear-gradient(180deg, #EEF2FF 0%, #F5F3FF 68%, #EDE9FE 100%)',
+    wallPattern:
+      'radial-gradient(circle at 22px 22px, rgba(99, 102, 241, 0.09) 2px, transparent 2.5px)',
+    wainscotColor: '#C7D2FE',
+    floorBg: 'linear-gradient(180deg, #E8D5BA 0%, #DEC39F 55%, #CFAF88 100%)',
+    defaultRoomBgAsset: './art/cabin/room-starry.webp',
+  },
+  {
+    id: 'room-living',
+    name: '甜品客厅',
+    fullTitle: '1F 左 · 糖果甜品客厅与扭蛋角',
+    subtitle: '草莓下午茶、暖焰壁炉、黑胶留声机与扭蛋机台',
+    floor: 1,
+    side: 'left',
+    bounds: { x: 24, y: 516, width: 704, height: 428 },
+    floorLinePct: 68,
+    accentColor: '#EC4899',
+    wallBg: 'linear-gradient(180deg, #FFFDF5 0%, #FFF7ED 64%, #FDF2F8 100%)',
+    wallPattern:
+      'repeating-linear-gradient(90deg, rgba(244, 114, 182, 0.055) 0 32px, transparent 32px 64px)',
+    wainscotColor: '#FDE68A',
+    floorBg: 'linear-gradient(180deg, #F3E2CC 0%, #E7CEB1 55%, #D9BC9B 100%)',
+    defaultRoomBgAsset: './art/cabin/room-cream.webp',
+  },
+  {
+    id: 'room-garden',
+    name: '萌宠乐园',
+    fullTitle: '1F 右 · 萌宠乐园与星光露台',
+    subtitle: '星月藤编秋千、云朵猫爬架、龟背竹绿植与萌宠小窝',
+    floor: 1,
+    side: 'right',
+    bounds: { x: 872, y: 516, width: 704, height: 428 },
+    floorLinePct: 68,
+    accentColor: '#14B8A6',
+    wallBg: 'linear-gradient(180deg, #F0FDFA 0%, #ECFEFF 62%, #E0F2FE 100%)',
+    wallPattern:
+      'repeating-linear-gradient(90deg, rgba(20, 184, 166, 0.055) 0 42px, transparent 42px 84px)',
+    wainscotColor: '#99F6E4',
+    floorBg: 'linear-gradient(180deg, #E7D8C5 0%, #D9C3A8 55%, #C9B093 100%)',
+    defaultRoomBgAsset: './art/cabin/room-cream.webp',
+  },
+];
+
+export const MIGA_ROOM_BY_ID: Record<MigaRoomId, MigaRoomMeta> = {
+  'room-bedroom': MIGA_ROOMS_META[0]!,
+  'room-study': MIGA_ROOMS_META[1]!,
+  'room-living': MIGA_ROOMS_META[2]!,
+  'room-garden': MIGA_ROOMS_META[3]!,
+};
 
 export const STARTER_CABIN_ITEM_IDS: readonly string[] = [
   'room-cream',
@@ -8,7 +123,7 @@ export const STARTER_CABIN_ITEM_IDS: readonly string[] = [
 ];
 
 export const CABIN_CATALOG: CabinItemDef[] = [
-  // === Starter 4 items ===
+  // === Starter 4 items (IDs 1-4 preserved verbatim) ===
   {
     id: 'room-cream',
     slot: 'room',
@@ -18,6 +133,9 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '阳光柔和洒进来的奶黄色木地板小屋，温暖又安心。',
     priceCoins: 0,
     rarity: 'starter',
+    starTier: 3,
+    acquireMode: 'starter',
+    roomZone: 'wall',
     assetPath: './art/cabin/room-cream.webp',
     zIndex: 1,
     posPct: { left: 0, top: 0, width: 100 },
@@ -32,6 +150,10 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '看得见棉花糖白云的圆拱小窗，心情跟着晴朗起来。',
     priceCoins: 0,
     rarity: 'starter',
+    starTier: 3,
+    acquireMode: 'starter',
+    roomZone: 'wall',
+    interactionKind: 'window',
     assetPath: './art/cabin/win-sunny.webp',
     zIndex: 10,
     posPct: { left: 8, top: 7, width: 22 },
@@ -46,6 +168,10 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '结实清爽的原木书桌，放着常备练习本和小笔筒。',
     priceCoins: 0,
     rarity: 'starter',
+    starTier: 3,
+    acquireMode: 'starter',
+    roomZone: 'floor',
+    interactionKind: 'study',
     assetPath: './art/cabin/desk-oak.webp',
     zIndex: 25,
     posPct: { left: 6, top: 44, width: 28 },
@@ -60,13 +186,16 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '戴上它就像正牌知识小探险家，专注力立刻加满。',
     priceCoins: 0,
     rarity: 'starter',
+    starTier: 3,
+    acquireMode: 'starter',
+    roomZone: 'prop',
     assetPath: './art/mascot/acc-goggles.webp',
     zIndex: 55,
     posPct: { left: 23, top: 5, width: 54 },
     interactQuote: '探险护目镜锁定目标！今天也要看清每一道题的小陷阱哦。',
   },
 
-  // === Room & Windows ===
+  // === Original Room & Windows (IDs 5-6) ===
   {
     id: 'room-starry',
     slot: 'room',
@@ -76,6 +205,9 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '天花板缀满温柔微光的深蓝星空屋，像住在天文馆里。',
     priceCoins: 55,
     rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'wall',
     assetPath: './art/cabin/room-starry.webp',
     zIndex: 1,
     posPct: { left: 0, top: 0, width: 100 },
@@ -90,13 +222,17 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '框住一轮金色弯月与繁星的拱形窗，静谧又浪漫。',
     priceCoins: 35,
     rarity: 'cozy',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'wall',
+    interactionKind: 'window',
     assetPath: './art/cabin/win-moon.webp',
     zIndex: 10,
     posPct: { left: 8, top: 7, width: 22 },
     interactQuote: '月牙正悄悄偷看你做题呢，把知识点记牢就对它比个耶吧。',
   },
 
-  // === Wall Decor ===
+  // === Original Wall Decor (IDs 7-8) ===
   {
     id: 'wall-shelf',
     slot: 'wall',
@@ -106,6 +242,10 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '摆满童话书与垂蔓小绿植的壁挂木架，让空气都清新了。',
     priceCoins: 20,
     rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'wall',
+    interactionKind: 'study',
     assetPath: './art/cabin/wall-shelf.webp',
     zIndex: 12,
     posPct: { left: 40, top: 10, width: 22 },
@@ -120,13 +260,17 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '记录行星轨道与火箭航线的手绘挂画，点亮好奇心。',
     priceCoins: 20,
     rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'wall',
+    interactionKind: 'window',
     assetPath: './art/cabin/wall-poster.webp',
     zIndex: 12,
     posPct: { left: 40, top: 10, width: 22 },
     interactQuote: '下一站飞向哪颗星球？先把眼前的微关攻略拿下吧！',
   },
 
-  // === Desks ===
+  // === Original Desks (ID 9) ===
   {
     id: 'desk-nebula',
     slot: 'desk',
@@ -136,13 +280,17 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '桌面带有淡紫星云纹路与小型天文仪的梦想实验桌。',
     priceCoins: 45,
     rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'study',
     assetPath: './art/cabin/desk-nebula.webp',
     zIndex: 25,
     posPct: { left: 6, top: 44, width: 28 },
     interactQuote: '星云书桌自带专注光环，再难的数学推导也能一步步理清！',
   },
 
-  // === Beds / Sofas ===
+  // === Original Beds / Sofas (IDs 10-11) ===
   {
     id: 'bed-cream',
     slot: 'bed',
@@ -152,6 +300,10 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '像蓬松舒芙蕾一样软绵绵的奶白沙发，写完作业躺一下超惬意。',
     priceCoins: 35,
     rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'sleep',
     assetPath: './art/cabin/bed-cream.webp',
     zIndex: 24,
     posPct: { left: 61, top: 44, width: 26 },
@@ -166,13 +318,17 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '织满小星星与弯月抱枕的深蓝靠垫窝，安静又治愈。',
     priceCoins: 45,
     rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'sleep',
     assetPath: './art/cabin/bed-star.webp',
     zIndex: 24,
     posPct: { left: 61, top: 44, width: 26 },
     interactQuote: '缩进星月睡窝里读两首古诗，感觉背诵也变得轻松多啦。',
   },
 
-  // === Rugs ===
+  // === Original Rugs (IDs 12-13) ===
   {
     id: 'rug-daisy',
     slot: 'rug',
@@ -182,6 +338,9 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '绣着小雏菊的柔绒圆地毯，光脚踩上去暖洋洋的。',
     priceCoins: 20,
     rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'rug',
     assetPath: './art/cabin/rug-daisy.webp',
     zIndex: 15,
     posPct: { left: 31, top: 69, width: 38 },
@@ -196,13 +355,16 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '织入旋转星轨图案的毛绒圆毯，踏上去像站在星云中央。',
     priceCoins: 25,
     rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'rug',
     assetPath: './art/cabin/rug-galaxy.webp',
     zIndex: 15,
     posPct: { left: 31, top: 69, width: 38 },
     interactQuote: '踩着银河星轨出发，向今天的满分冲刺！',
   },
 
-  // === Lamps ===
+  // === Original Lamps (IDs 14-15) ===
   {
     id: 'lamp-mushroom',
     slot: 'lamp',
@@ -212,6 +374,10 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '圆滚滚的奶油色小蘑菇台灯，点亮后散发柔和护眼暖光。',
     priceCoins: 25,
     rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
+    interactionKind: 'lamp',
     assetPath: './art/cabin/lamp-mushroom.webp',
     zIndex: 28,
     posPct: { left: 86, top: 32, width: 12 },
@@ -226,13 +392,17 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '围绕着迷你星环的发光行星灯，是夜读时最温柔的陪伴。',
     priceCoins: 35,
     rarity: 'cozy',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
+    interactionKind: 'lamp',
     assetPath: './art/cabin/lamp-planet.webp',
     zIndex: 28,
     posPct: { left: 86, top: 39, width: 12 },
     interactQuote: '土星小夜灯悄悄旋转，照亮你刚刚学会的每一道新知识点。',
   },
 
-  // === Pets ===
+  // === Original Pets (IDs 16-17) ===
   {
     id: 'pet-cat',
     slot: 'pet',
@@ -242,6 +412,10 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '喜欢蜷在猫耳小窝里打呼噜的三花猫，最爱听你朗读单词。',
     priceCoins: 55,
     rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'pet',
+    interactionKind: 'pet_play',
     assetPath: './art/cabin/pet-cat.webp',
     zIndex: 35,
     posPct: { left: 68, top: 68, width: 20 },
@@ -256,13 +430,17 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '永远眯眼微笑的圆脸小柴犬，摇着尾巴为你每次答对喝彩。',
     priceCoins: 55,
     rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'pet',
+    interactionKind: 'pet_play',
     assetPath: './art/cabin/pet-shiba.webp',
     zIndex: 35,
     posPct: { left: 68, top: 68, width: 20 },
     interactQuote: '汪！小柴犬竖起耳朵为你打拍子，加油加油！',
   },
 
-  // === Mascot Outfits ===
+  // === Original Mascot Outfits (IDs 18-24) ===
   {
     id: 'acc-crown',
     slot: 'hat',
@@ -272,6 +450,9 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '镶着迷你星星宝石的小皇冠，戴上它闪耀全场。',
     priceCoins: 45,
     rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
     assetPath: './art/mascot/acc-crown.webp',
     zIndex: 55,
     posPct: { left: 28, top: 1, width: 44 },
@@ -286,6 +467,9 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '软乎乎的橘黄条纹小领巾，像裹着一缕初升的朝阳。',
     priceCoins: 20,
     rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
     assetPath: './art/mascot/acc-scarf.webp',
     zIndex: 52,
     posPct: { left: 28, top: 47, width: 44 },
@@ -300,6 +484,9 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '甜甜的蜜桃粉蝴蝶结，轻巧又俏皮。',
     priceCoins: 25,
     rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
     assetPath: './art/mascot/acc-bow.webp',
     zIndex: 52,
     posPct: { left: 31, top: 52, width: 38 },
@@ -314,6 +501,9 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '清凉薄荷绿无线耳机，帮你隔绝杂音进入专注心流。',
     priceCoins: 35,
     rarity: 'cozy',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
     assetPath: './art/mascot/acc-headphones.webp',
     zIndex: 54,
     posPct: { left: 19, top: 10, width: 62 },
@@ -328,6 +518,9 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '金丝圆框小眼镜，一秒进入认真审题模式。',
     priceCoins: 30,
     rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
     assetPath: './art/mascot/acc-glasses.webp',
     zIndex: 54,
     posPct: { left: 26, top: 16, width: 48 },
@@ -342,6 +535,9 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '记录着各科通关秘籍的口袋小书，随时翻阅找灵感。',
     priceCoins: 20,
     rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
     assetPath: './art/mascot/acc-book.webp',
     zIndex: 56,
     posPct: { left: 68, top: 48, width: 32 },
@@ -356,16 +552,647 @@ export const CABIN_CATALOG: CabinItemDef[] = [
     description: '顶端有一颗会发光的小星星，挥一挥就能变出好心情。',
     priceCoins: 40,
     rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
     assetPath: './art/mascot/acc-wand.webp',
     zIndex: 56,
     posPct: { left: 68, top: 40, width: 34 },
     interactQuote: '哔哔啵啵！星光魔杖挥一挥，今天的好运气加倍！',
+  },
+
+  // === New Phase 4-5 Miga Town Sweet-Cool & Cozy Expansion (IDs 25-42) ===
+  {
+    id: 'room-sweetcool',
+    slot: 'room',
+    category: 'furniture',
+    theme: 'starry',
+    name: '甜酷紫黑公主房',
+    description: '香芋紫格纹壁纸配樱粉蕾丝幔帐的星夜甜酷大房间，梦幻又帅气。',
+    priceCoins: 65,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'wall',
+    assetPath: './art/cabin/room-sweetcool.webp',
+    zIndex: 1,
+    posPct: { left: 0, top: 0, width: 100 },
+    interactQuote: '甜酷星夜主题已切换！整个大房子都笼罩在紫晶樱粉光晕里啦。',
+  },
+  {
+    id: 'bed-devil-lace',
+    slot: 'bed',
+    category: 'furniture',
+    theme: 'starry',
+    name: '甜酷蕾丝公主床',
+    description: '午夜黑莓丝绒床头缀奶油荷叶蕾丝与樱粉爱心抱枕，一躺下就做美梦。',
+    priceCoins: 60,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'sleep',
+    assetPath: './art/cabin/bed-devil-lace.webp',
+    zIndex: 24,
+    posPct: { left: 56, top: 42, width: 32 },
+    interactQuote: '钻进甜酷蕾丝被窝小憩五分钟，醒来大脑清晰度满格！',
+  },
+  {
+    id: 'vanity-berry',
+    slot: 'desk',
+    category: 'furniture',
+    theme: 'starry',
+    name: '紫莓魔法梳妆魔镜',
+    description: '自带暖白星光灯泡的甜酷蝴蝶结梳妆镜，轻点即可开启魔法换装间。',
+    priceCoins: 58,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'dressup',
+    assetPath: './art/cabin/vanity-berry.webp',
+    zIndex: 25,
+    posPct: { left: 10, top: 42, width: 24 },
+    interactQuote: '魔镜魔镜亮起来！快挑一套最搭今天心情的甜酷造型吧。',
+  },
+  {
+    id: 'wardrobe-starry',
+    slot: 'wall',
+    category: 'furniture',
+    theme: 'starry',
+    name: '星夜蕾丝换装衣柜',
+    description: '摆满蓬蓬裙、发箍与厚底玛丽珍鞋的双开梦幻衣柜，点一下直通衣橱。',
+    priceCoins: 50,
+    rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'dressup',
+    assetPath: './art/cabin/wardrobe-starry.webp',
+    zIndex: 23,
+    posPct: { left: 68, top: 32, width: 24 },
+    interactQuote: '推开星夜大衣柜，十四层零穿模穿搭随时等你自由混搭！',
+  },
+  {
+    id: 'cabinet-honor-oak',
+    slot: 'wall',
+    category: 'furniture',
+    theme: 'cream',
+    name: '书房典藏荣誉展柜',
+    description: '镶嵌暖光灯带的多层荣誉展示柜，记录你每一份认真闯关的闪光勋章。',
+    priceCoins: 46,
+    rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'trophy',
+    assetPath: './art/cabin/trophy-cabinet.webp',
+    zIndex: 23,
+    posPct: { left: 66, top: 34, width: 24 },
+    interactQuote: '每一座奖杯都来自你亲手攻克的知识点，点开看看成就进度吧！',
+  },
+  {
+    id: 'table-dessert',
+    slot: 'desk',
+    category: 'furniture',
+    theme: 'cream',
+    name: '草莓甜品下午茶桌',
+    description: '摆着双层草莓奶油蛋糕、马卡龙与波霸奶茶的客厅圆茶桌，甜蜜加倍。',
+    priceCoins: 42,
+    rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'eat_drink',
+    assetPath: './art/cabin/table-dessert.webp',
+    zIndex: 26,
+    posPct: { left: 26, top: 52, width: 28 },
+    interactQuote: '叮咚！草莓慕斯与香芋波霸已上桌，拉小伙伴来吃口甜点再冲关吧。',
+  },
+  {
+    id: 'gramophone-retro',
+    slot: 'lamp',
+    category: 'furniture',
+    theme: 'cream',
+    name: '复古留声黑胶机',
+    description: '奶油金铜喇叭留声机，轻点即可飘出轻快治愈的八音盒旋律。',
+    priceCoins: 40,
+    rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
+    interactionKind: 'music',
+    assetPath: './art/cabin/gramophone-retro.webp',
+    zIndex: 27,
+    posPct: { left: 74, top: 44, width: 16 },
+    interactQuote: '唱片轻轻转动，温柔旋律飘满整栋两层小洋房！',
+  },
+  {
+    id: 'cat-tree',
+    slot: 'bed',
+    category: 'furniture',
+    theme: 'cream',
+    name: '云朵多层猫爬架',
+    description: '挂着绒毛星星球与云朵瞭望台的豪华猫爬架，是全屋萌宠的游乐塔。',
+    priceCoins: 45,
+    rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'pet_play',
+    assetPath: './art/cabin/cat-tree.webp',
+    zIndex: 24,
+    posPct: { left: 66, top: 36, width: 22 },
+    interactQuote: '软乎乎的云朵猫爬架摇了摇吊球，小动物们全都欢呼着跑过来啦！',
+  },
+  {
+    id: 'swing-star',
+    slot: 'bed',
+    category: 'furniture',
+    theme: 'starry',
+    name: '星月藤编吊篮秋千',
+    description: '垂挂流光小灯串的弯月藤编秋千，坐上去轻轻晃荡烦恼全飞走。',
+    priceCoins: 55,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'swing',
+    assetPath: './art/cabin/swing-star.webp',
+    zIndex: 25,
+    posPct: { left: 22, top: 32, width: 24 },
+    interactQuote: '荡起星月吊篮秋千，吹着晚风把今天学到的知识在脑海里过一遍吧！',
+  },
+  {
+    id: 'crystal-orrery',
+    slot: 'lamp',
+    category: 'furniture',
+    theme: 'starry',
+    name: '水晶星轨天文仪',
+    description: '流金星环托起紫晶行星模型的精致天文仪，物理地理灵感神器。',
+    priceCoins: 60,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
+    interactionKind: 'study',
+    assetPath: './art/cabin/crystal-orrery.webp',
+    zIndex: 28,
+    posPct: { left: 48, top: 44, width: 16 },
+    interactQuote: '星轨匀速旋转，原来地球公转、光学折射和几何对称都藏着宇宙之美！',
+  },
+  {
+    id: 'gacha-booth',
+    slot: 'wall',
+    category: 'furniture',
+    theme: 'common',
+    name: '客厅星光扭蛋机台',
+    description: '装满糖果色盲盒扭蛋的经典机台，在客厅里点一下就能直接摇扭蛋。',
+    priceCoins: 48,
+    rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'trophy',
+    assetPath: './art/cabin/gacha-booth.webp',
+    zIndex: 25,
+    posPct: { left: 74, top: 38, width: 20 },
+    interactQuote: '叮当叮当！客厅星光扭蛋机准备就绪，100% 必出未拥有新品哦。',
+  },
+  {
+    id: 'plant-monstera',
+    slot: 'wall',
+    category: 'furniture',
+    theme: 'cream',
+    name: '晨露龟背竹绿植',
+    description: '奶油陶瓷花盆里的翠绿龟背竹，看一眼翠绿色眼睛立刻舒缓许多。',
+    priceCoins: 24,
+    rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    assetPath: './art/cabin/plant-monstera.webp',
+    zIndex: 22,
+    posPct: { left: 82, top: 46, width: 16 },
+    interactQuote: '叶片闪着晶莹露珠，每学完三关记得看看绿色放松眼睛哦！',
+  },
+  {
+    id: 'fireplace-cozy',
+    slot: 'lamp',
+    category: 'furniture',
+    theme: 'cream',
+    name: '奶油暖焰小壁炉',
+    description: '雕花奶油白石膏壁炉，点亮后跳动着温柔不刺眼的橘金色火光。',
+    priceCoins: 52,
+    rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'floor',
+    interactionKind: 'lamp',
+    assetPath: './art/cabin/fireplace-cozy.webp',
+    zIndex: 22,
+    posPct: { left: 8, top: 44, width: 22 },
+    interactQuote: '温暖的壁炉噼啪作响，把整个客厅烘得像棉花糖一样舒服。',
+  },
+  {
+    id: 'guitar-sweetcool',
+    slot: 'wall',
+    category: 'furniture',
+    theme: 'starry',
+    name: '甜酷紫莓电吉他',
+    description: '黑莓紫晶心形琴身与樱粉背带的可爱电吉他，轻点即兴奏出元气和弦。',
+    priceCoins: 44,
+    rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'prop',
+    interactionKind: 'music',
+    assetPath: './art/cabin/guitar-sweetcool.webp',
+    zIndex: 26,
+    posPct: { left: 80, top: 46, width: 15 },
+    interactQuote: '铮——一段甜酷紫莓和弦响起，学习节奏瞬间活力拉满！',
+  },
+
+  // === New Phase 4-5 Pets (IDs 39-42) ===
+  {
+    id: 'pet-batcat',
+    slot: 'pet',
+    category: 'pet',
+    theme: 'starry',
+    name: '甜酷紫黑小蝠猫',
+    description: '扇动紫晶小蝠翼、脖系樱粉蝴蝶结的软萌小黑猫，紫莓酱的最佳拍档。',
+    priceCoins: 68,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'pet',
+    interactionKind: 'pet_play',
+    assetPath: './art/cabin/pet-batcat.webp',
+    zIndex: 35,
+    posPct: { left: 68, top: 68, width: 18 },
+    interactQuote: '喵噗！小蝠猫扑棱棱飞了一小圈，用肉垫替你点亮好运星！',
+  },
+  {
+    id: 'pet-bunny',
+    slot: 'pet',
+    category: 'pet',
+    theme: 'cream',
+    name: '蜜桃垂耳棉花兔',
+    description: '耳尖系着蝴蝶结的圆滚滚垂耳小兔，蹦跳起来像一团会走路的云朵。',
+    priceCoins: 48,
+    rarity: 'rare',
+    starTier: 4,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'pet',
+    interactionKind: 'pet_play',
+    assetPath: './art/cabin/pet-bunny.webp',
+    zIndex: 35,
+    posPct: { left: 68, top: 68, width: 18 },
+    interactQuote: '棉花兔晃了晃长长的垂耳，轻轻递来一颗能量小胡萝卜糖！',
+  },
+  {
+    id: 'pet-hamster',
+    slot: 'pet',
+    category: 'pet',
+    theme: 'cream',
+    name: '瓜子腮帮圆仓鼠',
+    description: '两颊鼓囊囊藏着小瓜子的元气仓鼠团子，最喜欢看你一点点攒满星星。',
+    priceCoins: 32,
+    rarity: 'cozy',
+    starTier: 3,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'pet',
+    interactionKind: 'pet_play',
+    assetPath: './art/cabin/pet-hamster.webp',
+    zIndex: 35,
+    posPct: { left: 68, top: 68, width: 16 },
+    interactQuote: '吱吱！圆仓鼠把你今天背会的新单词全收进小颊囊啦！',
+  },
+  {
+    id: 'pet-fox',
+    slot: 'pet',
+    category: 'pet',
+    theme: 'starry',
+    name: '星尾软萌小雪狐',
+    description: '蓬松大尾巴缀满星光金碎芒的5星传说小雪狐，眼神聪慧又温柔。',
+    priceCoins: 65,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'shop_or_gacha',
+    roomZone: 'pet',
+    interactionKind: 'pet_play',
+    assetPath: './art/cabin/pet-fox.webp',
+    zIndex: 35,
+    posPct: { left: 68, top: 68, width: 19 },
+    interactQuote: '小雪狐轻轻扫过流光大尾巴：冷静审题，答案其实就藏在条件里哦。',
+  },
+
+  // === 6 Achievement-Exclusive 5-Star Trophies (aligned 100% with achievements.ts, IDs 43-48) ===
+  {
+    id: 'trophy-crown-shelf',
+    slot: 'wall',
+    category: 'furniture',
+    theme: 'starry',
+    name: '星冠荣誉奖杯架',
+    description: '达成「三星满冠学霸」成就专属解锁的 5 星金冠展架，熠熠生辉。',
+    priceCoins: 0,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'achievement',
+    roomZone: 'floor',
+    interactionKind: 'trophy',
+    assetPath: './art/cabin/trophy-cabinet.webp',
+    zIndex: 26,
+    posPct: { left: 68, top: 34, width: 22 },
+    interactQuote: '60 关三星满冠纪念！每一次认真审题都在这里凝结成了金色勋章。',
+  },
+  {
+    id: 'trophy-mistake-mirror',
+    slot: 'lamp',
+    category: 'furniture',
+    theme: 'starry',
+    name: '星穹明镜奖杯',
+    description: '达成「百题不倒魔镜」成就专属解锁的 5 星水晶明镜，照见每一次蜕变。',
+    priceCoins: 0,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'achievement',
+    roomZone: 'prop',
+    interactionKind: 'trophy',
+    assetPath: './art/cabin/trophy-mistake-mirror.webp',
+    zIndex: 28,
+    posPct: { left: 52, top: 44, width: 16 },
+    interactQuote: '百道错题全部清零！星穹明镜见证了你越错越稳的逆袭之路。',
+  },
+  {
+    id: 'trophy-star-hourglass',
+    slot: 'lamp',
+    category: 'furniture',
+    theme: 'starry',
+    name: '流光星月沙漏',
+    description: '达成「满月时光沙漏」30 天连续打卡成就解锁的 5 星传说沙漏。',
+    priceCoins: 0,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'achievement',
+    roomZone: 'prop',
+    interactionKind: 'trophy',
+    assetPath: './art/cabin/trophy-star-hourglass.webp',
+    zIndex: 28,
+    posPct: { left: 46, top: 44, width: 15 },
+    interactQuote: '三十天星沙汇聚成河！稳稳坚持下来的每一天都在发光。',
+  },
+  {
+    id: 'trophy-galaxy-globe',
+    slot: 'lamp',
+    category: 'furniture',
+    theme: 'starry',
+    name: '星海漫游地球仪',
+    description: '达成「星海全图征服者」成就专属解锁的 5 星全科探险仪。',
+    priceCoins: 0,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'achievement',
+    roomZone: 'prop',
+    interactionKind: 'trophy',
+    assetPath: './art/cabin/crystal-orrery.webp',
+    zIndex: 28,
+    posPct: { left: 56, top: 44, width: 16 },
+    interactQuote: '全图守关 Boss 尽在脚下！七大知识星海为你展开航路。',
+  },
+  {
+    id: 'trophy-aurora-prism',
+    slot: 'lamp',
+    category: 'furniture',
+    theme: 'starry',
+    name: '极光逆袭棱镜座',
+    description: '达成「主科逆袭极光冠」成就专属解锁的 5 星光学棱镜奖座。',
+    priceCoins: 0,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'achievement',
+    roomZone: 'prop',
+    interactionKind: 'trophy',
+    assetPath: './art/cabin/crystal-orrery.webp',
+    zIndex: 28,
+    posPct: { left: 42, top: 44, width: 15 },
+    interactQuote: '物数英合力突破！极光棱镜折射出最耀眼的自信七彩光。',
+  },
+  {
+    id: 'trophy-starlight-lamp',
+    slot: 'lamp',
+    category: 'furniture',
+    theme: 'starry',
+    name: '星护极光护眼灯',
+    description: '达成「护眼自律星灯师」成就专属解锁的 5 星柔光护眼星灯。',
+    priceCoins: 0,
+    rarity: 'rare',
+    starTier: 5,
+    acquireMode: 'achievement',
+    roomZone: 'prop',
+    interactionKind: 'lamp',
+    assetPath: './art/cabin/lamp-planet.webp',
+    zIndex: 28,
+    posPct: { left: 82, top: 38, width: 14 },
+    interactQuote: '劳逸结合、按时远眺，星护极光灯一直守护你清澈的双眼！',
   },
 ];
 
 export const CABIN_ITEM_BY_ID: Record<string, CabinItemDef> = Object.fromEntries(
   CABIN_CATALOG.map((item) => [item.id, item])
 );
+
+/**
+ * Curated cozy unboxing layout across the 2x2 four-room Miga-style townhouse.
+ * Uses room-local normalized percentages: xPct = center X (0-100), yPct = bottom anchor Y (0-100).
+ */
+export const DEFAULT_TOWN_PLACEMENTS: TownPlacement[] = [
+  // 2F Left: 甜酷公主卧室
+  {
+    instanceId: 'init-bed-win',
+    itemId: 'win-sunny',
+    roomId: 'room-bedroom',
+    xPct: 50,
+    yPct: 45,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-bed-rug',
+    itemId: 'rug-daisy',
+    roomId: 'room-bedroom',
+    xPct: 50,
+    yPct: 91,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-bed-vanity',
+    itemId: 'vanity-berry',
+    roomId: 'room-bedroom',
+    xPct: 19,
+    yPct: 83,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-bed-lace',
+    itemId: 'bed-cream',
+    roomId: 'room-bedroom',
+    xPct: 76,
+    yPct: 86,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-bed-lamp',
+    itemId: 'lamp-mushroom',
+    roomId: 'room-bedroom',
+    xPct: 90,
+    yPct: 80,
+    scale: 0.9,
+  },
+
+  // 2F Right: 星空学霸书房与荣誉厅
+  {
+    instanceId: 'init-study-win',
+    itemId: 'win-moon',
+    roomId: 'room-study',
+    xPct: 24,
+    yPct: 45,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-study-shelf',
+    itemId: 'wall-shelf',
+    roomId: 'room-study',
+    xPct: 54,
+    yPct: 44,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-study-desk',
+    itemId: 'desk-oak',
+    roomId: 'room-study',
+    xPct: 26,
+    yPct: 85,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-study-cabinet',
+    itemId: 'cabinet-honor-oak',
+    roomId: 'room-study',
+    xPct: 80,
+    yPct: 83,
+    scale: 1,
+  },
+
+  // 1F Left: 糖果甜品客厅与扭蛋角
+  {
+    instanceId: 'init-living-fireplace',
+    itemId: 'fireplace-cozy',
+    roomId: 'room-living',
+    xPct: 16,
+    yPct: 82,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-living-dessert',
+    itemId: 'table-dessert',
+    roomId: 'room-living',
+    xPct: 47,
+    yPct: 88,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-living-gramo',
+    itemId: 'gramophone-retro',
+    roomId: 'room-living',
+    xPct: 68,
+    yPct: 79,
+    scale: 0.95,
+  },
+  {
+    instanceId: 'init-living-gacha',
+    itemId: 'gacha-booth',
+    roomId: 'room-living',
+    xPct: 86,
+    yPct: 85,
+    scale: 1,
+  },
+
+  // 1F Right: 萌宠乐园与星光露台
+  {
+    instanceId: 'init-garden-swing',
+    itemId: 'swing-star',
+    roomId: 'room-garden',
+    xPct: 23,
+    yPct: 84,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-garden-cattree',
+    itemId: 'cat-tree',
+    roomId: 'room-garden',
+    xPct: 64,
+    yPct: 83,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-garden-plant',
+    itemId: 'plant-monstera',
+    roomId: 'room-garden',
+    xPct: 86,
+    yPct: 85,
+    scale: 1,
+  },
+  {
+    instanceId: 'init-garden-guitar',
+    itemId: 'guitar-sweetcool',
+    roomId: 'room-garden',
+    xPct: 45,
+    yPct: 78,
+    scale: 0.9,
+  },
+];
+
+export function cloneDefaultTownPlacements(): TownPlacement[] {
+  return DEFAULT_TOWN_PLACEMENTS.map((p) => ({ ...p }));
+}
+
+/**
+ * Calibrated base width in 1600x960 world pixels for each furniture/pet item
+ * so beds, desks, lamps, pets, and trophies share cohesive Miga-style architectural scale.
+ */
+export function getTownItemBaseWidthPx(item: CabinItemDef): number {
+  if (item.roomZone === 'rug') return 220;
+  if (item.roomZone === 'pet') return 94;
+  if (item.roomZone === 'wall') {
+    if (item.slot === 'window') return 148;
+    return 134;
+  }
+  if (item.roomZone === 'prop') {
+    if (item.id === 'crystal-orrery' || item.id === 'trophy-galaxy-globe' || item.id === 'trophy-aurora-prism') {
+      return 104;
+    }
+    if (item.id === 'gramophone-retro' || item.id === 'guitar-sweetcool') return 102;
+    if (item.id.startsWith('trophy-')) return 98;
+    return 86;
+  }
+  // Floor furniture
+  if (item.slot === 'bed') {
+    if (item.id === 'cat-tree' || item.id === 'swing-star') return 154;
+    return 198;
+  }
+  if (item.slot === 'desk') {
+    if (item.id === 'vanity-berry') return 148;
+    if (item.id === 'table-dessert') return 168;
+    return 184;
+  }
+  if (item.id === 'fireplace-cozy') return 154;
+  if (item.id === 'wardrobe-starry' || item.id === 'cabinet-honor-oak' || item.id === 'trophy-crown-shelf') {
+    return 156;
+  }
+  if (item.id === 'gacha-booth') return 134;
+  if (item.id === 'plant-monstera') return 112;
+  return 146;
+}
 
 export const DEFAULT_STAR_CABIN: StarCabinState = {
   ownedItemIds: [...STARTER_CABIN_ITEM_IDS],

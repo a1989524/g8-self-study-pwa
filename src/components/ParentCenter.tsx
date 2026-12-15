@@ -3,9 +3,12 @@ import {
   ArrowLeft,
   BookOpen,
   Check,
+  CheckCircle2,
   ClipboardCheck,
+  Clock,
   Gift,
   KeyRound,
+  Layers,
   Pin,
   Plus,
   Settings,
@@ -20,9 +23,17 @@ import type {
   ChoiceQuestion,
   DrillQuestion,
   FillQuestion,
+  MathFormulaTip,
+  QuestSubjectTab,
+  SubjectTier,
   WishRewardItem,
 } from '../core/types';
+import {
+  formatCorrectAnswerText,
+  formatStudentWrongChoice,
+} from '../core/mistakeBook';
 import { DEFAULT_PARENT_PIN, verifyParentPin } from '../core/storage';
+import { getSubjectTier, TIER_META } from '../core/tierEngine';
 import {
   ALL_KNOWLEDGE_POINTS,
   ALL_QUESTIONS,
@@ -31,10 +42,11 @@ import {
 } from '../data/catalog';
 import { OCCLUSION_SVGS } from '../data/diagrams';
 import { ALL_LEVEL_NODES, LEVEL_BY_ID } from '../data/levelMap';
+import { MATH_FORMULA_TIPS } from '../data/microLessonsExtra';
 import { KnowledgeHub } from './KnowledgeHub';
 import { MathText } from './MathText';
 import { ReceiptView } from './ReceiptView';
-import { SettingsBackup } from './SettingsBackup';
+import { SettingsBackup, type BackupMetaSnapshot } from './SettingsBackup';
 import { AppIcon } from './AppIcon';
 
 export type ParentSubTab = 'receipt' | 'wishes' | 'knowledge' | 'settings';
@@ -52,6 +64,10 @@ export interface ParentCenterProps {
   onDeleteWish: (wishId: string) => void;
   onUseShield: () => void;
   onToggleMathHelp: (questionId: string) => void;
+  onResolveMistake?: (questionId: string) => void;
+  onRecordBackup?: (meta: BackupMetaSnapshot) => void;
+  onOpenMistakeBook?: () => void;
+  onChangeSubjectTier?: (subject: QuestSubjectTab, tier: SubjectTier) => void;
   onChangeParentPin: (newPin: string) => void;
   onDismissPinResetAlert?: () => void;
   onStartPractice: (opts: { title: string; paperTip: string; queue: DrillQuestion[] }) => void;
@@ -66,6 +82,45 @@ const CABIN_GATE_OPTIONS: ReadonlyArray<{ value: 0 | 3 | 6; label: string }> = [
   { value: 3, label: '满 3 关解锁' },
   { value: 6, label: '满 6 关解锁' },
 ];
+const CABIN_SOFT_LIMIT_OPTIONS: ReadonlyArray<{ value: 0 | 10 | 15 | 20; label: string }> = [
+  { value: 0, label: '不限' },
+  { value: 10, label: '10 分钟' },
+  { value: 15, label: '15 分钟' },
+  { value: 20, label: '20 分钟' },
+];
+const SUBJECT_TIER_ROWS: ReadonlyArray<{
+  key: QuestSubjectTab;
+  label: string;
+  defaultNote: string;
+}> = [
+  { key: 'physics', label: '八上物理', defaultNote: '零基础默认 L1 护航' },
+  { key: 'math', label: '八上数学', defaultNote: '默认 L2 课标巩固' },
+  { key: 'english', label: '八上英语', defaultNote: '默认 L2 课标巩固' },
+  { key: 'chinese', label: '八上语文', defaultNote: '默认 L2 课标巩固' },
+  { key: 'bio', label: '八上生物', defaultNote: '默认 L2 课标巩固' },
+  { key: 'geo', label: '八上地理', defaultNote: '默认 L2 课标巩固' },
+  { key: 'history', label: '八上历史', defaultNote: '默认 L2 课标巩固' },
+];
+const TIER_CHOICES: ReadonlyArray<{ value: SubjectTier; label: string }> = [
+  { value: 'L1', label: 'L1 零基础' },
+  { value: 'L2', label: 'L2 课标巩固' },
+  { value: 'L3', label: 'L3 期末提优' },
+];
+const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
+
+function getParentMathWalkthroughTip(q: DrillQuestion): MathFormulaTip {
+  const tagLower = q.tag.toLowerCase();
+  const exactTagTip = MATH_FORMULA_TIPS.find((tip) =>
+    tip.matchTags.some((kw) => tagLower.includes(kw.toLowerCase()))
+  );
+  if (exactTagTip) return exactTagTip;
+
+  const combinedLower = `${q.chapter} ${q.section ?? ''} ${q.prompt}`.toLowerCase();
+  const fuzzyTip = MATH_FORMULA_TIPS.find((tip) =>
+    tip.matchTags.some((kw) => combinedLower.includes(kw.toLowerCase()))
+  );
+  return fuzzyTip ?? MATH_FORMULA_TIPS[0]!;
+}
 
 function getQuestionPaperBadge(q: DrillQuestion): string {
   if (q.kind === 'math_mc' || q.kind === 'math_fill') {
@@ -101,6 +156,10 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
   onDeleteWish,
   onUseShield,
   onToggleMathHelp,
+  onResolveMistake,
+  onRecordBackup,
+  onOpenMistakeBook,
+  onChangeSubjectTier,
   onChangeParentPin,
   onDismissPinResetAlert,
   onStartPractice,
@@ -131,6 +190,25 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
   const dailyTarget = Math.max(1, state.settings.dailyLevelTarget ?? 6);
   const rawCabinGate = state.settings.cabinUnlockAfterLevels;
   const cabinGate: 0 | 3 | 6 = rawCabinGate === 3 || rawCabinGate === 6 ? rawCabinGate : 0;
+  const rawSoftLimit = state.settings.cabinDailySoftLimitMins;
+  const cabinSoftLimit: 0 | 10 | 15 | 20 =
+    rawSoftLimit === 10 || rawSoftLimit === 15 || rawSoftLimit === 20 ? rawSoftLimit : 0;
+  const todayCabinMins = Math.max(0, Math.floor(state.dailyCabinMinutes?.[dateKey] ?? 0));
+
+  const handleChangeTier = (subject: QuestSubjectTab, tier: SubjectTier) => {
+    if (onChangeSubjectTier) {
+      onChangeSubjectTier(subject, tier);
+      return;
+    }
+    onRestoreState({
+      ...state,
+      updatedAt: new Date().toISOString(),
+      subjectTier: {
+        ...(state.subjectTier ?? {}),
+        [subject]: tier,
+      },
+    });
+  };
   const totalClearedLevels = useMemo(
     () =>
       ALL_LEVEL_NODES.filter(
@@ -382,16 +460,29 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
             )}
           </section>
 
-          {/* Math Red-Flag Evening Walkthrough Checklist */}
+          {/* Math Red-Flag Evening Walkthrough Checklist (PIN-unlocked: full answer + 3-min parent script) */}
           <section
             className="card parent-math-help-card"
             data-testid="parent-math-help-list"
           >
             <div className="star-section-head">
               <h3 className="star-section-title" style={{ color: '#991b1b' }}>
-                <Pin size={19} color="#dc2626" /> 数学「<AppIcon name="pin" size={16} /> 红标签晚间抽查」清单（{mathHelpItems.length} 题）
+                <Pin size={19} color="#dc2626" /> 数学「<AppIcon name="pin" size={16} /> 红标签晚间抽查」讲题卡（{mathHelpItems.length} 题）
               </h3>
-              <span className="star-section-meta">讲完一道勾选移出，不熬夜全讲</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span className="star-section-meta">已通过家长密码锁：含错选快照、绿标答案与 3 分钟讲题话术</span>
+                {onOpenMistakeBook && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    data-testid="btn-parent-open-mistake-book"
+                    onClick={onOpenMistakeBook}
+                    style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.84em' }}
+                  >
+                    <BookOpen size={15} /> 打开全科错题本
+                  </button>
+                )}
+              </div>
             </div>
 
             {mathHelpItems.length === 0 ? (
@@ -400,35 +491,220 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
               </p>
             ) : (
               <div className="math-help-list">
-                {mathHelpItems.map(({ id, question }) => (
-                  <div key={id} className="math-help-item">
-                    <div className="math-help-body">
-                      <div className="math-help-badges">
-                        <span className="badge badge-due">
-                          {question ? getQuestionPaperBadge(question) : id}
-                        </span>
-                        {question?.tag && (
-                          <span className="badge badge-section">{question.tag}</span>
-                        )}
+                {mathHelpItems.map(({ id, question }) => {
+                  const mistakeRec = state.mistakeBook?.[id];
+                  const studentWrongText =
+                    question && mistakeRec?.lastWrong
+                      ? formatStudentWrongChoice(question, mistakeRec.lastWrong)
+                      : '贴红标签跳过（暂无详细错选快照）';
+                  const correctAnsText = question ? formatCorrectAnswerText(question) : '';
+                  const tip = question ? getParentMathWalkthroughTip(question) : null;
+                  const figUrl =
+                    question && (question.kind === 'math_mc' || question.kind === 'math_fill')
+                      ? (question as ChoiceQuestion | FillQuestion).figUrl
+                      : undefined;
+                  const mcOptions =
+                    question && question.kind === 'math_mc'
+                      ? (question as ChoiceQuestion).options
+                      : undefined;
+
+                  return (
+                    <div
+                      key={id}
+                      className="math-help-item"
+                      data-testid={`math-help-card-${id}`}
+                      style={{
+                        flexDirection: 'column',
+                        alignItems: 'stretch',
+                        gap: 12,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'flex-start',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                        }}
+                      >
+                        <div className="math-help-badges">
+                          <span className="badge badge-due">
+                            {question ? getQuestionPaperBadge(question) : id}
+                          </span>
+                          {question?.tag && (
+                            <span className="badge badge-section">{question.tag}</span>
+                          )}
+                          {mistakeRec && mistakeRec.wrongCount > 0 && (
+                            <span className="badge badge-bonus">
+                              累计卡壳 {mistakeRec.wrongCount} 次
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          data-testid={`btn-resolve-math-help-${id}`}
+                          onClick={() => {
+                            onToggleMathHelp(id);
+                            onResolveMistake?.(id);
+                          }}
+                        >
+                          <Check size={17} /> 已讲完移除
+                        </button>
                       </div>
-                      <div className="math-help-prompt">
-                        {question ? (
-                          <MathText text={question.prompt} />
-                        ) : (
-                          <span>题号：{id}</span>
+
+                      <div className="math-help-body">
+                        <div className="math-help-prompt">
+                          {question ? (
+                            <MathText text={question.prompt} />
+                          ) : (
+                            <span>题号：{id}</span>
+                          )}
+                        </div>
+
+                        {figUrl && (
+                          <img
+                            src={figUrl}
+                            alt="数学红标签题图"
+                            className="math-fig-img"
+                            data-testid={`math-help-fig-${id}`}
+                            style={{ marginTop: 8, maxHeight: 220 }}
+                          />
+                        )}
+
+                        {mcOptions && mcOptions.length > 0 && (
+                          <div
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                              gap: 6,
+                              marginTop: 8,
+                              fontSize: '0.9em',
+                            }}
+                          >
+                            {mcOptions.map((opt, idx) => (
+                              <div
+                                key={idx}
+                                style={{
+                                  padding: '6px 10px',
+                                  borderRadius: 8,
+                                  background: '#f8fafc',
+                                  border: '1px solid #e2e8f0',
+                                }}
+                              >
+                                <strong>{OPTION_LETTERS[idx] ?? idx + 1}．</strong>
+                                <MathText text={opt} />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Student's last wrong snapshot + Parent-only green canonical answer */}
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                            gap: 10,
+                            marginTop: 10,
+                          }}
+                        >
+                          <div
+                            data-testid={`math-help-wrong-${id}`}
+                            style={{
+                              padding: '10px 12px',
+                              borderRadius: 10,
+                              background: '#fef2f2',
+                              border: '1.5px solid #fecaca',
+                              color: '#991b1b',
+                              fontSize: '0.9em',
+                            }}
+                          >
+                            <div style={{ fontWeight: 800, marginBottom: 4 }}>
+                              孩子上次作答记录
+                            </div>
+                            <div>{studentWrongText}</div>
+                          </div>
+
+                          {correctAnsText && (
+                            <div
+                              data-testid={`math-help-answer-${id}`}
+                              style={{
+                                padding: '10px 12px',
+                                borderRadius: 10,
+                                background: '#ecfdf5',
+                                border: '1.5px solid #6ee7b7',
+                                color: '#065f46',
+                                fontSize: '0.9em',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  fontWeight: 800,
+                                  marginBottom: 4,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 5,
+                                }}
+                              >
+                                <CheckCircle2 size={15} color="#059669" />
+                                <span>绿标正确答案（家长核对）</span>
+                              </div>
+                              <div style={{ fontWeight: 700 }}>
+                                <MathText text={correctAnsText} />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Parent 3-minute walkthrough script card */}
+                        {tip && (
+                          <div
+                            data-testid={`math-help-script-${id}`}
+                            style={{
+                              marginTop: 10,
+                              padding: '12px 14px',
+                              borderRadius: 12,
+                              background: '#eff6ff',
+                              border: '1.5px solid #bfdbfe',
+                              color: '#1e3a8a',
+                              fontSize: '0.88em',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 6,
+                              lineHeight: 1.55,
+                            }}
+                          >
+                            <div
+                              style={{
+                                fontWeight: 800,
+                                color: '#1d4ed8',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6,
+                              }}
+                            >
+                              <AppIcon name="bulb" size={16} />
+                              <span>家长 3 分钟讲题话术卡 · {tip.title}</span>
+                            </div>
+                            <div>
+                              <strong>第 1 分钟（问卡点）：</strong>
+                              先让孩子指着草稿纸说第一步思路，再给方向：<MathText text={tip.firstStepHint} />
+                            </div>
+                            <div>
+                              <strong>第 2 分钟（公式 + 极简母题类比）：</strong>
+                              <MathText text={tip.coreFormula} /> ｜ 例：<MathText text={tip.toyExample} />
+                            </div>
+                            <div>
+                              <strong>第 3 分钟（防再错口诀）：</strong>
+                              让孩子口头复述避坑点：<MathText text={tip.avoidTrap} />
+                            </div>
+                          </div>
                         )}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      data-testid={`btn-resolve-math-help-${id}`}
-                      onClick={() => onToggleMathHelp(id)}
-                    >
-                      <Check size={17} /> 已讲完移除
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -590,6 +866,37 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
 
               <div className="setting-toggle-row">
                 <div>
+                  <div className="setting-toggle-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Clock size={16} color="#0f766e" />
+                    <span>星屋每日温和限时提醒（今日已停留 {todayCabinMins} 分钟）</span>
+                  </div>
+                  <div className="setting-toggle-desc">
+                    达到设定时长后仅在星屋弹出温和引导气泡提醒回地图闯关，不强制锁屏踢出。
+                  </div>
+                </div>
+                <div
+                  className="target-choice-group"
+                  role="radiogroup"
+                  aria-label="星屋每日温和限时提醒"
+                >
+                  {CABIN_SOFT_LIMIT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={cabinSoftLimit === opt.value}
+                      data-testid={`cabin-soft-limit-${opt.value}`}
+                      className={`btn ${cabinSoftLimit === opt.value ? 'btn-primary' : 'btn-ghost'}`}
+                      onClick={() => onUpdateSettings({ cabinDailySoftLimitMins: opt.value })}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-toggle-row">
+                <div>
                   <div className="setting-toggle-title">
                     本周容错盾牌（{state.weeklyShield.weekKey} · 剩余 {state.weeklyShield.remaining} / 1 面）
                   </div>
@@ -610,6 +917,63 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                   <Shield size={17} /> 启用本周容错盾
                 </button>
               </div>
+            </div>
+          </section>
+
+          {/* Per-Subject Difficulty Tier Configuration (7 Subjects: L1 / L2 / L3) */}
+          <section className="card" data-testid="parent-subject-tiers">
+            <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Layers size={20} color="#0f766e" /> 分科基础分层设定（7 科独立档位）
+            </h3>
+            <p style={{ marginTop: 0, color: 'var(--ink-sub)', fontSize: '0.9em' }}>
+              按各科真实基础独立定档：L1 零基础首通宽容 1 次提示拿 3 星，L2/L3 首作低于 60% 自动触发 0 惩罚 L1 加油站。
+            </p>
+            <div className="setting-toggle-list">
+              {SUBJECT_TIER_ROWS.map((row) => {
+                const currentTier = getSubjectTier(state, row.key);
+                const meta = TIER_META[currentTier];
+                return (
+                  <div
+                    key={row.key}
+                    className="setting-toggle-row"
+                    data-testid={`parent-tier-row-${row.key}`}
+                  >
+                    <div>
+                      <div className="setting-toggle-title">
+                        {row.label}
+                        <span
+                          className="badge badge-section"
+                          style={{ marginLeft: 8, fontSize: '0.78em' }}
+                        >
+                          {meta.shortLabel}
+                        </span>
+                      </div>
+                      <div className="setting-toggle-desc">
+                        {row.defaultNote} · {meta.targetScore}
+                      </div>
+                    </div>
+                    <div
+                      className="target-choice-group"
+                      role="radiogroup"
+                      aria-label={`${row.label}分层档位`}
+                    >
+                      {TIER_CHOICES.map((choice) => (
+                        <button
+                          key={choice.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={currentTier === choice.value}
+                          data-testid={`parent-tier-${row.key}-${choice.value}`}
+                          className={`btn ${currentTier === choice.value ? 'btn-primary' : 'btn-ghost'}`}
+                          onClick={() => handleChangeTier(row.key, choice.value)}
+                        >
+                          {choice.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </section>
 
@@ -857,6 +1221,7 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
             state={state}
             onUpdateSettings={onUpdateSettings}
             onRestoreState={onRestoreState}
+            onRecordBackup={onRecordBackup}
           />
         </div>
       )}

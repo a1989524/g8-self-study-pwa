@@ -11,10 +11,13 @@ import type {
   CabinSlotId,
   DailyReceipt,
   DailyRecord,
+  GachaStarTier,
   LevelProgressRecord,
+  QuestionKind,
   QuestSubjectTab,
   StarCabinState,
   StudyBlockId,
+  SubjectTier,
   WishRequestRecord,
 } from './types';
 
@@ -68,20 +71,94 @@ export function detectBlindGuess(
 }
 
 /**
+ * Per-question-kind minimum thinking threshold (in ms) for anti-gaming blind-guess detection.
+ * Returns null when the question kind is exempt (poetry_self_check is paper handwriting self-check).
+ */
+export function getMinThinkMsForKind(kind: QuestionKind | undefined): number | null {
+  switch (kind) {
+    case 'poetry_self_check':
+      return null;
+    case 'mc':
+      return 1200;
+    case 'math_mc':
+    case 'math_fill':
+      return 2500;
+    case 'history_hunt':
+      return 2000;
+    default:
+      return BLIND_GUESS_MS_THRESHOLD;
+  }
+}
+
+/**
+ * Kind-aware anti-gaming blind-guess detector:
+ * - Applies per-kind minimum thinking thresholds (mc: 1200ms, math_*: 2500ms,
+ *   history_hunt: 2000ms, poetry_self_check: exempt, others: 1500ms).
+ * - Triggers ONLY when >= 3 consecutive submissions are BOTH faster than their kind
+ *   threshold AND wrong on the first try.
+ */
+export function detectBlindGuessByKinds(
+  elapsedMsList: number[],
+  firstTryCorrectFlags: boolean[],
+  kinds: Array<QuestionKind | undefined>
+): boolean {
+  if (elapsedMsList.length < 3) return false;
+  let fastStreak = 0;
+  for (let i = 0; i < elapsedMsList.length; i++) {
+    const minMs = getMinThinkMsForKind(kinds[i]);
+    if (minMs === null) {
+      fastStreak = 0;
+      continue;
+    }
+    const ms = elapsedMsList[i] ?? Number.POSITIVE_INFINITY;
+    const isFast = Number.isFinite(ms) && ms < minMs;
+    const isWrong = firstTryCorrectFlags[i] === false;
+    if (isFast && isWrong) {
+      fastStreak += 1;
+      if (fastStreak >= 3) return true;
+    } else {
+      fastStreak = 0;
+    }
+  }
+  return false;
+}
+
+export interface ComputeLevelStarsOptions {
+  /** Whether the student corrected all wrong/skipped questions in retry mode (guarantees 2 stars) */
+  retryAllCorrect?: boolean;
+  /** Learner difficulty tier for the subject (L1 first-clear allows 1 hint for 3 stars) */
+  tier?: SubjectTier;
+  /** Whether this completion is the first-ever clear of the level */
+  isFirstClear?: boolean;
+}
+
+/**
  * Compute anti-frustration 1-3 level stars:
  * - Guaranteed 1 star for completing the level
- * - 2 stars when firstTryAccuracyPct >= 80 && skippedCount === 0
- * - 3 stars when firstTryAccuracyPct >= 95 && usedHintsCount === 0 && skippedCount === 0
+ * - 2 stars when (firstTryAccuracyPct >= 80 && skippedCount === 0) or options.retryAllCorrect is true
+ * - 3 stars when firstTryAccuracyPct >= 95 && usedHintsCount <= maxHints && skippedCount === 0
+ *   (maxHints is 0 by default; 1 when options.tier === 'L1' && options.isFirstClear)
  */
 export function computeLevelStars(
   firstTryAccuracyPct: number,
   usedHintsCount: number,
-  skippedCount: number
+  skippedCount: number,
+  options?: ComputeLevelStarsOptions
 ): 1 | 2 | 3 {
-  if (firstTryAccuracyPct >= 95 && usedHintsCount === 0 && skippedCount === 0) {
+  const maxHintsForThreeStars =
+    options?.tier === 'L1' && options?.isFirstClear === true ? 1 : 0;
+
+  if (
+    firstTryAccuracyPct >= 95 &&
+    usedHintsCount <= maxHintsForThreeStars &&
+    skippedCount === 0
+  ) {
     return 3;
   }
-  if (firstTryAccuracyPct >= 80 && skippedCount === 0) {
+  if (
+    (firstTryAccuracyPct >= 80 && skippedCount === 0) ||
+    options?.retryAllCorrect === true
+  ) {
     return 2;
   }
   return 1;
@@ -212,6 +289,9 @@ export interface LevelCompletionPayload {
   skippedCount: number;
   isRevenge?: boolean;
   isBoss?: boolean;
+  isPracticeOnly?: boolean;
+  retryAllCorrect?: boolean;
+  tier?: SubjectTier;
 }
 
 export interface LevelCompletionOutcome {
@@ -230,16 +310,56 @@ export function applyLevelCompletion(
   const safeTotal = Math.max(0, payload.totalQuestions);
   const safeCorrect = Math.max(0, Math.min(safeTotal, payload.firstTryCorrectCount));
   const accuracyPct = safeTotal > 0 ? Math.round((safeCorrect / safeTotal) * 100) : 100;
-  const starsEarned = computeLevelStars(accuracyPct, payload.usedHintsCount, payload.skippedCount);
 
   const prevProgressMap = state.levelProgress ?? {};
   const prevProgress = prevProgressMap[payload.levelId];
   const isFirstClear = !prevProgress || prevProgress.completedCount === 0;
+  const prevStars = prevProgress?.stars ?? 0;
 
-  // Anti-farming: only first-ever clear of a level awards coins; replays award 0 coins
+  const effectiveTier = payload.tier ?? state.subjectTier?.[payload.subject];
+  const starOptions: ComputeLevelStarsOptions | undefined =
+    payload.retryAllCorrect !== undefined || effectiveTier !== undefined
+      ? {
+          retryAllCorrect: payload.retryAllCorrect,
+          tier: effectiveTier,
+          isFirstClear,
+        }
+      : undefined;
+  const starsEarned = computeLevelStars(
+    accuracyPct,
+    payload.usedHintsCount,
+    payload.skippedCount,
+    starOptions
+  );
+
+  // Practice-only redo (e.g. single-question mistake book redo):
+  // Never award coins, gacha tokens, daily levels/stars, or virtual levelProgress;
+  // only refresh updatedAt while keeping all other state intact.
+  if (payload.isPracticeOnly === true) {
+    const existingDailyLevels = state.dailyLevelsCleared?.[payload.dateKey] ?? [];
+    return {
+      state: {
+        ...state,
+        updatedAt: new Date().toISOString(),
+      },
+      starsEarned,
+      coinsAwarded: 0,
+      gachaTokensAwarded: 0,
+      isFirstClear: false,
+      dailyLevelsCount: existingDailyLevels.length,
+    };
+  }
+
+  // Anti-farming:
+  // - First-ever clear awards base 8 coins (+4 for 3-star, +6 for revenge)
+  // - Upgrading an already-cleared <3-star level to 3-star awards a one-time +4 coin delta
+  // - All other replays award 0 coins
+  const isStarUpgradeToThree = !isFirstClear && prevStars < 3 && starsEarned === 3;
   const coinsAwarded = isFirstClear
     ? 8 + (starsEarned === 3 ? 4 : 0) + (payload.isRevenge ? 6 : 0)
-    : 0;
+    : isStarUpgradeToThree
+      ? 4
+      : 0;
 
   const nextLevelRecord: LevelProgressRecord = {
     levelId: payload.levelId,
@@ -293,6 +413,7 @@ export function applyLevelCompletion(
         new Set([...prevBlock.firstTryWrongIds, ...incomingWrongIds])
       ).sort(),
       cleared: true,
+      coinsAwarded: prevBlock.coinsAwarded + coinsAwarded,
     };
   } else {
     // Distinct level cleared in the same subject/block today: cleanly accumulate stats & coins
@@ -695,7 +816,7 @@ function getSafeCabin(state: AppStateV1): StarCabinState {
   const owned = Array.from(
     new Set([
       ...STARTER_CABIN_ITEM_IDS,
-      ...raw.ownedItemIds.filter((id) => Boolean(CABIN_ITEM_BY_ID[id])),
+      ...raw.ownedItemIds.filter((id) => typeof id === 'string' && id.trim().length > 0),
     ])
   );
   const ownedSet = new Set(owned);
@@ -715,6 +836,12 @@ function getSafeCabin(state: AppStateV1): StarCabinState {
     equipped: safeEquipped,
     lampOn: raw.lampOn,
     mascotName: raw.mascotName,
+    ...(raw.placements !== undefined ? { placements: raw.placements } : {}),
+    ...(raw.dollOutfits !== undefined ? { dollOutfits: raw.dollOutfits } : {}),
+    ...(raw.activeDollId !== undefined ? { activeDollId: raw.activeDollId } : {}),
+    ...(raw.gachaPity4 !== undefined ? { gachaPity4: raw.gachaPity4 } : {}),
+    ...(raw.gachaPity5 !== undefined ? { gachaPity5: raw.gachaPity5 } : {}),
+    ...(raw.townLayoutVersion !== undefined ? { townLayoutVersion: raw.townLayoutVersion } : {}),
   };
 }
 
@@ -725,6 +852,9 @@ export function buyCabinItem(
   const item = CABIN_ITEM_BY_ID[itemId];
   if (!item) {
     return { ok: false, state, reason: '找不到该星屋物品。' };
+  }
+  if (item.acquireMode === 'achievement' || item.acquireMode === 'starter') {
+    return { ok: false, state, reason: '该物品为专属奖励，不可直接购买。' };
   }
   const cabin = getSafeCabin(state);
   if (cabin.ownedItemIds.includes(item.id)) {
@@ -758,13 +888,75 @@ export function buyCabinItem(
   };
 }
 
+const GACHA_TIER_WEIGHTS: Record<GachaStarTier, number> = {
+  3: 60,
+  4: 30,
+  5: 10,
+};
+
+function resolveItemStarTier(item: CabinItemDef): GachaStarTier {
+  if (item.starTier === 3 || item.starTier === 4 || item.starTier === 5) {
+    return item.starTier;
+  }
+  if (item.rarity === 'rare') {
+    return item.priceCoins >= 50 ? 5 : 4;
+  }
+  return 3;
+}
+
+function safeRngUnit(rng: () => number): number {
+  const raw = rng();
+  return Number.isFinite(raw) ? Math.min(0.999999999999, Math.max(0, raw)) : 0;
+}
+
+export interface RollCabinGachaOptions {
+  customCatalog?: readonly CabinItemDef[];
+  rng?: () => number;
+}
+
+export interface RollCabinGachaResult {
+  ok: boolean;
+  state: AppStateV1;
+  item?: CabinItemDef;
+  starTier?: GachaStarTier;
+  reason?: string;
+}
+
+/**
+ * White-hat zero-duplicate weighted gacha:
+ * - Filters out already-owned items and achievement-exclusive / starter items.
+ * - Base tier weights: 3-star 60% / 4-star 30% / 5-star 10% (automatically re-normalized
+ *   over remaining non-empty tiers so the pool can always be completed with 0 duplicates).
+ * - Pity protection: guarantees >= 4-star every 5 rolls (gachaPity4) and 5-star every
+ *   10 rolls (gachaPity5) whenever items of those tiers remain in the pool.
+ * - Backward compatible with legacy rollCabinGacha(state) and rollCabinGacha(state, rng).
+ */
 export function rollCabinGacha(
   state: AppStateV1,
-  rng: () => number = Math.random
-): { ok: boolean; state: AppStateV1; item?: CabinItemDef; reason?: string } {
+  customCatalogOrRng?: (() => number) | readonly CabinItemDef[] | RollCabinGachaOptions,
+  maybeRng?: () => number
+): RollCabinGachaResult {
+  let catalog: readonly CabinItemDef[] = CABIN_CATALOG;
+  let rng: () => number = maybeRng ?? Math.random;
+
+  if (typeof customCatalogOrRng === 'function') {
+    rng = customCatalogOrRng;
+  } else if (Array.isArray(customCatalogOrRng)) {
+    catalog = customCatalogOrRng;
+  } else if (customCatalogOrRng && typeof customCatalogOrRng === 'object') {
+    const opts = customCatalogOrRng as RollCabinGachaOptions;
+    if (opts.customCatalog) catalog = opts.customCatalog;
+    if (opts.rng) rng = opts.rng;
+  }
+
   const cabin = getSafeCabin(state);
   const owned = new Set(cabin.ownedItemIds);
-  const pool = CABIN_CATALOG.filter((i) => !owned.has(i.id));
+  const pool = catalog.filter(
+    (item) =>
+      !owned.has(item.id) &&
+      item.acquireMode !== 'achievement' &&
+      item.acquireMode !== 'starter'
+  );
 
   if (pool.length === 0) {
     return { ok: false, state, reason: '星屋图鉴已全部集齐，没有可抽取的新物品啦！' };
@@ -778,21 +970,78 @@ export function rollCabinGacha(
     };
   }
 
-  const rawRand = rng();
-  const safeRand = Number.isFinite(rawRand)
-    ? Math.min(0.999999999999, Math.max(0, rawRand))
-    : 0;
-  const idx = Math.floor(safeRand * pool.length);
-  const won = pool[idx]!;
+  const pool3: CabinItemDef[] = [];
+  const pool4: CabinItemDef[] = [];
+  const pool5: CabinItemDef[] = [];
+  for (const item of pool) {
+    const tier = resolveItemStarTier(item);
+    if (tier === 5) pool5.push(item);
+    else if (tier === 4) pool4.push(item);
+    else pool3.push(item);
+  }
+
+  const prevPity4 = Math.max(0, Math.floor(cabin.gachaPity4 ?? 0));
+  const prevPity5 = Math.max(0, Math.floor(cabin.gachaPity5 ?? 0));
+  const nextCount4 = prevPity4 + 1;
+  const nextCount5 = prevPity5 + 1;
+
+  let candidateBuckets: Array<{ tier: GachaStarTier; items: CabinItemDef[]; weight: number }>;
+  if (nextCount5 >= 10 && pool5.length > 0) {
+    candidateBuckets = [{ tier: 5, items: pool5, weight: GACHA_TIER_WEIGHTS[5] }];
+  } else if (nextCount4 >= 5 && (pool4.length > 0 || pool5.length > 0)) {
+    candidateBuckets = [
+      ...(pool4.length > 0
+        ? [{ tier: 4 as const, items: pool4, weight: GACHA_TIER_WEIGHTS[4] }]
+        : []),
+      ...(pool5.length > 0
+        ? [{ tier: 5 as const, items: pool5, weight: GACHA_TIER_WEIGHTS[5] }]
+        : []),
+    ];
+  } else {
+    candidateBuckets = [
+      ...(pool3.length > 0
+        ? [{ tier: 3 as const, items: pool3, weight: GACHA_TIER_WEIGHTS[3] }]
+        : []),
+      ...(pool4.length > 0
+        ? [{ tier: 4 as const, items: pool4, weight: GACHA_TIER_WEIGHTS[4] }]
+        : []),
+      ...(pool5.length > 0
+        ? [{ tier: 5 as const, items: pool5, weight: GACHA_TIER_WEIGHTS[5] }]
+        : []),
+    ];
+  }
+
+  let chosenBucket = candidateBuckets[candidateBuckets.length - 1]!;
+  if (candidateBuckets.length > 1) {
+    const totalWeight = candidateBuckets.reduce((acc, b) => acc + b.weight, 0);
+    let cursor = safeRngUnit(rng) * totalWeight;
+    for (const bucket of candidateBuckets) {
+      cursor -= bucket.weight;
+      if (cursor < 0) {
+        chosenBucket = bucket;
+        break;
+      }
+    }
+  }
+
+  const itemIdx = Math.floor(safeRngUnit(rng) * chosenBucket.items.length);
+  const won = chosenBucket.items[itemIdx]!;
+  const wonTier = chosenBucket.tier;
+
+  const nextPity5 = wonTier === 5 ? 0 : nextCount5;
+  const nextPity4 = wonTier >= 4 ? 0 : nextCount4;
 
   const nextCabin: StarCabinState = {
     ...cabin,
     ownedItemIds: [...cabin.ownedItemIds, won.id],
+    gachaPity4: nextPity4,
+    gachaPity5: nextPity5,
   };
 
   return {
     ok: true,
     item: won,
+    starTier: wonTier,
     state: {
       ...state,
       updatedAt: new Date().toISOString(),
@@ -801,6 +1050,111 @@ export function rollCabinGacha(
         gachaTokens: tokens - 1,
       },
       starCabin: nextCabin,
+    },
+  };
+}
+
+export interface ClaimAchievementRewardPayload {
+  id: string;
+  coins?: number;
+  gachaTokens?: number;
+  unlockItemId?: string;
+  nowIso?: string;
+}
+
+export interface ClaimAchievementRewardResult {
+  ok: boolean;
+  state: AppStateV1;
+  coinsAwarded: number;
+  gachaTokensAwarded: number;
+  unlockedItemId?: string;
+  reason?: string;
+}
+
+/**
+ * Idempotently claim an achievement reward:
+ * - Rejects empty IDs or already-claimed achievements without mutating state.
+ * - First claim credits coins, gachaTokens, optionally unlocks a cabin trophy or doll
+ *   wardrobe item into starCabin.ownedItemIds, and records the claim in state.claimedAchievements.
+ */
+export function claimAchievementReward(
+  state: AppStateV1,
+  payload: ClaimAchievementRewardPayload
+): ClaimAchievementRewardResult {
+  const id = payload.id.trim();
+  if (!id) {
+    return {
+      ok: false,
+      state,
+      coinsAwarded: 0,
+      gachaTokensAwarded: 0,
+      reason: '成就编号无效。',
+    };
+  }
+
+  const prevClaimed = state.claimedAchievements ?? {};
+  if (prevClaimed[id]) {
+    return {
+      ok: false,
+      state,
+      coinsAwarded: 0,
+      gachaTokensAwarded: 0,
+      reason: '该成就奖励已经领取过了。',
+    };
+  }
+
+  const coinsAwarded =
+    typeof payload.coins === 'number' && Number.isFinite(payload.coins)
+      ? Math.max(0, Math.round(payload.coins))
+      : 0;
+  const gachaTokensAwarded =
+    typeof payload.gachaTokens === 'number' && Number.isFinite(payload.gachaTokens)
+      ? Math.max(0, Math.floor(payload.gachaTokens))
+      : 0;
+  const claimedAt =
+    payload.nowIso && payload.nowIso.trim().length > 0
+      ? payload.nowIso
+      : new Date().toISOString();
+
+  let nextCabin: StarCabinState | undefined;
+  let unlockedItemId: string | undefined;
+  const rawUnlockId = payload.unlockItemId?.trim();
+  if (rawUnlockId) {
+    const cabin = getSafeCabin(state);
+    if (!cabin.ownedItemIds.includes(rawUnlockId)) {
+      nextCabin = {
+        ...cabin,
+        ownedItemIds: [...cabin.ownedItemIds, rawUnlockId],
+      };
+      unlockedItemId = rawUnlockId;
+    } else {
+      nextCabin = cabin;
+    }
+  }
+
+  return {
+    ok: true,
+    coinsAwarded,
+    gachaTokensAwarded,
+    ...(unlockedItemId ? { unlockedItemId } : {}),
+    state: {
+      ...state,
+      updatedAt: claimedAt,
+      wallet: {
+        ...state.wallet,
+        coins: state.wallet.coins + coinsAwarded,
+        lifetimeCoins: state.wallet.lifetimeCoins + coinsAwarded,
+        gachaTokens: (state.wallet.gachaTokens ?? 0) + gachaTokensAwarded,
+        lifetimeGachaTokens: (state.wallet.lifetimeGachaTokens ?? 0) + gachaTokensAwarded,
+      },
+      claimedAchievements: {
+        ...prevClaimed,
+        [id]: {
+          claimedAt,
+          rewardGranted: true,
+        },
+      },
+      ...(nextCabin ? { starCabin: nextCabin } : {}),
     },
   };
 }

@@ -30,13 +30,70 @@ export type QuestionKind =
 
 export type BioGeoSubject = 'bio' | 'geo';
 export type KnowledgeSubject = 'bio' | 'geo' | 'history' | 'physics';
+export type ExtendedKnowledgeSubject = KnowledgeSubject | 'chinese' | 'english' | 'math';
 
 export type QuestionLevel = 'L1' | 'L2' | 'L3';
+export type SubjectTier = 'L1' | 'L2' | 'L3';
+export type GachaStarTier = 3 | 4 | 5;
 
 export type KnowledgeTier = 'must' | 'stretch';
 
 /** Error attribution codes: P=prerequisite gap, R=rule confusion, F=terminology typo / map reading slip */
 export type ErrorTrapCategory = 'P' | 'R' | 'F';
+
+export interface WorkedExampleSpec {
+  scenario: string;
+  steps: string[];
+  fadeStepIdx: number;
+  takeaway: string;
+}
+
+export interface WrongChoiceSnapshot {
+  selectedOpts?: string[];
+  textVal?: string;
+  wrongOccAnswers?: Record<number, string>;
+  histChoiceIdx?: number;
+  histElapsedSec?: number;
+  poetryWrongChars?: string[];
+  guidedSkip?: boolean;
+  levelId?: string;
+  at: string;
+}
+
+export interface MistakeRecord {
+  questionId: string;
+  subject: SubjectKey;
+  levelId?: string;
+  firstWrongAt: string;
+  lastWrongAt: string;
+  wrongCount: number;
+  status: 'active' | 'resolved';
+  resolvedAt?: string;
+  lastWrong: WrongChoiceSnapshot;
+  recentHistory?: WrongChoiceSnapshot[];
+}
+
+export interface AchievementClaimRecord {
+  claimedAt: string;
+  rewardGranted: boolean;
+}
+
+export interface TownPlacement {
+  instanceId: string;
+  itemId: string;
+  roomId: string;
+  xPct: number;
+  yPct: number;
+  scale?: number;
+  flipped?: boolean;
+  zBoost?: number;
+}
+
+export interface DollOutfitState {
+  dollId: string;
+  equippedLayers: Record<string, string>;
+  expression?: 'happy' | 'wink' | 'starry' | 'sleep' | 'think';
+}
 
 export interface BaseQuestion {
   id: string;
@@ -55,6 +112,10 @@ export interface BaseQuestion {
   tag: string;
   prompt: string;
   explanation?: string;
+  /** Optional three-step progressive hint ladder */
+  stepHints?: [string, string, string];
+  /** Optional faded worked example attached to this question */
+  workedExample?: WorkedExampleSpec;
 }
 
 export type DrillQuestionBase = BaseQuestion;
@@ -77,10 +138,10 @@ export interface TypoRedline {
   tip: string;
 }
 
-export interface KnowledgePoint {
+export interface KnowledgePoint<S extends ExtendedKnowledgeSubject = KnowledgeSubject> {
   /** Globally unique id: SW-Kxx (bio), DL-Kxx (geo), LS-Kxx (history), WL-Kxx (physics) */
   id: string;
-  subject: KnowledgeSubject;
+  subject: S;
   /** Textbook unit or foundational module label */
   unit: string;
   /** Textbook chapter title aligned verbatim with question.chapter */
@@ -113,7 +174,13 @@ export interface KnowledgePoint {
   formulaCard?: string;
   /** Optional linked PhET simulation task id (e.g. WL-PHET-01) */
   phetTaskId?: string;
+  /** Optional faded worked example attached to this knowledge point */
+  workedExample?: WorkedExampleSpec;
+  /** Optional built-in interactive physics micro-lab identifier */
+  labId?: 'motion' | 'sound' | 'phase' | 'optics' | 'lens' | 'density';
 }
+
+export type ExtendedKnowledgePoint = KnowledgePoint<ExtendedKnowledgeSubject>;
 
 export interface ChoiceQuestion extends BaseQuestion {
   kind: 'mc' | 'multi_mc' | 'math_mc';
@@ -290,6 +357,10 @@ export interface AppSettings {
   dailyLevelTarget?: number;
   /** Daily cleared levels required before Star Cabin decoration/gacha unlocks (0 = always unlocked) */
   cabinUnlockAfterLevels?: 0 | 3 | 6;
+  /** Optional daily soft time limit for Star Cabin play in minutes (0 = no limit) */
+  cabinDailySoftLimitMins?: 0 | 10 | 15 | 20;
+  /** Optional eye-rest reminder interval measured in cleared levels */
+  eyeRestIntervalLevels?: 3 | 4;
 }
 
 export type QuestSubjectTab =
@@ -470,6 +541,20 @@ export interface CabinItemDef {
     width: number;
   };
   interactQuote: string;
+  starTier?: GachaStarTier;
+  acquireMode?: 'shop_or_gacha' | 'achievement' | 'starter';
+  roomZone?: 'floor' | 'wall' | 'rug' | 'pet' | 'prop';
+  interactionKind?:
+    | 'sleep'
+    | 'study'
+    | 'eat_drink'
+    | 'dressup'
+    | 'pet_play'
+    | 'music'
+    | 'swing'
+    | 'lamp'
+    | 'window'
+    | 'trophy';
 }
 
 export interface StarCabinState {
@@ -477,6 +562,12 @@ export interface StarCabinState {
   equipped: Partial<Record<CabinSlotId, string>>;
   lampOn: boolean;
   mascotName: string;
+  placements?: TownPlacement[];
+  dollOutfits?: Record<string, DollOutfitState>;
+  activeDollId?: string;
+  gachaPity4?: number;
+  gachaPity5?: number;
+  townLayoutVersion?: number;
 }
 
 export interface AppStateV1 {
@@ -519,4 +610,18 @@ export interface AppStateV1 {
   dailyLevelsCleared?: Record<string, string[]>;
   /** Interactive Star Cabin inventory, equipped slots, lamp state, and mascot name */
   starCabin?: StarCabinState;
+  /** Structured mistake snapshots and resolution tracking keyed by questionId */
+  mistakeBook?: Record<string, MistakeRecord>;
+  /** Per-subject learner difficulty tier (L1/L2/L3) */
+  subjectTier?: Partial<Record<QuestSubjectTab, SubjectTier>>;
+  /** Claimed achievement records keyed by achievementId (idempotent) */
+  claimedAchievements?: Record<string, AchievementClaimRecord>;
+  /** ISO timestamp of the latest JSON backup export */
+  lastBackupAt?: string;
+  /** Total cleared level count at the time of the latest JSON backup */
+  lastBackupClearedLevels?: number;
+  /** Minutes spent in Star Cabin per local dateKey (YYYY-MM-DD) */
+  dailyCabinMinutes?: Record<string, number>;
+  /** Eye-rest prompt count triggered per local dateKey (YYYY-MM-DD) */
+  dailyEyeRestPrompts?: Record<string, number>;
 }

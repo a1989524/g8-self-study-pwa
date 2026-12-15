@@ -19,7 +19,7 @@ function getAudioContext(): AudioContextLike | null {
     if (typeof window === 'undefined') return null;
     if (cachedContext) {
       if (cachedContext.state === 'suspended') {
-        void cachedContext.resume().catch(() => {});
+        void cachedContext.resume().catch(() => undefined);
       }
       return cachedContext;
     }
@@ -31,7 +31,7 @@ function getAudioContext(): AudioContextLike | null {
     if (typeof Ctor !== 'function') return null;
     cachedContext = new Ctor();
     if (cachedContext.state === 'suspended') {
-      void cachedContext.resume().catch(() => {});
+      void cachedContext.resume().catch(() => undefined);
     }
     return cachedContext;
   } catch {
@@ -75,7 +75,7 @@ function scheduleTones(tones: ToneSpec[]): void {
       osc.stop(end + 0.01);
     }
   } catch {
-    // Silent no-op when audio playback is blocked or unavailable
+    return;
   }
 }
 
@@ -182,5 +182,79 @@ export function playMascotBoop(enabled: boolean): void {
   scheduleTones([
     { freq: 520, endFreq: 780, durationSec: 0.07, delaySec: 0, type: 'sine', peakGain: 0.07 },
     { freq: 880, endFreq: 1046.5, durationSec: 0.08, delaySec: 0.06, type: 'triangle', peakGain: 0.06 },
+  ]);
+}
+
+/**
+ * Tiered celebratory reveal fanfare for Star Cabin gacha drops:
+ * - 3-star: crisp two-note bell chime
+ * - 4-star: ascending sky-blue to violet three-note triad
+ * - 5-star: radiant five-note golden arpeggio
+ */
+export function playGachaTierReveal(enabled: boolean, starTier: 3 | 4 | 5): void {
+  if (!enabled) return;
+  if (starTier === 5) {
+    scheduleTones([
+      { freq: 523.25, durationSec: 0.11, delaySec: 0, type: 'triangle', peakGain: 0.085 },
+      { freq: 659.25, durationSec: 0.12, delaySec: 0.075, type: 'triangle', peakGain: 0.09 },
+      { freq: 783.99, durationSec: 0.14, delaySec: 0.15, type: 'triangle', peakGain: 0.095 },
+      { freq: 1046.5, durationSec: 0.18, delaySec: 0.225, type: 'sine', peakGain: 0.105 },
+      { freq: 1318.51, durationSec: 0.34, delaySec: 0.305, type: 'sine', peakGain: 0.11 },
+    ]);
+    return;
+  }
+  if (starTier === 4) {
+    scheduleTones([
+      { freq: 587.33, durationSec: 0.095, delaySec: 0, type: 'triangle', peakGain: 0.082 },
+      { freq: 739.99, durationSec: 0.11, delaySec: 0.085, type: 'triangle', peakGain: 0.09 },
+      { freq: 1174.66, durationSec: 0.24, delaySec: 0.175, type: 'sine', peakGain: 0.1 },
+    ]);
+    return;
+  }
+  scheduleTones([
+    { freq: 659.25, durationSec: 0.09, delaySec: 0, type: 'triangle', peakGain: 0.08 },
+    { freq: 987.77, durationSec: 0.16, delaySec: 0.075, type: 'sine', peakGain: 0.09 },
+  ]);
+}
+
+/** Light upward glide when picking up a furniture item or character doll. */
+export function playDragLift(enabled: boolean): void {
+  if (!enabled) return;
+  scheduleTones([
+    { freq: 340, endFreq: 560, durationSec: 0.075, delaySec: 0, type: 'sine', peakGain: 0.06 },
+    { freq: 620, endFreq: 740, durationSec: 0.055, delaySec: 0.045, type: 'triangle', peakGain: 0.04 },
+  ]);
+}
+
+/** Soft jelly-bounce landing tone when dropping a furniture item or character doll. */
+export function playDragDrop(enabled: boolean): void {
+  if (!enabled) return;
+  scheduleTones([
+    { freq: 290, endFreq: 175, durationSec: 0.075, delaySec: 0, type: 'sine', peakGain: 0.075 },
+    { freq: 240, endFreq: 390, durationSec: 0.065, delaySec: 0.055, type: 'sine', peakGain: 0.055 },
+    { freq: 360, endFreq: 280, durationSec: 0.055, delaySec: 0.115, type: 'triangle', peakGain: 0.04 },
+  ]);
+}
+
+/** Crisp stamp-down thud plus clean resolution chime when a mistake is conquered. */
+export function playStampResolved(enabled: boolean): void {
+  if (!enabled) return;
+  scheduleTones([
+    { freq: 195, endFreq: 95, durationSec: 0.055, delaySec: 0, type: 'triangle', peakGain: 0.095 },
+    { freq: 740, endFreq: 680, durationSec: 0.045, delaySec: 0.025, type: 'sine', peakGain: 0.055 },
+    { freq: 880, durationSec: 0.09, delaySec: 0.075, type: 'triangle', peakGain: 0.075 },
+    { freq: 1174.66, durationSec: 0.15, delaySec: 0.14, type: 'sine', peakGain: 0.08 },
+  ]);
+}
+
+/** Warm golden rolled chord when an achievement milestone unlocks. */
+export function playAchievementUnlock(enabled: boolean): void {
+  if (!enabled) return;
+  scheduleTones([
+    { freq: 440, durationSec: 0.34, delaySec: 0, type: 'sine', peakGain: 0.07 },
+    { freq: 554.37, durationSec: 0.34, delaySec: 0.045, type: 'triangle', peakGain: 0.065 },
+    { freq: 659.25, durationSec: 0.36, delaySec: 0.09, type: 'triangle', peakGain: 0.07 },
+    { freq: 880, durationSec: 0.4, delaySec: 0.145, type: 'sine', peakGain: 0.08 },
+    { freq: 1108.73, durationSec: 0.34, delaySec: 0.21, type: 'sine', peakGain: 0.06 },
   ]);
 }

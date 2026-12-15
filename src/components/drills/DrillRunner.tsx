@@ -25,9 +25,9 @@ import type {
   ChoiceQuestion,
   DrillQuestion,
   EnglishTypeQuestion,
+  ExtendedKnowledgePoint,
   FillQuestion,
   HistoryHuntQuestion,
-  KnowledgePoint,
   OcclusionQuestion,
   PoetrySelfCheckQuestion,
   StudyBlockId,
@@ -64,7 +64,7 @@ export interface DrillRunnerProps {
   /** Optional bypass for blind-guess circuit breaker on short targeted sprints */
   skipBlindGuess?: boolean;
   /** Optional KnowledgePoint dictionary for post-answer summary cards (non-math only) */
-  knowledgeById?: Record<string, KnowledgePoint>;
+  knowledgeById?: Record<string, ExtendedKnowledgePoint>;
 }
 
 interface FirstRoundTelemetry {

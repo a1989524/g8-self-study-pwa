@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
+  FlaskConical,
   Layers,
   Lightbulb,
   Play,
@@ -16,6 +18,7 @@ import {
 import { State } from 'ts-fsrs';
 import type {
   DrillQuestion,
+  ExtendedKnowledgePoint,
   KnowledgePoint,
   KnowledgeSubject,
   KnowledgeTier,
@@ -24,11 +27,24 @@ import type {
   StoredCardRecord,
 } from '../core/types';
 import { ensureCardDates, getDueQuestionIds } from '../core/fsrsEngine';
+import { CHINESE8A_KNOWLEDGE_POINTS } from '../data/chinese8aKnowledge';
+import { CHINESE8A_OBJECTIVES, CHINESE8A_POETRY_CARDS } from '../data/chinese8a';
+import {
+  ENGLISH8A_GRAMMAR_QUESTIONS,
+  ENGLISH8A_KNOWLEDGE_POINTS,
+} from '../data/englishGrammar';
 import { AppIcon } from './AppIcon';
 import { DiagramPreview } from './DiagramPreview';
+import {
+  PhysicsMicroLab,
+  getPhysicsLabIdForKp,
+  type PhysicsLabId,
+} from './physics/PhysicsMicroLabs';
+
+export type KnowledgeHubSubject = KnowledgeSubject | 'chinese' | 'english';
 
 export interface KnowledgeHubProps {
-  knowledgePoints: KnowledgePoint[];
+  knowledgePoints: ReadonlyArray<KnowledgePoint | ExtendedKnowledgePoint>;
   allQuestions: DrillQuestion[];
   occlusionsByDiagram: Record<string, OcclusionQuestion>;
   svgByDiagram: Record<string, string>;
@@ -38,12 +54,12 @@ export interface KnowledgeHubProps {
     paperTip: string;
     queue: DrillQuestion[];
   }) => void;
-  initialSubject?: KnowledgeSubject;
+  initialSubject?: KnowledgeHubSubject;
   practiceNotice?: string | null;
 }
 
 const KH_SUBJECTS: Array<{
-  key: KnowledgeSubject;
+  key: KnowledgeHubSubject;
   label: string;
   shortName: string;
 }> = [
@@ -51,7 +67,18 @@ const KH_SUBJECTS: Array<{
   { key: 'geo', label: '八上地理', shortName: '八上地理' },
   { key: 'history', label: '八上历史（开卷）', shortName: '八上历史' },
   { key: 'physics', label: '八上物理', shortName: '八上物理' },
+  { key: 'chinese', label: '八上语文', shortName: '八上语文' },
+  { key: 'english', label: '八上英语', shortName: '八上英语' },
 ];
+
+const PHYSICS_LAB_TITLES: Record<PhysicsLabId, string> = {
+  motion: 's-t / v-t 双图同步小车实验室',
+  sound: '声波实时示波器（音调 vs 响度）',
+  phase: '海波熔化与水沸腾曲线实验室',
+  optics: '光反射、平面镜与折射光路仪',
+  lens: '凸透镜成像 5 区间实时光路仪',
+  density: '虚拟天平、量筒与 m-V 斜率实验室',
+};
 
 type LevelFilter = 'ALL' | QuestionLevel;
 type TierFilter = 'ALL' | KnowledgeTier;
@@ -59,7 +86,7 @@ type TierFilter = 'ALL' | KnowledgeTier;
 interface SectionGroup {
   section: string;
   minOrder: number;
-  points: KnowledgePoint[];
+  points: ExtendedKnowledgePoint[];
   questions: DrillQuestion[];
 }
 
@@ -83,7 +110,7 @@ function isMasteredRecord(rec: StoredCardRecord | undefined, now: Date): boolean
   return c.state === State.Review && c.reps >= 1 && c.scheduled_days >= 2;
 }
 
-function getPaperTip(subject: KnowledgeSubject): string {
+function getPaperTip(subject: KnowledgeHubSubject): string {
   if (subject === 'bio') {
     return '专名写错会考判 0 分！遇到易错专名先在草稿纸手写一遍偏旁再提交。';
   }
@@ -93,7 +120,19 @@ function getPaperTip(subject: KnowledgeSubject): string {
   if (subject === 'history') {
     return '天津历史为开卷考！先记单元目录书签坐标，落笔抄写盯紧“香港岛”“君主专制”“戊戌”等 1 字红线！';
   }
+  if (subject === 'chinese') {
+    return '古诗文默写先在横线本手写完再核偏旁红线；文言断句与阅读先圈关键词，按踩分模板逐格作答！';
+  }
+  if (subject === 'english') {
+    return '语法题先圈时间标志词与动词家族，不定代词形容词后置、主将从现三单别漏 s，词形填空先判词性！';
+  }
   return '先看清图像纵轴与单位阶梯（1 m/s = 3.6 km/h、1 g/cm³ = 1000 kg/m³），防把响度音调、熔化融化写混！';
+}
+
+function isHubQuestionForSubject(q: DrillQuestion, subject: KnowledgeHubSubject): boolean {
+  if (q.subject !== subject) return false;
+  if (subject === 'english' && q.kind === 'english_type') return false;
+  return true;
 }
 
 /**
@@ -116,7 +155,9 @@ function buildPracticeQueue(
           if (q.level) return q.level === levelFilter;
           // Legacy fallback when level is absent: occlusion -> L2, fill/history_hunt -> L1, multi_mc -> L3, mc -> L2
           if (q.kind === 'occlusion') return levelFilter === 'L2';
-          if (q.kind === 'fill' || q.kind === 'history_hunt') return levelFilter === 'L1';
+          if (q.kind === 'fill' || q.kind === 'history_hunt' || q.kind === 'poetry_self_check') {
+            return levelFilter === 'L1';
+          }
           if (q.kind === 'multi_mc') return levelFilter === 'L3';
           return levelFilter === 'L2';
         });
@@ -177,7 +218,7 @@ function dedupeQuestions(list: DrillQuestion[]): DrillQuestion[] {
   return out;
 }
 
-function matchesSearch(kp: KnowledgePoint, query: string): boolean {
+function matchesSearch(kp: ExtendedKnowledgePoint, query: string): boolean {
   if (!query) return true;
   const q = query.toLowerCase();
   if (
@@ -215,6 +256,14 @@ function matchesSearch(kp: KnowledgePoint, query: string): boolean {
   ) {
     return true;
   }
+  if (
+    kp.workedExample &&
+    (kp.workedExample.scenario.toLowerCase().includes(q) ||
+      kp.workedExample.takeaway.toLowerCase().includes(q) ||
+      kp.workedExample.steps.some((step) => step.toLowerCase().includes(q)))
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -228,12 +277,14 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
   initialSubject = 'bio',
   practiceNotice,
 }) => {
-  const [subject, setSubject] = useState<KnowledgeSubject>(initialSubject);
+  const [subject, setSubject] = useState<KnowledgeHubSubject>(initialSubject);
   const [tierFilter, setTierFilter] = useState<TierFilter>('ALL');
   const [levelFilter, setLevelFilter] = useState<LevelFilter>('ALL');
   const [searchText, setSearchText] = useState('');
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
   const [diagramOpenOverrides, setDiagramOpenOverrides] = useState<Record<string, boolean>>({});
+  const [workedExampleOpenMap, setWorkedExampleOpenMap] = useState<Record<string, boolean>>({});
+  const [physicsLabOpenMap, setPhysicsLabOpenMap] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setSubject(initialSubject);
@@ -241,13 +292,49 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
 
   const now = useMemo(() => new Date(), [fsrsCards]);
 
+  // Merge passed KPs with Chinese (32 cards) & English (12 cards) by unique ID
+  const mergedKnowledgePoints = useMemo<ExtendedKnowledgePoint[]>(() => {
+    const seen = new Set<string>();
+    const combined: ExtendedKnowledgePoint[] = [];
+    const appendUnique = (list: ReadonlyArray<ExtendedKnowledgePoint>) => {
+      for (const kp of list) {
+        if (seen.has(kp.id)) continue;
+        seen.add(kp.id);
+        combined.push(kp);
+      }
+    };
+    appendUnique(knowledgePoints);
+    appendUnique(CHINESE8A_KNOWLEDGE_POINTS);
+    appendUnique(ENGLISH8A_KNOWLEDGE_POINTS);
+    return combined;
+  }, [knowledgePoints]);
+
+  // Merge passed questions with Chinese poetry/objectives & English grammar/reading bank by unique ID
+  const mergedQuestions = useMemo<DrillQuestion[]>(() => {
+    const seen = new Set<string>();
+    const combined: DrillQuestion[] = [];
+    const appendUnique = (list: ReadonlyArray<DrillQuestion>) => {
+      for (const q of list) {
+        if (seen.has(q.id)) continue;
+        seen.add(q.id);
+        combined.push(q);
+      }
+    };
+    appendUnique(allQuestions);
+    appendUnique(CHINESE8A_POETRY_CARDS);
+    appendUnique(CHINESE8A_OBJECTIVES);
+    appendUnique(ENGLISH8A_GRAMMAR_QUESTIONS);
+    return combined;
+  }, [allQuestions]);
+
   // Subject totals for top switcher
   const subjectStats = useMemo(() => {
-    const calc = (subj: KnowledgeSubject) => {
-      const kps = knowledgePoints.filter((k) => k.subject === subj);
-      const qs = allQuestions.filter((q) => q.subject === subj);
+    const calc = (subj: KnowledgeHubSubject) => {
+      const kps = mergedKnowledgePoints.filter((k) => k.subject === subj);
+      const qs = mergedQuestions.filter((q) => isHubQuestionForSubject(q, subj));
+      const qsIdSet = new Set(qs.map((q) => q.id));
       const mastered = qs.filter((q) => isMasteredRecord(fsrsCards[q.id], now)).length;
-      const dueIds = getDueQuestionIds(fsrsCards, now, subj);
+      const dueIds = getDueQuestionIds(fsrsCards, now, subj).filter((id) => qsIdSet.has(id));
       return {
         kpCount: kps.length,
         qCount: qs.length,
@@ -260,16 +347,18 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
       geo: calc('geo'),
       history: calc('history'),
       physics: calc('physics'),
+      chinese: calc('chinese'),
+      english: calc('english'),
     };
-  }, [knowledgePoints, allQuestions, fsrsCards, now]);
+  }, [mergedKnowledgePoints, mergedQuestions, fsrsCards, now]);
 
   const currentStats = subjectStats[subject];
   const currentSubjectMeta = KH_SUBJECTS.find((s) => s.key === subject) ?? KH_SUBJECTS[0]!;
 
   // Index questions by kpId, section, chapter for O(1) lookups
   const subjectQuestions = useMemo(
-    () => allQuestions.filter((q) => q.subject === subject),
-    [allQuestions, subject]
+    () => mergedQuestions.filter((q) => isHubQuestionForSubject(q, subject)),
+    [mergedQuestions, subject]
   );
 
   const questionsByKp = useMemo(() => {
@@ -286,7 +375,7 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
   // Build ordered Chapter -> Section -> KnowledgePoint tree
   const chapters = useMemo<ChapterGroup[]>(() => {
     const trimmedQuery = searchText.trim();
-    const filteredKps = knowledgePoints
+    const filteredKps = mergedKnowledgePoints
       .filter((kp) => kp.subject === subject)
       .filter((kp) => (tierFilter === 'ALL' ? true : kp.tier === tierFilter))
       .filter((kp) => matchesSearch(kp, trimmedQuery))
@@ -342,7 +431,7 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
     }
 
     return result;
-  }, [knowledgePoints, subject, tierFilter, searchText, subjectQuestions]);
+  }, [mergedKnowledgePoints, subject, tierFilter, searchText, subjectQuestions]);
 
   const isChapterOpen = (chapterKey: string, idx: number): boolean => {
     if (searchText.trim().length > 0) return true;
@@ -418,13 +507,13 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
             <div className="kh-eyebrow">
               <BookOpen size={17} /> 2025/2026 新版人教八上 · 脱课本精讲 ＋ 标图预览 ＋ 分节阶梯专测
             </div>
-            <h2 style={{ margin: '4px 0 4px' }}>四科核心知识点库</h2>
+            <h2 style={{ margin: '4px 0 4px' }}>六科核心知识点库</h2>
             <div style={{ fontSize: '0.86em', color: 'var(--ink-sub)' }}>
-              覆盖八上生物、地理、历史（开卷目录锚点）与物理（新版 28 节公式阶梯）；全部作答自动同步 FSRS 记忆曲线。
+              覆盖八上生物、地理、历史（开卷目录锚点）、物理（新版 28 节公式阶梯与 6 大离线微实验室）、语文（32 卡文言/阅读/字词）与英语（12 卡核心语法语篇）；全部作答自动同步 FSRS 记忆曲线。
             </div>
           </div>
 
-          <div className="kh-subject-tabs" role="tablist" aria-label="四科学科切换">
+          <div className="kh-subject-tabs" role="tablist" aria-label="六科学科切换">
             {KH_SUBJECTS.map((item) => {
               const st = subjectStats[item.key];
               return (
@@ -478,7 +567,7 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
             type="text"
             className="text-input kh-search-input"
             value={searchText}
-            placeholder="搜知识点、口诀、坐标、公式或章节（如：晶状体、等高线、南京条约、凸透镜、密度）"
+            placeholder="搜知识点、口诀、坐标、公式、文言或语法（如：晶状体、等高线、南京条约、凸透镜、三峡、不定代词）"
             onChange={(e) => setSearchText(e.target.value)}
             aria-label="搜索四科知识点"
           />
@@ -719,6 +808,12 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
                               levelFilter,
                               now
                             );
+                            const isWorkedExampleOpen = Boolean(workedExampleOpenMap[kp.id]);
+                            const physicsLabId: PhysicsLabId | null =
+                              kp.subject === 'physics'
+                                ? (getPhysicsLabIdForKp(kp.id, kp.chapter) ?? kp.labId ?? null)
+                                : null;
+                            const isPhysicsLabOpen = Boolean(physicsLabOpenMap[kp.id]);
 
                             return (
                               <article
@@ -859,6 +954,232 @@ export const KnowledgeHub: React.FC<KnowledgeHubProps> = ({
                                         </div>
                                       ))}
                                     </div>
+                                  </div>
+                                )}
+
+                                {/* Zero-foundation 4-step worked example collapsible card */}
+                                {kp.workedExample && kp.workedExample.steps.length > 0 && (
+                                  <div
+                                    className="kh-worked-example-wrap"
+                                    data-testid={`kp-worked-example-${kp.id}`}
+                                    style={{ marginTop: 12 }}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost"
+                                      data-testid={`btn-toggle-worked-example-${kp.id}`}
+                                      aria-expanded={isWorkedExampleOpen}
+                                      onClick={() =>
+                                        setWorkedExampleOpenMap((prev) => ({
+                                          ...prev,
+                                          [kp.id]: !isWorkedExampleOpen,
+                                        }))
+                                      }
+                                      style={{
+                                        width: '100%',
+                                        justifyContent: 'flex-start',
+                                        textAlign: 'left',
+                                        borderColor: '#ddd6fe',
+                                        background: '#f5f3ff',
+                                        color: '#4c1d95',
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      {isWorkedExampleOpen ? (
+                                        <ChevronDown size={18} />
+                                      ) : (
+                                        <ChevronRight size={18} />
+                                      )}
+                                      <ClipboardList size={16} />
+                                      <span>
+                                        {isWorkedExampleOpen ? '收起' : '展开'}零基础{' '}
+                                        {kp.workedExample.steps.length} 步示范例题
+                                      </span>
+                                    </button>
+
+                                    {isWorkedExampleOpen && (
+                                      <div
+                                        data-testid={`kp-worked-example-body-${kp.id}`}
+                                        style={{
+                                          marginTop: 8,
+                                          padding: '12px 14px',
+                                          borderRadius: 12,
+                                          border: '1.5px solid #ddd6fe',
+                                          background: '#faf8ff',
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          gap: 10,
+                                        }}
+                                      >
+                                        <div
+                                          style={{
+                                            fontSize: '0.92em',
+                                            color: '#1e1b4b',
+                                            fontWeight: 700,
+                                            lineHeight: 1.55,
+                                          }}
+                                        >
+                                          <span
+                                            style={{
+                                              display: 'inline-block',
+                                              marginRight: 8,
+                                              padding: '1px 8px',
+                                              borderRadius: 999,
+                                              background: '#ede9fe',
+                                              color: '#5b21b6',
+                                              fontSize: '0.84em',
+                                              fontWeight: 800,
+                                            }}
+                                          >
+                                            示范原题
+                                          </span>
+                                          {kp.workedExample.scenario}
+                                        </div>
+
+                                        <ol
+                                          style={{
+                                            margin: 0,
+                                            padding: 0,
+                                            listStyle: 'none',
+                                            display: 'flex',
+                                            flexDirection: 'column',
+                                            gap: 7,
+                                          }}
+                                        >
+                                          {kp.workedExample.steps.map((stepText, stepIdx) => {
+                                            const isFadeCheckpoint =
+                                              stepIdx === kp.workedExample!.fadeStepIdx;
+                                            return (
+                                              <li
+                                                key={stepIdx}
+                                                style={{
+                                                  display: 'flex',
+                                                  alignItems: 'flex-start',
+                                                  gap: 8,
+                                                  padding: '8px 10px',
+                                                  borderRadius: 10,
+                                                  background: isFadeCheckpoint
+                                                    ? '#fffbeb'
+                                                    : '#ffffff',
+                                                  border: `1px solid ${
+                                                    isFadeCheckpoint ? '#fcd34d' : '#e9d5ff'
+                                                  }`,
+                                                  fontSize: '0.88em',
+                                                  lineHeight: 1.55,
+                                                  color: 'var(--ink-main)',
+                                                }}
+                                              >
+                                                <span
+                                                  style={{
+                                                    flexShrink: 0,
+                                                    minWidth: 22,
+                                                    height: 22,
+                                                    borderRadius: 999,
+                                                    background: isFadeCheckpoint
+                                                      ? '#d97706'
+                                                      : '#6d28d9',
+                                                    color: '#ffffff',
+                                                    fontSize: '0.8em',
+                                                    fontWeight: 800,
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    marginTop: 1,
+                                                  }}
+                                                >
+                                                  {stepIdx + 1}
+                                                </span>
+                                                <div style={{ flex: 1, minWidth: 0 }}>
+                                                  {isFadeCheckpoint && (
+                                                    <span
+                                                      style={{
+                                                        display: 'inline-block',
+                                                        marginRight: 6,
+                                                        padding: '1px 7px',
+                                                        borderRadius: 999,
+                                                        background: '#fef3c7',
+                                                        color: '#92400e',
+                                                        fontSize: '0.82em',
+                                                        fontWeight: 800,
+                                                      }}
+                                                    >
+                                                      关键先想一步
+                                                    </span>
+                                                  )}
+                                                  <span>{stepText}</span>
+                                                </div>
+                                              </li>
+                                            );
+                                          })}
+                                        </ol>
+
+                                        <div
+                                          style={{
+                                            display: 'flex',
+                                            alignItems: 'flex-start',
+                                            gap: 7,
+                                            padding: '8px 12px',
+                                            borderRadius: 10,
+                                            background: '#ecfdf5',
+                                            border: '1px solid #a7f3d0',
+                                            color: '#065f46',
+                                            fontSize: '0.86em',
+                                            fontWeight: 700,
+                                          }}
+                                        >
+                                          <Sparkles size={15} className="kh-inline-ico" />
+                                          <span>迁移要点：{kp.workedExample.takeaway}</span>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+
+                                {/* Built-in offline interactive Physics Micro-Lab (one-click expand) */}
+                                {physicsLabId && (
+                                  <div
+                                    className="kh-physics-lab-wrap"
+                                    data-testid={`kp-physics-lab-wrap-${kp.id}`}
+                                    style={{ marginTop: 12 }}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost"
+                                      data-testid={`btn-toggle-physics-lab-${kp.id}`}
+                                      aria-expanded={isPhysicsLabOpen}
+                                      onClick={() =>
+                                        setPhysicsLabOpenMap((prev) => ({
+                                          ...prev,
+                                          [kp.id]: !isPhysicsLabOpen,
+                                        }))
+                                      }
+                                      style={{
+                                        width: '100%',
+                                        justifyContent: 'flex-start',
+                                        textAlign: 'left',
+                                        borderColor: '#93c5fd',
+                                        background: '#eff6ff',
+                                        color: '#1e40af',
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      {isPhysicsLabOpen ? (
+                                        <ChevronDown size={18} />
+                                      ) : (
+                                        <ChevronRight size={18} />
+                                      )}
+                                      <FlaskConical size={16} />
+                                      <span>
+                                        {isPhysicsLabOpen ? '收起' : '一键展开'}离线互动微实验：
+                                        {PHYSICS_LAB_TITLES[physicsLabId]}
+                                      </span>
+                                    </button>
+
+                                    {isPhysicsLabOpen && (
+                                      <div style={{ marginTop: 10 }}>
+                                        <PhysicsMicroLab labId={physicsLabId} />
+                                      </div>
+                                    )}
                                   </div>
                                 )}
 

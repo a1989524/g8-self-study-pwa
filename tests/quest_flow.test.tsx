@@ -7,6 +7,7 @@ import { scheduleQuestionReview } from '../src/core/fsrsEngine';
 import { buildDailyReceipt, verifyReceiptChecksum } from '../src/core/rewardEngine';
 import {
   DEFAULT_PARENT_PIN,
+  DRAFT_SESSION_STORAGE_KEY,
   STORAGE_KEY,
   createInitialState,
   getLocalDateKey,
@@ -32,6 +33,21 @@ function setInputValue(input: HTMLInputElement, value: string): void {
   const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
   valueSetter.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function waitForEl<T extends Element = Element>(
+  container: HTMLElement,
+  selector: string,
+  maxTicks: number = 60
+): Promise<T | null> {
+  for (let i = 0; i < maxTicks; i++) {
+    const found = container.querySelector<T>(selector);
+    if (found) return found;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+  return container.querySelector<T>(selector);
 }
 
 function fillCurrentBioGeoChallengeDraft(container: HTMLElement, qId: string): void {
@@ -98,6 +114,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
 
   beforeEach(() => {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
     container = document.createElement('div');
     document.body.appendChild(container);
   });
@@ -105,9 +122,10 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
   afterEach(() => {
     container.remove();
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
   });
 
-  it('1. 生物第 1 关完整 3 步通关 + 能量币/星星写入 + 断点暂停保存与绿卡续传 + 第 2 关点图探秘与气泡识图', () => {
+  it('1. 生物第 1 关完整 3 步通关 + 能量币/星星写入 + 断点暂停保存与绿卡续传 + 第 2 关点图探秘与气泡识图', async () => {
     const root = createRoot(container);
     act(() => {
       root.render(React.createElement(App));
@@ -122,7 +140,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(container.textContent).not.toContain('下班回执');
     expect(container.textContent).not.toContain('6 小时');
 
-    // Start Bio Level 1 (bio-sw-k01) via unique primary button
+    // Start Bio Level 1 (bio-sw-k01) via unique primary button (MicroLessonEngine is React.lazy)
     const startBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-start-recommended"]');
     expect(startBtn).not.toBeNull();
     act(() => {
@@ -130,8 +148,8 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
 
     // Zen mode hides global top bar & shows zen-topbar + Step 1 slide 0
+    expect(await waitForEl(container, '[data-testid="zen-topbar"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="top-bar-slim"]')).toBeNull();
-    expect(container.querySelector('[data-testid="zen-topbar"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="learn-slide-0"]')).not.toBeNull();
 
     // Step 1 Slide 0: warm-up guess -> advance to Slide 1
@@ -405,7 +423,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
   });
 
-  it('3. 英语第 1 关 4 阶渐隐：音节彩色认词卡 → 听音选义 → 缺字母拼块补全 → 蓝牙键盘盲打带首字母提示', () => {
+  it('3. 英语第 1 关 4 阶渐隐：音节彩色认词卡 → 听音选义 → 缺字母拼块补全 → 蓝牙键盘盲打带首字母提示', async () => {
     const root = createRoot(container);
     act(() => {
       root.render(React.createElement(App));
@@ -418,6 +436,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="btn-start-recommended"]')!.click();
     });
+    expect(await waitForEl(container, '[data-testid="english-learn-card"]')).not.toBeNull();
 
     const engLevel1 = LEVEL_BY_ID['eng-w1d1-a']!;
     const engWords = engLevel1.questionIds.map((id) => QUESTION_BY_ID[id] as EnglishTypeQuestion);
@@ -543,7 +562,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
   });
 
-  it('4. 数学第 1 关：招式锦囊零原题解 + 第一步思路 + 贴红标签留晚上一起看直接推进并同步写入 mathHelpIds', () => {
+  it('4. 数学第 1 关：招式锦囊零原题解 + 第一步思路 + 贴红标签留晚上一起看直接推进并同步写入 mathHelpIds', async () => {
     const root = createRoot(container);
     act(() => {
       root.render(React.createElement(App));
@@ -556,6 +575,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="btn-start-recommended"]')!.click();
     });
+    expect(await waitForEl(container, '[data-testid="math-learn-card"]')).not.toBeNull();
 
     // Step 1: Universal Formula Cards -> ZERO V01-V10 original solutions/codes
     let tipCardsSeen = 0;
@@ -644,20 +664,23 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       root.render(React.createElement(App));
     });
 
-    // Switch to StarHouse
+    // Switch to StarHouse (React.lazy)
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="nav-tab-stars"]')!.click();
     });
-    const starHouse = container.querySelector('[data-testid="star-house"]');
+    const starHouse = await waitForEl(container, '[data-testid="star-house"]');
     expect(starHouse).not.toBeNull();
     expect(starHouse!.querySelectorAll('[data-testid^="mastery-ring-"]').length).toBe(7);
-    expect(starHouse!.textContent).toContain('212 个微关');
+    expect(starHouse!.textContent).toContain('326 个微关');
 
     // Child view must have ZERO direct redeem / delete / shield buttons
     const childBtnTexts = Array.from(starHouse!.querySelectorAll('button')).map((b) => b.textContent ?? '');
     expect(childBtnTexts.some((t) => t.includes('批准核销') || t.includes('删除') || t.includes('容错盾'))).toBe(false);
 
-    // Child clicks "申请今晚兑现" on wish-weekend-grand (costStars: 4)
+    // Switch to Wishes subtab and click "申请今晚兑现" on wish-weekend-grand (costStars: 4)
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="starhouse-subtab-wishes"]')!.click();
+    });
     const requestBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-request-wish-wish-weekend-grand"]');
     expect(requestBtn).not.toBeNull();
     act(() => {
@@ -765,7 +788,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
   });
 
-  it('6. [防复发回归] 数学关前 5 题全对 + 最后一题贴红标签跳过：必判 1 星（绝不误颁 2 星）并同步写入 mathHelpIds 与 block3_math.firstTryWrongIds', () => {
+  it('6. [防复发回归] 数学关前 5 题全对 + 最后一题贴红标签跳过：必判 1 星（绝不误颁 2 星）并同步写入 mathHelpIds 与 block3_math.firstTryWrongIds', async () => {
     const root = createRoot(container);
     act(() => {
       root.render(React.createElement(App));
@@ -778,6 +801,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="btn-start-recommended"]')!.click();
     });
+    expect(await waitForEl(container, '[data-testid="math-learn-card"]')).not.toBeNull();
     for (let guard = 0; guard < 6 && container.querySelector('[data-testid="math-learn-card"]'); guard++) {
       act(() => {
         container.querySelector<HTMLButtonElement>('[data-testid="btn-math-learn-next"]')!.click();
@@ -916,7 +940,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
   });
 
-  it('8. [防复发回归] 暂停保存正规关后打完顺路复仇，原正规关 savedSession 断点与首页绿卡完好保留', () => {
+  it('8. [防复发回归] 暂停保存正规关后打完顺路复仇，原正规关 savedSession 断点与首页绿卡完好保留', async () => {
     // Seed an overdue Bio FSRS card so the Revenge Blitz banner appears alongside the paused level
     const yesterday = new Date(Date.now() - 26 * 3600 * 1000);
     const seeded = createInitialState();
@@ -932,6 +956,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="btn-start-recommended"]')!.click();
     });
+    expect(await waitForEl(container, '[data-testid="learn-slide-0"]')).not.toBeNull();
     act(() => {
       container.querySelectorAll<HTMLButtonElement>('[data-testid="learn-slide-0"] .option-btn')[0]!.click();
     });
@@ -976,13 +1001,13 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
   });
 
-  it('9. 历史开卷完整 3 步通关：open-book-coord-card → 点图探秘 hist_treaties_ladder + 红绿灯 + 选对字 → LS-HUNT-01 计时核验 + 4 道客观题 + LS-OCC-01 气泡识图拿 3 星 +12 币', () => {
+  it('9. 历史开卷完整 3 步通关：open-book-coord-card → 点图探秘 hist_treaties_ladder + 红绿灯 + 选对字 → LS-HUNT-01 计时核验 + 8 道客观题 + LS-OCC-01 气泡识图拿 3 星 +12 币', async () => {
     const root = createRoot(container);
     act(() => {
       root.render(React.createElement(App));
     });
 
-    // Switch to 📜 历史 tab & start history-ls-k01
+    // Switch to 历史 tab & start history-ls-k01
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="subject-tab-history"]')!.click();
     });
@@ -992,7 +1017,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
 
     // Step 1 Slide 0: open-book-coord-card visible + warm-up intuition guess
-    const slide0 = container.querySelector('[data-testid="learn-slide-0"]');
+    const slide0 = await waitForEl(container, '[data-testid="learn-slide-0"]');
     expect(slide0).not.toBeNull();
     const coord0 = container.querySelector('[data-testid="open-book-coord-card"]');
     expect(coord0).not.toBeNull();
@@ -1059,9 +1084,9 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(bugCount).toBe(2);
     expect(typoCount).toBe(2);
 
-    // Step 3: Challenge (LS-HUNT-01 + LS-01 + LS-03 + LS-02 + LS-OCC-01 + LS-04)
+    // Step 3: Challenge (V2 expanded: 10 questions starting with LS-HUNT-01 and including LS-OCC-01)
     const histLevel1 = LEVEL_BY_ID['history-ls-k01']!;
-    expect(histLevel1.questionIds.length).toBe(6);
+    expect(histLevel1.questionIds.length).toBe(10);
     expect(histLevel1.questionIds[0]).toBe('LS-HUNT-01');
 
     // Q1: LS-HUNT-01 with positive stopwatch timer + 2-choice draft (NO premature reveal before batch submit!)
@@ -1125,7 +1150,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
   });
 
-  it('10. 物理 POE + PhET 完整 3 步通关（physics-wl-k06）+ physicsCheckedIds 落盘 + 7 科星环 + 16 组双胞胎闪电战', () => {
+  it('10. 物理 POE + PhET 完整 3 步通关（physics-wl-k06）+ physicsCheckedIds 落盘 + 7 科星环 + 16 组双胞胎闪电战', async () => {
     // Enable parent free-jump to jump straight to Station 2 physics-wl-k06
     const seeded = createInitialState();
     seeded.settings.freeJumpUnlocked = true;
@@ -1136,7 +1161,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       root.render(React.createElement(App));
     });
 
-    // Switch to ⚡ 物理 tab -> open Station 2 -> enter physics-wl-k06
+    // Switch to 物理 tab -> open Station 2 -> enter physics-wl-k06
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="subject-tab-physics"]')!.click();
     });
@@ -1149,8 +1174,8 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       wlK06Node!.click();
     });
 
-    // Step 1 Slide 0: POE hook + warm-up guess
-    const slide0 = container.querySelector('[data-testid="learn-slide-0"]');
+    // Step 1 Slide 0: POE hook + MicroLab + warm-up guess
+    const slide0 = await waitForEl(container, '[data-testid="learn-slide-0"]');
     expect(slide0).not.toBeNull();
     act(() => {
       slide0!.querySelectorAll<HTMLButtonElement>('.option-btn')[0]!.click();
@@ -1234,9 +1259,9 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(physBugCount).toBe(2);
     expect(physTypoCount).toBe(2);
 
-    // Step 3: Challenge (WL-22, WL-23, WL-24, WL-OCC-02, WL-25) -> Submit Batch -> BatchReviewSheet -> Finish
+    // Step 3: Challenge (V2 expanded physics-wl-k06: 10 questions including WL-OCC-02) -> Submit Batch -> BatchReviewSheet -> Finish
     const physLevel = LEVEL_BY_ID['physics-wl-k06']!;
-    expect(physLevel.questionIds.length).toBe(5);
+    expect(physLevel.questionIds.length).toBe(10);
     let sawPhysOcc = false;
     physLevel.questionIds.forEach((qId, idx) => {
       if (qId === 'WL-OCC-02') {
@@ -1263,11 +1288,11 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       container.querySelector<HTMLButtonElement>('[data-testid="btn-celebrate-map"]')!.click();
     });
 
-    // TwinBlitzModal: verify physics (4), history (4), and all (16) decks
+    // TwinBlitzModal (React.lazy): verify physics (4), history (4), and all (16) decks
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="btn-twin-blitz"]')!.click();
     });
-    expect(container.querySelector('[data-testid="twin-blitz-modal"]')).not.toBeNull();
+    expect(await waitForEl(container, '[data-testid="twin-blitz-modal"]')).not.toBeNull();
     expect(container.querySelectorAll('[data-testid^="twin-deck-"]').length).toBe(4);
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="twin-filter-history"]')!.click();
@@ -1281,16 +1306,16 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       container.querySelector<HTMLButtonElement>('[data-testid="btn-close-twin-blitz"]')!.click();
     });
 
-    // StarHouse: verify 7 subject rings (including history & physics) & 212 standard levels
+    // StarHouse (React.lazy): verify 7 subject rings (including history & physics) & 326 standard levels
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="nav-tab-stars"]')!.click();
     });
-    const starHouse = container.querySelector('[data-testid="star-house"]');
+    const starHouse = await waitForEl(container, '[data-testid="star-house"]');
     expect(starHouse).not.toBeNull();
     expect(starHouse!.querySelectorAll('[data-testid^="mastery-ring-"]').length).toBe(7);
     expect(starHouse!.querySelector('[data-testid="mastery-ring-history"]')).not.toBeNull();
     expect(starHouse!.querySelector('[data-testid="mastery-ring-physics"]')).not.toBeNull();
-    expect(starHouse!.textContent).toContain('1 / 212 个微关');
+    expect(starHouse!.textContent).toContain('1 / 326 个微关');
 
     act(() => {
       root.unmount();
@@ -1316,8 +1341,8 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       gachaPill!.click();
     });
 
-    // StarCabinStage visible with mascot & starter furniture
-    const cabinStage = container.querySelector('[data-testid="star-cabin-stage"]');
+    // StarCabinStage visible with mascot & starter furniture (React.lazy StarHouse)
+    const cabinStage = await waitForEl(container, '[data-testid="star-cabin-stage"]');
     expect(cabinStage).not.toBeNull();
     expect(cabinStage!.querySelector('[data-testid="cabin-stage-item-desk"]')).not.toBeNull();
     expect(cabinStage!.querySelector('[data-testid="cabin-stage-item-window"]')).not.toBeNull();
@@ -1351,6 +1376,22 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     vi.useRealTimers();
     // Regression guard: gacha button shake MUST stop cleanly after 320ms even after parent StarHouse re-renders!
     expect(container.querySelector('[data-testid="btn-roll-gacha"]')?.className).not.toContain('gacha-shaking');
+
+    // Close GachaCinemaOverlay if open, then equip won item
+    const cinemaClose =
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-gacha-cinema-close"]') ??
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-skip-gacha-cinema"]');
+    if (cinemaClose) {
+      act(() => {
+        cinemaClose.click();
+      });
+      const afterSkipClose = container.querySelector<HTMLButtonElement>('[data-testid="btn-gacha-cinema-close"]');
+      if (afterSkipClose) {
+        act(() => {
+          afterSkipClose.click();
+        });
+      }
+    }
 
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="btn-equip-gacha-item"]')!.click();

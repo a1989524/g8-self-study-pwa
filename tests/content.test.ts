@@ -2,16 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { CABIN_CATALOG, STARTER_CABIN_ITEM_IDS } from '../src/data/cabinCatalog';
 import { ICON_PATHS, MASCOT_PATHS } from '../src/data/iconManifest';
 import {
+  ALL_EXTENDED_KNOWLEDGE_POINTS,
   ALL_KNOWLEDGE_POINTS,
   ALL_QUESTIONS,
+  BIO8A_EXTRA_QUESTIONS,
   BIO8A_KNOWLEDGE,
   BLOCK_DEFINITIONS,
+  CHINESE8A_KNOWLEDGE_POINTS,
+  ENGLISH8A_GRAMMAR_QUESTIONS,
+  ENGLISH8A_KNOWLEDGE_POINTS,
+  GEO8A_EXTRA_QUESTIONS,
   GEO8A_KNOWLEDGE,
   HISTORY8A_ALL_HUNTS,
+  HISTORY8A_EXTRA_QUESTIONS,
   HISTORY8A_KNOWLEDGE,
   HISTORY8A_OBJECTIVES,
   HISTORY8A_OCCLUSIONS,
   KNOWLEDGE_BY_ID,
+  MATH8A_L1_CHAPTER_QUESTIONS,
   OCCLUSION_BY_DIAGRAM_ID,
   PHYSICS8A_KNOWLEDGE,
   PHYSICS8A_OBJECTIVES,
@@ -33,7 +41,7 @@ import { GEO8A_OCCLUSIONS, GEO8A_OBJECTIVES } from '../src/data/geo8a';
 import { CHINESE8A_POETRY_CARDS, CHINESE8A_OBJECTIVES } from '../src/data/chinese8a';
 import { HISTORY8A_HUNTS, PHYSICS8A_PHET_TASKS } from '../src/data/histPhys8a';
 import { HISTORY8A_EXTRA_HUNTS } from '../src/data/history8a';
-import { ALL_LEVEL_NODES, LEVEL_BY_ID } from '../src/data/levelMap';
+import { ALL_LEVEL_NODES, ALL_STATIONS, LEVEL_BY_ID } from '../src/data/levelMap';
 import {
   CHINESE_GUIDE_CARDS,
   MATH_FORMULA_TIPS,
@@ -44,17 +52,19 @@ import { scheduleQuestionReview } from '../src/core/fsrsEngine';
 import type { FillQuestion, StoredCardRecord } from '../src/core/types';
 
 describe('全科脱敏题库与矢量图完整性契约', () => {
-  it('所有题号全局唯一，覆盖生/地/史/物/语/英/数七学科且保留全部旧版核心 ID 顺序', () => {
+  it('所有题号全局唯一，覆盖生/地/史/物/语/英/数七学科 V2 全库 2,037 题且保留全部旧版核心 ID 顺序', () => {
     const ids = ALL_QUESTIONS.map((q) => q.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ALL_QUESTIONS.length).toBe(1084);
+    expect(ALL_QUESTIONS.length).toBe(2037);
     expect(BIO8A_OCCLUSIONS.length).toBe(15);
     expect(BIO8A_OBJECTIVES.length).toBe(185);
-    expect(BIO8A_OCCLUSIONS.length + BIO8A_OBJECTIVES.length).toBe(200);
+    expect(BIO8A_EXTRA_QUESTIONS.length).toBe(60);
+    expect(BIO8A_OCCLUSIONS.length + BIO8A_OBJECTIVES.length + BIO8A_EXTRA_QUESTIONS.length).toBe(260);
     expect(BIO8A_KNOWLEDGE.length).toBe(30);
     expect(GEO8A_OCCLUSIONS.length).toBe(18);
     expect(GEO8A_OBJECTIVES.length).toBe(168);
-    expect(GEO8A_OCCLUSIONS.length + GEO8A_OBJECTIVES.length).toBe(186);
+    expect(GEO8A_EXTRA_QUESTIONS.length).toBe(60);
+    expect(GEO8A_OCCLUSIONS.length + GEO8A_OBJECTIVES.length + GEO8A_EXTRA_QUESTIONS.length).toBe(246);
     expect(GEO8A_KNOWLEDGE.length).toBe(36);
     expect(HISTORY8A_KNOWLEDGE.length).toBe(23);
     expect(HISTORY8A_HUNTS.length).toBe(12);
@@ -62,18 +72,44 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     expect(HISTORY8A_ALL_HUNTS.length).toBe(23);
     expect(HISTORY8A_OCCLUSIONS.length).toBe(7);
     expect(HISTORY8A_OBJECTIVES.length).toBe(92);
+    expect(HISTORY8A_EXTRA_QUESTIONS.length).toBe(64);
     expect(
-      HISTORY8A_ALL_HUNTS.length + HISTORY8A_OCCLUSIONS.length + HISTORY8A_OBJECTIVES.length
-    ).toBe(122);
+      HISTORY8A_ALL_HUNTS.length +
+        HISTORY8A_OCCLUSIONS.length +
+        HISTORY8A_OBJECTIVES.length +
+        HISTORY8A_EXTRA_QUESTIONS.length
+    ).toBe(186);
     expect(PHYSICS8A_KNOWLEDGE.length).toBe(28);
     expect(PHYSICS8A_OCCLUSIONS.length).toBe(9);
-    expect(PHYSICS8A_OBJECTIVES.length).toBe(116);
-    expect(PHYSICS8A_OCCLUSIONS.length + PHYSICS8A_OBJECTIVES.length).toBe(125);
+    expect(PHYSICS8A_OBJECTIVES.length).toBe(255);
+    expect(PHYSICS8A_OCCLUSIONS.length + PHYSICS8A_OBJECTIVES.length).toBe(264);
     expect(ALL_KNOWLEDGE_POINTS.length).toBe(117);
-    expect(CHINESE8A_POETRY_CARDS.length).toBe(16);
-    expect(CHINESE8A_OBJECTIVES.length).toBe(20);
+    expect(CHINESE8A_KNOWLEDGE_POINTS.length).toBe(32);
+    expect(ENGLISH8A_KNOWLEDGE_POINTS.length).toBe(12);
+    expect(ALL_EXTENDED_KNOWLEDGE_POINTS.length).toBe(161);
+    expect(CHINESE8A_POETRY_CARDS.length).toBe(39);
+    expect(CHINESE8A_OBJECTIVES.length).toBe(237);
+    expect(CHINESE8A_POETRY_CARDS.length + CHINESE8A_OBJECTIVES.length).toBe(276);
     expect(ENGLISH_220_WORDS.length).toBe(245);
+    expect(ENGLISH8A_GRAMMAR_QUESTIONS.length).toBe(220);
+    expect(ENGLISH_220_WORDS.length + ENGLISH8A_GRAMMAR_QUESTIONS.length).toBe(465);
     expect(MATH_V1_V10_OBJECTIVES.length).toBe(170);
+    expect(MATH8A_L1_CHAPTER_QUESTIONS.length).toBe(170);
+    expect(MATH_V1_V10_OBJECTIVES.length + MATH8A_L1_CHAPTER_QUESTIONS.length).toBe(340);
+
+    const subjectTotals: Record<string, number> = {};
+    for (const q of ALL_QUESTIONS) {
+      subjectTotals[q.subject] = (subjectTotals[q.subject] ?? 0) + 1;
+    }
+    expect(subjectTotals).toEqual({
+      bio: 260,
+      geo: 246,
+      history: 186,
+      physics: 264,
+      english: 465,
+      chinese: 276,
+      math: 340,
+    });
 
     // Legacy ID prefix preservation for FSRS localStorage backward compatibility
     expect(BIO8A_OCCLUSIONS.slice(0, 11).map((q) => q.id)).toEqual([
@@ -201,12 +237,16 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     }
   });
 
-  it('所有地生史物四科填空题（fill）的 displayAnswer（含去括注）与首位 accepted 均可通过 gradeFill 判定', () => {
+  it('所有地生史物与英语词形填空题（fill）的 displayAnswer（含去括注）与首位 accepted 均可通过 gradeFill 判定', () => {
     const fillQuestions = [
       ...BIO8A_OBJECTIVES,
+      ...BIO8A_EXTRA_QUESTIONS,
       ...GEO8A_OBJECTIVES,
+      ...GEO8A_EXTRA_QUESTIONS,
       ...HISTORY8A_OBJECTIVES,
+      ...HISTORY8A_EXTRA_QUESTIONS,
       ...PHYSICS8A_OBJECTIVES,
+      ...ENGLISH8A_GRAMMAR_QUESTIONS,
     ].filter((q): q is FillQuestion => q.kind === 'fill');
     expect(fillQuestions.length).toBeGreaterThan(0);
     for (const q of fillQuestions) {
@@ -223,12 +263,14 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     }
   });
 
-  it('数学 V01–V10 前 17 题零详答泄露、零八下超纲词、且所有填空均有合法可输入答案', () => {
+  it('全部 340 道数学题（V01–V10 170 题 + 章节扫盲/解答拆解 170 题）100% 零详答泄露、零八下超纲词、且所有填空均有合法可输入答案', () => {
     const forbidden = ['勾股定理', '二次根式', '一次函数', '正比例函数', '多边形内角和', '十字相乘'];
-    for (const q of MATH_V1_V10_OBJECTIVES) {
-      expect(q.explanation).toBeUndefined();
+    const allMathQuestions = [...MATH_V1_V10_OBJECTIVES, ...MATH8A_L1_CHAPTER_QUESTIONS];
+    expect(allMathQuestions.length).toBe(340);
+    for (const q of allMathQuestions) {
+      expect(q.explanation, `${q.id} leaked explanation`).toBeUndefined();
       for (const word of forbidden) {
-        expect(q.prompt).not.toContain(word);
+        expect(q.prompt, `${q.id} leaked 8B term "${word}"`).not.toContain(word);
       }
       if (q.kind === 'math_mc') {
         expect(q.options.length).toBe(4);
@@ -267,12 +309,17 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       ...CHINESE8A_POETRY_CARDS,
       ...CHINESE8A_OBJECTIVES,
       ...BIO8A_OBJECTIVES,
+      ...BIO8A_EXTRA_QUESTIONS,
       ...GEO8A_OBJECTIVES,
+      ...GEO8A_EXTRA_QUESTIONS,
       ...HISTORY8A_ALL_HUNTS,
       ...HISTORY8A_OCCLUSIONS,
       ...HISTORY8A_OBJECTIVES,
+      ...HISTORY8A_EXTRA_QUESTIONS,
       ...PHYSICS8A_OCCLUSIONS,
       ...PHYSICS8A_OBJECTIVES,
+      ...ENGLISH8A_GRAMMAR_QUESTIONS,
+      ...MATH8A_L1_CHAPTER_QUESTIONS,
     ]) {
       expect(q.tag, `${q.id} tag contains personal note`).not.toMatch(/曾全白|曾错写|该生专属/);
       expect(JSON.stringify(q), `${q.id} contains forbidden PII or solution token`).not.toMatch(
@@ -321,14 +368,28 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       }
     };
 
-    const bioRounds = Math.ceil(Math.max(BIO8A_OCCLUSIONS.length / 2, BIO8A_OBJECTIVES.length / 8)) + 1;
-    const geoRounds = Math.ceil(Math.max(GEO8A_OCCLUSIONS.length / 2, GEO8A_OBJECTIVES.length / 8)) + 1;
+    const bioRounds =
+      Math.ceil(
+        Math.max(
+          BIO8A_OCCLUSIONS.length / 2,
+          (BIO8A_OBJECTIVES.length + BIO8A_EXTRA_QUESTIONS.length) / 8
+        )
+      ) + 1;
+    const geoRounds =
+      Math.ceil(
+        Math.max(
+          GEO8A_OCCLUSIONS.length / 2,
+          (GEO8A_OBJECTIVES.length + GEO8A_EXTRA_QUESTIONS.length) / 8
+        )
+      ) + 1;
+    const chineseRounds =
+      Math.ceil(Math.max(CHINESE8A_POETRY_CARDS.length / 4, CHINESE8A_OBJECTIVES.length / 8)) + 1;
     const histRounds =
       Math.ceil(
         Math.max(
           HISTORY8A_ALL_HUNTS.length / 4,
           HISTORY8A_OCCLUSIONS.length / 1,
-          HISTORY8A_OBJECTIVES.length / 5
+          (HISTORY8A_OBJECTIVES.length + HISTORY8A_EXTRA_QUESTIONS.length) / 5
         )
       ) + 1;
     const physRounds =
@@ -336,20 +397,23 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
 
     simulateBlock('block1_biogeo', 'bio', 'history', bioRounds);
     simulateBlock('block1_biogeo', 'geo', 'history', geoRounds);
-    simulateBlock('block2_chinese', 'bio', 'history', 5);
+    simulateBlock('block2_chinese', 'bio', 'history', chineseRounds);
     simulateBlock('block5_rotate', 'bio', 'history', histRounds);
     simulateBlock('block5_rotate', 'bio', 'physics', physRounds);
 
     for (const q of [
       ...BIO8A_OCCLUSIONS,
       ...BIO8A_OBJECTIVES,
+      ...BIO8A_EXTRA_QUESTIONS,
       ...GEO8A_OCCLUSIONS,
       ...GEO8A_OBJECTIVES,
+      ...GEO8A_EXTRA_QUESTIONS,
       ...CHINESE8A_POETRY_CARDS,
       ...CHINESE8A_OBJECTIVES,
       ...HISTORY8A_ALL_HUNTS,
       ...HISTORY8A_OCCLUSIONS,
       ...HISTORY8A_OBJECTIVES,
+      ...HISTORY8A_EXTRA_QUESTIONS,
       ...PHYSICS8A_OCCLUSIONS,
       ...PHYSICS8A_OBJECTIVES,
     ]) {
@@ -382,14 +446,17 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     expect(physRotate.queue.every((q) => q.subject === 'physics')).toBe(true);
   });
 
-  it('四科 117 个知识点与全部 633 题（生 200 + 地 186 + 史 122 + 物 125）、49 张交互矢量图双向对齐且无孤立点', () => {
+  it('六科 161 张知识卡（四科 117 + 语文 32 + 英语 12）与全库题目、49 张交互矢量图双向对齐且无孤立点', () => {
     expect(BIO8A_KNOWLEDGE.length).toBe(30);
     expect(GEO8A_KNOWLEDGE.length).toBe(36);
     expect(HISTORY8A_KNOWLEDGE.length).toBe(23);
     expect(PHYSICS8A_KNOWLEDGE.length).toBe(28);
     expect(ALL_KNOWLEDGE_POINTS.length).toBe(117);
-    const kpIds = ALL_KNOWLEDGE_POINTS.map((kp) => kp.id);
-    expect(new Set(kpIds).size).toBe(kpIds.length);
+    expect(CHINESE8A_KNOWLEDGE_POINTS.length).toBe(32);
+    expect(ENGLISH8A_KNOWLEDGE_POINTS.length).toBe(12);
+    expect(ALL_EXTENDED_KNOWLEDGE_POINTS.length).toBe(161);
+    const kpIds = ALL_EXTENDED_KNOWLEDGE_POINTS.map((kp) => kp.id);
+    expect(new Set(kpIds).size).toBe(161);
 
     const idRegexBySubject = {
       bio: /^SW-K\d{2}$/,
@@ -419,20 +486,23 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     const allBioGeo = [
       ...BIO8A_OCCLUSIONS,
       ...BIO8A_OBJECTIVES,
+      ...BIO8A_EXTRA_QUESTIONS,
       ...GEO8A_OCCLUSIONS,
       ...GEO8A_OBJECTIVES,
+      ...GEO8A_EXTRA_QUESTIONS,
     ];
-    expect(allBioGeo.length).toBe(386);
+    expect(allBioGeo.length).toBe(506);
 
     const allFourSubjects = [
       ...allBioGeo,
       ...HISTORY8A_ALL_HUNTS,
       ...HISTORY8A_OCCLUSIONS,
       ...HISTORY8A_OBJECTIVES,
+      ...HISTORY8A_EXTRA_QUESTIONS,
       ...PHYSICS8A_OCCLUSIONS,
       ...PHYSICS8A_OBJECTIVES,
     ];
-    expect(allFourSubjects.length).toBe(633);
+    expect(allFourSubjects.length).toBe(956);
 
     for (const q of allFourSubjects) {
       expect(q.kpId, `Missing kpId on ${q.id}`).toBeTruthy();
@@ -448,6 +518,20 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
 
     for (const kp of ALL_KNOWLEDGE_POINTS) {
       expect(linkedCounts[kp.id], `Orphan knowledge point with 0 questions: ${kp.id}`).toBeGreaterThan(0);
+    }
+
+    // Also verify Chinese 32 KPs + English 12 KPs have zero orphans
+    const extLinkedCounts: Record<string, number> = {};
+    for (const kp of [...CHINESE8A_KNOWLEDGE_POINTS, ...ENGLISH8A_KNOWLEDGE_POINTS]) {
+      extLinkedCounts[kp.id] = 0;
+    }
+    for (const q of [...CHINESE8A_POETRY_CARDS, ...CHINESE8A_OBJECTIVES, ...ENGLISH8A_GRAMMAR_QUESTIONS]) {
+      expect(q.kpId, `Missing kpId on ${q.id}`).toBeTruthy();
+      expect(KNOWLEDGE_BY_ID[q.kpId!], `Unknown kpId ${q.kpId} on ${q.id}`).toBeDefined();
+      extLinkedCounts[q.kpId!] = (extLinkedCounts[q.kpId!] ?? 0) + 1;
+    }
+    for (const kp of [...CHINESE8A_KNOWLEDGE_POINTS, ...ENGLISH8A_KNOWLEDGE_POINTS]) {
+      expect(extLinkedCounts[kp.id], `Orphan extended KP: ${kp.id}`).toBeGreaterThan(0);
     }
 
     // Reverse bidirectional reachability: every one of the 49 occlusion diagrams MUST be reachable
@@ -588,13 +672,16 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
 
     // Chapter & section question totals must partition the bank cleanly with zero cross-chapter double counting
     expect(bioChapters.reduce((sum, c) => sum + c.questionCount, 0)).toBe(
-      BIO8A_OCCLUSIONS.length + BIO8A_OBJECTIVES.length
+      BIO8A_OCCLUSIONS.length + BIO8A_OBJECTIVES.length + BIO8A_EXTRA_QUESTIONS.length
     );
     expect(geoChapters.reduce((sum, c) => sum + c.questionCount, 0)).toBe(
-      GEO8A_OCCLUSIONS.length + GEO8A_OBJECTIVES.length
+      GEO8A_OCCLUSIONS.length + GEO8A_OBJECTIVES.length + GEO8A_EXTRA_QUESTIONS.length
     );
     expect(histChapters.reduce((sum, c) => sum + c.questionCount, 0)).toBe(
-      HISTORY8A_ALL_HUNTS.length + HISTORY8A_OCCLUSIONS.length + HISTORY8A_OBJECTIVES.length
+      HISTORY8A_ALL_HUNTS.length +
+        HISTORY8A_OCCLUSIONS.length +
+        HISTORY8A_OBJECTIVES.length +
+        HISTORY8A_EXTRA_QUESTIONS.length
     );
     expect(physChapters.reduce((sum, c) => sum + c.questionCount, 0)).toBe(
       PHYSICS8A_OCCLUSIONS.length + PHYSICS8A_OBJECTIVES.length
@@ -617,7 +704,7 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       kpId: HISTORY8A_KNOWLEDGE[0]!.id,
       fsrsCards: {},
     });
-    expect(histKpQueue.length).toBe(6);
+    expect(histKpQueue.length).toBe(10);
     expect(histKpQueue.every((q) => q.kpId === 'LS-K01')).toBe(true);
 
     const physKpQueue = buildSectionDrillQueue({
@@ -625,7 +712,7 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       kpId: 'WL-K06',
       fsrsCards: {},
     });
-    expect(physKpQueue.length).toBe(5);
+    expect(physKpQueue.length).toBe(10);
     expect(physKpQueue.every((q) => q.kpId === 'WL-K06')).toBe(true);
 
     const l1Queue = buildSectionDrillQueue({
@@ -659,25 +746,41 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     expect(prioritized[0]?.id).toBe(lastQ.id);
   });
 
-  it('ALL_LEVEL_NODES（212 个标准微关）互斥覆盖 ALL_QUESTIONS 1,084/1,084 题（0 遗漏、0 重复）+ 4/4 物理 PhET + 49/49 SVG（含 geo-dl-k10 双图合并）', () => {
-    expect(ALL_LEVEL_NODES.length).toBe(212);
-    expect(ALL_QUESTIONS.length).toBe(1084);
+  it('ALL_STATIONS（51 站 / 50 Boss）与 ALL_LEVEL_NODES（326 个标准微关）互斥覆盖 ALL_QUESTIONS 2,037/2,037 题（0 遗漏、0 重复）+ 4/4 物理 PhET + 49/49 SVG + 语文 8 站与物理 6 章全覆盖', () => {
+    expect(ALL_STATIONS.length).toBe(51);
+    expect(ALL_STATIONS.filter((st) => Boolean(st.bossLevel)).length).toBe(50);
+    expect(ALL_LEVEL_NODES.length).toBe(326);
+    expect(ALL_QUESTIONS.length).toBe(2037);
+
+    const stationCountsBySubject: Record<string, number> = {};
+    for (const st of ALL_STATIONS) {
+      stationCountsBySubject[st.subject] = (stationCountsBySubject[st.subject] ?? 0) + 1;
+    }
+    expect(stationCountsBySubject).toEqual({
+      bio: 5,
+      geo: 6,
+      history: 8,
+      physics: 6,
+      english: 9,
+      chinese: 8,
+      math: 9,
+    });
 
     const levelIds = ALL_LEVEL_NODES.map((n) => n.id);
-    expect(new Set(levelIds).size).toBe(212);
+    expect(new Set(levelIds).size).toBe(326);
 
     const subjectLevelCounts: Record<string, number> = {};
     for (const lvl of ALL_LEVEL_NODES) {
       subjectLevelCounts[lvl.subject] = (subjectLevelCounts[lvl.subject] ?? 0) + 1;
     }
     expect(subjectLevelCounts).toEqual({
-      bio: 30,
-      geo: 36,
-      history: 23,
-      physics: 28,
-      english: 45,
-      chinese: 20,
-      math: 30,
+      bio: 37,
+      geo: 37,
+      history: 24,
+      physics: 36,
+      english: 85,
+      chinese: 53,
+      math: 54,
     });
 
     // Every standard level question must be mutually exclusive (0 duplicates, 0 omissions)
@@ -744,12 +847,13 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
     expect(dlK10Level?.diagramIds?.length).toBe(2);
   });
 
-  it('MATH_FORMULA_TIPS 覆盖 170/170 数学题且 0 泄 V01–V10 原题题号、原题长答案或八下超纲词', () => {
+  it('MATH_FORMULA_TIPS 覆盖 340/340 数学题且 0 泄 V01–V10 原题题号、原题长答案或八下超纲词', () => {
     expect(MATH_FORMULA_TIPS.length).toBe(15);
     expect(MATH_V1_V10_OBJECTIVES.length).toBe(170);
+    expect(MATH8A_L1_CHAPTER_QUESTIONS.length).toBe(170);
 
-    // Every single one of the 170 math questions must match at least one tip via matchTags (not silent fallback)
-    for (const q of MATH_V1_V10_OBJECTIVES) {
+    // Every single one of the 340 math questions must match at least one tip via matchTags (not silent fallback)
+    for (const q of [...MATH_V1_V10_OBJECTIVES, ...MATH8A_L1_CHAPTER_QUESTIONS]) {
       const tagLower = q.tag.toLowerCase();
       const matched = MATH_FORMULA_TIPS.some((tip) =>
         tip.matchTags.some((kw) => tagLower.includes(kw.toLowerCase()))
@@ -883,20 +987,26 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       expect(kp.formulaCard && kp.formulaCard.trim().length > 4, `Missing formulaCard for ${kp.id}`).toBe(true);
     }
 
+    // Legacy 4 Chinese guide cards remain valid fallbacks, while V2 Chinese 8 stations cover all 32 KPs
     expect(CHINESE_GUIDE_CARDS.length).toBe(4);
     for (const card of CHINESE_GUIDE_CARDS) {
-      expect(LEVEL_BY_ID[card.id], `Missing chinese objective level ${card.id}`).toBeDefined();
       expect(card.bullets.length).toBeGreaterThanOrEqual(3);
+    }
+    const chineseLevelKpIds = new Set(
+      ALL_LEVEL_NODES.filter((lvl) => lvl.subject === 'chinese').map((lvl) => lvl.kpId)
+    );
+    for (const kp of CHINESE8A_KNOWLEDGE_POINTS) {
+      expect(chineseLevelKpIds.has(kp.id), `Missing V2 Chinese level for KP ${kp.id}`).toBe(true);
     }
   });
 
-  it('[CABIN-MANIFEST-CONTRACT] 44 图标 + 5 吉祥物 + 24 星屋图鉴坐标合法、0 第三方版权词且数据层 0 Emoji', () => {
+  it('[CABIN-MANIFEST-CONTRACT] 44 图标 + 5 吉祥物 + 48 星屋图鉴（93 张独立 WebP）坐标合法、0 第三方版权词且数据层 0 Emoji', () => {
     const iconEntries = Object.entries(ICON_PATHS);
     const mascotEntries = Object.entries(MASCOT_PATHS);
     expect(iconEntries.length).toBe(44);
     expect(mascotEntries.length).toBe(5);
-    expect(CABIN_CATALOG.length).toBe(24);
-    expect(new Set(CABIN_CATALOG.map((i) => i.id)).size).toBe(24);
+    expect(CABIN_CATALOG.length).toBe(48);
+    expect(new Set(CABIN_CATALOG.map((i) => i.id)).size).toBe(48);
     expect(STARTER_CABIN_ITEM_IDS.length).toBe(4);
 
     const allArtPaths = new Set<string>([
@@ -904,12 +1014,13 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       ...mascotEntries.map(([, p]) => p),
       ...CABIN_CATALOG.map((i) => i.assetPath),
     ]);
-    expect(allArtPaths.size).toBe(73);
+    expect(allArtPaths.size).toBe(93);
     for (const rel of allArtPaths) {
       expect(rel, `Asset path must be relative ./art/*.webp: ${rel}`).toMatch(/^\.\/art\/[a-z]+\/[a-z0-9-]+\.webp$/);
     }
 
-    const forbiddenIp = /蛋仔|米家|米哈游|原神|尘歌壶|多邻国|Duolingo|Eggy|Miga|Genshin/i;
+    const forbiddenIp =
+      /蛋仔|米家|米加|库洛米|Kuromi|三丽鸥|Sanrio|米哈游|原神|尘歌壶|多邻国|Duolingo|Eggy|Miga|Genshin/i;
     const emojiRegex = /[\u2600-\u27BF\u2300-\u23FF\u2B50\u2B55\u25B6\u25C0\uFE0F]|\p{Extended_Pictographic}/gu;
     for (const item of CABIN_CATALOG) {
       expect(item.posPct.left).toBeGreaterThanOrEqual(0);
@@ -928,5 +1039,58 @@ describe('全科脱敏题库与矢量图完整性契约', () => {
       const hits = (svg.match(emojiRegex) ?? []).filter((ch) => ch !== '↔');
       expect(hits, `Emoji found in SVG ${diagId}`).toEqual([]);
     }
+  });
+
+  it('[SRC-IP-COMPLIANCE] 扫描整个 Software/src/ 用户可见中文与 UI 文案，0 处出现米加/库洛米/Kuromi/三丽鸥/Sanrio（允许内部组件文件名与 data-testid）', () => {
+    const srcFiles = import.meta.glob<string>('../src/**/*.{ts,tsx,css}', {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    });
+    const entries = Object.entries(srcFiles);
+    expect(entries.length).toBeGreaterThanOrEqual(70);
+
+    const forbiddenBrandRe = /米加|库洛米|Kuromi|三丽鸥|Sanrio/i;
+    const forbiddenVisibleUiRe = /米加|库洛米|Kuromi|三丽鸥|Sanrio|\bMiga\b/i;
+    const violations: string[] = [];
+
+    for (const [relPath, content] of entries) {
+      const lines = content.split(/\r?\n/);
+      lines.forEach((rawLine, idx) => {
+        // Allow the 8th-grade history idiom "小米加步枪" (millet + rifles), never third-party game brands
+        const sanitizedLine = rawLine.replace(/小米加步枪/g, '');
+        const brandHit = forbiddenBrandRe.exec(sanitizedLine);
+        if (brandHit) {
+          violations.push(`${relPath}:${idx + 1} matched "${brandHit[0]}"`);
+        }
+      });
+
+      if (relPath.endsWith('.ts') || relPath.endsWith('.tsx')) {
+        // Check user-visible UI attributes (aria-label / title / placeholder / alt), excluding data-testid
+        for (const match of content.matchAll(
+          /(?:aria-label|title|placeholder|alt)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi
+        )) {
+          const attrVal = (match[1] ?? match[2] ?? '').replace(/小米加步枪/g, '');
+          const hit = forbiddenVisibleUiRe.exec(attrVal);
+          if (hit) {
+            violations.push(`${relPath} visible attribute matched "${hit[0]}": ${match[0]}`);
+          }
+        }
+      }
+
+      if (relPath.endsWith('.tsx')) {
+        // Check user-visible JSX text nodes (internal filenames like MigaTownHouse & data-testid="miga-town-house" remain allowed)
+        for (const match of content.matchAll(/>([^<>{}]+)</g)) {
+          const textNode = (match[1] ?? '').trim().replace(/小米加步枪/g, '');
+          if (!textNode) continue;
+          const hit = forbiddenVisibleUiRe.exec(textNode);
+          if (hit) {
+            violations.push(`${relPath} JSX text matched "${hit[0]}": ${textNode.slice(0, 80)}`);
+          }
+        }
+      }
+    }
+
+    expect(violations, `IP compliance violations in Software/src:\n${violations.join('\n')}`).toEqual([]);
   });
 });

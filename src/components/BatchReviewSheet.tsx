@@ -4,9 +4,9 @@ import type { BatchGradeSummary, BatchQuestionReviewItem } from '../core/batchQu
 import type {
   ChoiceQuestion,
   EnglishTypeQuestion,
+  ExtendedKnowledgePoint,
   FillQuestion,
   HistoryHuntQuestion,
-  KnowledgePoint,
   OcclusionQuestion,
   PoetrySelfCheckQuestion,
 } from '../core/types';
@@ -20,7 +20,7 @@ export interface BatchReviewSheetProps {
   summary: BatchGradeSummary;
   isRetryRound?: boolean;
   mathHelpIds?: readonly string[];
-  knowledgeById?: Record<string, KnowledgePoint>;
+  knowledgeById?: Record<string, ExtendedKnowledgePoint>;
   onToggleMathHelp?: (questionId: string) => void;
   onUpdatePoetryWrongChars?: (questionId: string, wrongChars: string[]) => void;
   onSpeakWord?: (word: string, rate?: number) => void;

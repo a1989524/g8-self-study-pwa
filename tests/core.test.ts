@@ -940,16 +940,24 @@ describe('[STAR-CABIN-GACHA] 互动星屋、白帽 0 重复扭蛋机、防刷币
     expect(uneq.state.starCabin?.equipped.lamp).toBeUndefined();
   });
 
-  it('rollCabinGacha 100% 不抽重：连抽 20 次集齐全部 24 件且 0 重复，集齐后再抽拒绝且绝不扣扭蛋币', () => {
+  it('rollCabinGacha 100% 不抽重：连抽 38 次集齐全部可抽新品（排除 4 件初始与 6 件成就限定）且 0 重复，集齐后再抽拒绝且绝不扣扭蛋币', () => {
     let st = createInitialState(new Date('2026-12-15T09:00:00+08:00'));
-    const unlockableCount = CABIN_CATALOG.length - STARTER_CABIN_ITEM_IDS.length;
-    expect(unlockableCount).toBe(20);
+    const gachaPool = CABIN_CATALOG.filter(
+      (item) => item.acquireMode !== 'achievement' && item.acquireMode !== 'starter'
+    );
+    const achievementExclusiveIds = new Set(
+      CABIN_CATALOG.filter((item) => item.acquireMode === 'achievement').map((item) => item.id)
+    );
+    const unlockableCount = gachaPool.length;
+    expect(CABIN_CATALOG.length).toBe(48);
+    expect(achievementExclusiveIds.size).toBe(6);
+    expect(unlockableCount).toBe(38);
 
     // 0 tokens -> rejected
     st.wallet.gachaTokens = 0;
     expect(rollCabinGacha(st).ok).toBe(false);
 
-    // Give 22 tokens so we can roll all 20 unlockables + verify 21st roll preserves remaining 2 tokens
+    // Give 40 tokens so we can roll all 38 gacha unlockables + verify 39th roll preserves remaining 2 tokens
     st.wallet.gachaTokens = unlockableCount + 2;
     const wonIds = new Set<string>();
 
@@ -959,12 +967,13 @@ describe('[STAR-CABIN-GACHA] 互动星屋、白帽 0 重复扭蛋机、防刷币
       expect(res.item).toBeDefined();
       expect(wonIds.has(res.item!.id), `Duplicate gacha drop: ${res.item!.id}`).toBe(false);
       expect(STARTER_CABIN_ITEM_IDS.includes(res.item!.id)).toBe(false);
+      expect(achievementExclusiveIds.has(res.item!.id)).toBe(false);
       wonIds.add(res.item!.id);
       st = res.state;
     }
 
     expect(wonIds.size).toBe(unlockableCount);
-    expect(st.starCabin?.ownedItemIds.length).toBe(CABIN_CATALOG.length);
+    expect(st.starCabin?.ownedItemIds.length).toBe(STARTER_CABIN_ITEM_IDS.length + unlockableCount);
     expect(st.wallet.gachaTokens).toBe(2);
 
     // Pool exhausted -> MUST reject AND keep gachaTokens === 2 untouched!
