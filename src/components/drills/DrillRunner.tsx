@@ -1,16 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
-  BookOpen,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
+  Clock,
+  Keyboard,
+  MousePointerClick,
   RotateCcw,
   Volume2,
-  Clock,
-  AlertTriangle,
 } from 'lucide-react';
+import type { BatchGradeSummary } from '../../core/batchQuiz';
+import {
+  buildDefaultHistoryTrap,
+  countAnsweredDrafts,
+  getFirstUnansweredIndex,
+  gradeBatchSubmission,
+  isDraftAnswered,
+} from '../../core/batchQuiz';
+import { computeBlockCoins, detectBlindGuess } from '../../core/rewardEngine';
 import type {
+  BatchDraftAnswer,
   BlockSessionResult,
   ChoiceQuestion,
   DrillQuestion,
@@ -23,16 +33,9 @@ import type {
   StudyBlockId,
   SubjectKey,
 } from '../../core/types';
-import {
-  diffEnglishWord,
-  evaluatePoetrySelfCheck,
-  gradeChoice,
-  gradeFill,
-  gradeOcclusionHotspot,
-} from '../../core/gradingEngine';
-import { computeBlockCoins, detectBlindGuess } from '../../core/rewardEngine';
 import { OCCLUSION_SVGS } from '../../data/diagrams';
 import { AppIcon } from '../AppIcon';
+import { BatchReviewSheet } from '../BatchReviewSheet';
 import { MathText } from '../MathText';
 
 export interface DrillRunnerProps {
@@ -64,6 +67,13 @@ export interface DrillRunnerProps {
   knowledgeById?: Record<string, KnowledgePoint>;
 }
 
+interface FirstRoundTelemetry {
+  firstTryElapsed: number[];
+  firstTryCorrectFlags: boolean[];
+  firstTryCorrectCount: number;
+  firstTryWrongIds: string[];
+}
+
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 const CIRCLED_NUMS = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫';
 
@@ -72,6 +82,28 @@ const LEVEL_BADGE_LABELS: Record<'L1' | 'L2' | 'L3', string> = {
   L2: 'L2 识图辨析',
   L3: 'L3 情境综合',
 };
+
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function deterministicShuffle<T>(items: T[], seedStr: string): T[] {
+  const copy = [...items];
+  let seed = hashSeed(seedStr) || 1;
+  for (let i = copy.length - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const j = seed % (i + 1);
+    const tmp = copy[i]!;
+    copy[i] = copy[j]!;
+    copy[j] = tmp;
+  }
+  return copy;
+}
 
 export const DrillRunner: React.FC<DrillRunnerProps> = ({
   blockId,
@@ -94,83 +126,110 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
   const [activeQueue, setActiveQueue] = useState<DrillQuestion[]>(queue);
   const [index, setIndex] = useState(0);
   const [isRetryRound, setIsRetryRound] = useState(false);
-  const [retryRoundEpoch, setRetryRoundEpoch] = useState(0);
 
-  // Per-session telemetry
+  // Batch draft & review states
+  const [drafts, setDrafts] = useState<Record<string, BatchDraftAnswer>>({});
+  const [reviewSummary, setReviewSummary] = useState<BatchGradeSummary | null>(null);
+  const [unansweredWarn, setUnansweredWarn] = useState<string | null>(null);
+  const reviewSummaryRef = useRef<BatchGradeSummary | null>(null);
+  const firstRoundCommittedRef = useRef(false);
+  const firstRoundTelemetryRef = useRef<FirstRoundTelemetry | null>(null);
+  const completeCalledRef = useRef(false);
+
+  // Per-session & per-question timing telemetry
   const sessionStartRef = useRef<number>(Date.now());
   const itemStartRef = useRef<number>(performance.now());
-  const [firstTryElapsed, setFirstTryElapsed] = useState<number[]>([]);
-  const [firstTryCorrectFlags, setFirstTryCorrectFlags] = useState<boolean[]>([]);
-  const [firstTryCorrectCount, setFirstTryCorrectCount] = useState(0);
-  const [firstTryWrongIds, setFirstTryWrongIds] = useState<string[]>([]);
-  const [retryIds, setRetryIds] = useState<string[]>([]);
+  const questionElapsedRef = useRef<Record<string, number>>({});
   const [blindGuessBlocked, setBlindGuessBlocked] = useState(false);
 
-  // Per-question UI states
-  const [submitted, setSubmitted] = useState(false);
-  const [lastPassed, setLastPassed] = useState(false);
-  const [selectedOpts, setSelectedOpts] = useState<string[]>([]);
-  const [textVal, setTextVal] = useState('');
-
-  // Occlusion states
+  // Transient UI states for current question view
   const [occIndex, setOccIndex] = useState(0);
   const [occInput, setOccInput] = useState('');
-  const [occStatus, setOccStatus] = useState<Record<number, 'pending' | 'solved' | 'missed'>>({});
-
-  // Poetry self-check states
-  const [poetryFlipped, setPoetryFlipped] = useState(false);
-  const [poetryWrongChars, setPoetryWrongChars] = useState<string[]>([]);
-
-  // English audio & syllable hint
+  const [showOccBubbles, setShowOccBubbles] = useState(true);
   const [showSyllables, setShowSyllables] = useState(false);
-
-  // History 45s countdown
   const [histRunning, setHistRunning] = useState(false);
-  const [histLeftSec, setHistLeftSec] = useState(45);
-  const [histRevealed, setHistRevealed] = useState(false);
 
-  // Post-answer linked KnowledgePoint summary card toggle
-  const [kpCardOpen, setKpCardOpen] = useState(false);
+  const draftsRef = useRef(drafts);
+  draftsRef.current = drafts;
 
   const currentQ = activeQueue[index];
+  const currentDraft = currentQ ? drafts[currentQ.id] : undefined;
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const resetItemState = useCallback((q?: DrillQuestion) => {
+  const flushCurrentElapsed = useCallback(() => {
+    const q = activeQueue[index];
+    if (!q || reviewSummary || blindGuessBlocked) {
+      itemStartRef.current = performance.now();
+      return;
+    }
+    const delta = Math.max(0, performance.now() - itemStartRef.current);
+    questionElapsedRef.current[q.id] = (questionElapsedRef.current[q.id] ?? 0) + delta;
     itemStartRef.current = performance.now();
-    setSubmitted(false);
-    setLastPassed(false);
-    setSelectedOpts([]);
-    setTextVal('');
-    setOccIndex(0);
+  }, [activeQueue, index, reviewSummary, blindGuessBlocked]);
+
+  const switchToIndex = useCallback(
+    (nextIdx: number) => {
+      if (nextIdx < 0 || nextIdx >= activeQueue.length) return;
+      flushCurrentElapsed();
+      setUnansweredWarn(null);
+      setIndex(nextIdx);
+    },
+    [activeQueue.length, flushCurrentElapsed]
+  );
+
+  const updateDraft = useCallback(
+    (questionId: string, updater: (prev: BatchDraftAnswer) => BatchDraftAnswer) => {
+      setUnansweredWarn(null);
+      setDrafts((prev) => ({
+        ...prev,
+        [questionId]: updater(prev[questionId] ?? {}),
+      }));
+    },
+    []
+  );
+
+  // Reset transient per-question UI state when navigating to a different question or round
+  useEffect(() => {
+    itemStartRef.current = performance.now();
     setOccInput('');
-    setOccStatus({});
-    setPoetryFlipped(false);
-    setPoetryWrongChars([]);
     setShowSyllables(false);
     setHistRunning(false);
-    setHistLeftSec(q?.kind === 'history_hunt' ? q.targetSeconds : 45);
-    setHistRevealed(false);
-    setKpCardOpen(false);
-  }, []);
+    if (currentQ?.kind === 'occlusion') {
+      const existingOcc = draftsRef.current[currentQ.id]?.occAnswers ?? {};
+      const firstUnfilled = currentQ.hotspots.findIndex((h) => !existingOcc[h.num]?.trim());
+      setOccIndex(firstUnfilled >= 0 ? firstUnfilled : 0);
+    } else {
+      setOccIndex(0);
+    }
+  }, [currentQ?.id, currentQ?.kind, isRetryRound]);
 
+  // Auto-focus text input when switching questions or hotspots in draft mode
   useEffect(() => {
-    resetItemState(currentQ);
-  }, [index, isRetryRound, retryRoundEpoch, currentQ, resetItemState]);
-
-  useEffect(() => {
-    if (!submitted && inputRef.current) {
+    if (!reviewSummary && !blindGuessBlocked && inputRef.current) {
       inputRef.current.focus();
     }
-  }, [index, occIndex, submitted, isRetryRound]);
+  }, [index, occIndex, reviewSummary, blindGuessBlocked, isRetryRound]);
 
-  // History countdown timer
+  // History stopwatch tick (stores elapsed seconds into current draft)
   useEffect(() => {
-    if (!histRunning || histRevealed) return;
+    if (!histRunning || reviewSummary || blindGuessBlocked || currentQ?.kind !== 'history_hunt') {
+      return;
+    }
+    const qId = currentQ.id;
     const timer = window.setInterval(() => {
-      setHistLeftSec((prev) => (prev > 0 ? prev - 1 : 0));
+      setDrafts((prev) => {
+        const cur = prev[qId] ?? {};
+        return {
+          ...prev,
+          [qId]: {
+            ...cur,
+            histElapsedSec: (cur.histElapsedSec ?? 0) + 1,
+          },
+        };
+      });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [histRunning, histRevealed]);
+  }, [histRunning, reviewSummary, blindGuessBlocked, currentQ]);
 
   const speakWord = useCallback(
     (word: string, rateOverride?: number) => {
@@ -188,111 +247,187 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
     [soundEnabled, speechRate]
   );
 
-  // Auto-speak English word on question load
+  // Auto-speak English word when entering an english_type question in draft mode
   useEffect(() => {
-    if (currentQ?.kind === 'english_type') {
+    if (!reviewSummary && !blindGuessBlocked && currentQ?.kind === 'english_type') {
       speakWord(currentQ.word);
     }
-  }, [currentQ, speakWord]);
+  }, [currentQ, reviewSummary, blindGuessBlocked, speakWord]);
 
-  const recordResult = useCallback(
-    (q: DrillQuestion, passed: boolean, wrongChars?: string[]) => {
-      const elapsedMs = Math.max(0, Math.round(performance.now() - itemStartRef.current));
-      setSubmitted(true);
-      setLastPassed(passed);
-      setKpCardOpen(!passed);
-
-      if (!isRetryRound) {
-        setFirstTryElapsed((prev) => [...prev, elapsedMs]);
-        setFirstTryCorrectFlags((prev) => [...prev, passed]);
-        if (passed) {
-          setFirstTryCorrectCount((c) => c + 1);
-        } else {
-          setFirstTryWrongIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
-          setRetryIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
-        }
-        onCardReviewed(q.id, q.subject, passed, wrongChars);
-      } else if (!passed) {
-        // Still wrong in retry round -> re-append to retry list!
-        setRetryIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
-      }
-    },
-    [isRetryRound, onCardReviewed]
-  );
-
-  const handleSubmitCurrent = useCallback(() => {
-    if (!currentQ || submitted) return;
-    if (currentQ.kind === 'mc' || currentQ.kind === 'multi_mc' || currentQ.kind === 'math_mc') {
-      if (selectedOpts.length === 0) return;
-      const passed = gradeChoice(currentQ, selectedOpts);
-      recordResult(currentQ, passed);
-    } else if (currentQ.kind === 'fill' || currentQ.kind === 'math_fill') {
-      if (!textVal.trim()) return;
-      const passed = gradeFill(currentQ, textVal);
-      recordResult(currentQ, passed);
-    } else if (currentQ.kind === 'english_type') {
-      if (!textVal.trim()) return;
-      const diff = diffEnglishWord(currentQ.word, textVal);
-      recordResult(currentQ, diff.isExact);
-    }
-  }, [currentQ, submitted, selectedOpts, textVal, recordResult]);
-
-  const handleOcclusionSubmitHotspot = useCallback(
-    (q: OcclusionQuestion) => {
+  const handleOcclusionFillHotspot = useCallback(
+    (q: OcclusionQuestion, rawValue: string) => {
+      const trimmed = rawValue.trim();
       const hs = q.hotspots[occIndex];
-      if (!hs || !occInput.trim() || submitted) return;
-      const ok = gradeOcclusionHotspot(hs, occInput);
-      const nextStatus: Record<number, 'pending' | 'solved' | 'missed'> = {
-        ...occStatus,
-        [hs.num]: ok ? 'solved' : 'missed',
+      if (!hs || !trimmed) return;
+
+      const prevOcc = drafts[q.id]?.occAnswers ?? {};
+      const nextOcc: Record<number, string> = {
+        ...prevOcc,
+        [hs.num]: trimmed,
       };
-      setOccStatus(nextStatus);
+
+      updateDraft(q.id, (prev) => ({
+        ...prev,
+        occAnswers: nextOcc,
+      }));
       setOccInput('');
 
-      const nextPendingIdx = q.hotspots.findIndex((h) => !nextStatus[h.num]);
-      if (nextPendingIdx >= 0) {
-        setOccIndex(nextPendingIdx);
-      } else {
-        const allSolved = q.hotspots.every((h) => nextStatus[h.num] === 'solved');
-        recordResult(q, allSolved);
+      const nextAfter = q.hotspots.findIndex((h, i) => i > occIndex && !nextOcc[h.num]?.trim());
+      const nextAny =
+        nextAfter >= 0
+          ? nextAfter
+          : q.hotspots.findIndex((h) => !nextOcc[h.num]?.trim());
+      if (nextAny >= 0) {
+        setOccIndex(nextAny);
       }
     },
-    [occIndex, occInput, occStatus, submitted, recordResult]
+    [occIndex, drafts, updateDraft]
   );
 
-  const handleNext = useCallback(() => {
-    if (index + 1 < activeQueue.length) {
-      setIndex((i) => i + 1);
+  const handleOcclusionClearHotspot = useCallback(
+    (q: OcclusionQuestion, hotspotNum: number, hotspotIdx: number) => {
+      updateDraft(q.id, (prev) => {
+        const nextOcc = { ...(prev.occAnswers ?? {}) };
+        delete nextOcc[hotspotNum];
+        return {
+          ...prev,
+          occAnswers: nextOcc,
+        };
+      });
+      setOccIndex(hotspotIdx);
+      setOccInput('');
+    },
+    [updateDraft]
+  );
+
+  const handleSubmitBatch = useCallback(() => {
+    flushCurrentElapsed();
+    const currentDrafts = draftsRef.current;
+    const firstUnanswered = getFirstUnansweredIndex(activeQueue, currentDrafts);
+    if (firstUnanswered >= 0) {
+      const remaining = activeQueue.length - countAnsweredDrafts(activeQueue, currentDrafts);
+      setIndex(firstUnanswered);
+      setUnansweredWarn(
+        `还有 ${remaining} 题未作答，已为你跳至第 ${firstUnanswered + 1} 题，答完后即可交卷核对！`
+      );
       return;
     }
+    setUnansweredWarn(null);
+    setHistRunning(false);
+    const summary = gradeBatchSubmission(activeQueue, currentDrafts);
 
-    // End of current round: check if there are pending retry mistakes
-    if (retryIds.length > 0) {
-      const nextRetryQueue = queue.filter((q) => retryIds.includes(q.id));
-      setRetryIds([]);
-      setIsRetryRound(true);
-      setRetryRoundEpoch((ep) => ep + 1);
-      setActiveQueue(nextRetryQueue);
-      setIndex(0);
-      resetItemState(nextRetryQueue[0]);
-      return;
+    // Check blind-guess on first-round submission BEFORE showing review sheet or writing FSRS
+    if (!isRetryRound) {
+      const firstTryElapsed = summary.items.map((item) =>
+        Math.max(0, Math.round(questionElapsedRef.current[item.question.id] ?? 0))
+      );
+      const firstTryCorrectFlags = summary.items.map((item) => item.passed);
+      const blindGuessTriggered =
+        skipBlindGuess || (mode === 'practice' && queue.length <= 3)
+          ? false
+          : detectBlindGuess(
+              firstTryElapsed,
+              summary.correctCount,
+              queue.length,
+              firstTryCorrectFlags
+            );
+      if (blindGuessTriggered) {
+        reviewSummaryRef.current = null;
+        setReviewSummary(null);
+        setBlindGuessBlocked(true);
+        return;
+      }
     }
 
-    // Finished 100% of items + retry loop -> evaluate fast-tap pacing nudge
-    const blindGuessTriggered =
-      skipBlindGuess || (mode === 'practice' && queue.length <= 3)
-        ? false
-        : detectBlindGuess(
-            firstTryElapsed,
-            firstTryCorrectCount,
-            queue.length,
-            firstTryCorrectFlags
-          );
+    reviewSummaryRef.current = summary;
+    setReviewSummary(summary);
+  }, [activeQueue, flushCurrentElapsed, isRetryRound, skipBlindGuess, mode, queue.length]);
 
-    if (blindGuessTriggered) {
-      setBlindGuessBlocked(true);
-      return;
+  const handleUpdatePoetryWrongChars = useCallback(
+    (questionId: string, wrongChars: string[]) => {
+      const nextDrafts: Record<string, BatchDraftAnswer> = {
+        ...draftsRef.current,
+        [questionId]: {
+          ...(draftsRef.current[questionId] ?? {}),
+          poetryWrongChars: wrongChars,
+        },
+      };
+      draftsRef.current = nextDrafts;
+      setDrafts(nextDrafts);
+      const nextSummary = gradeBatchSubmission(activeQueue, nextDrafts);
+      reviewSummaryRef.current = nextSummary;
+      setReviewSummary(nextSummary);
+    },
+    [activeQueue]
+  );
+
+  const commitFirstRoundIfNeeded = useCallback((): FirstRoundTelemetry | null => {
+    if (firstRoundCommittedRef.current) {
+      return firstRoundTelemetryRef.current;
     }
+    const latestSummary = reviewSummaryRef.current;
+    if (!latestSummary || isRetryRound) {
+      return firstRoundTelemetryRef.current;
+    }
+
+    firstRoundCommittedRef.current = true;
+    const elapsedList: number[] = [];
+    const correctFlags: boolean[] = [];
+    let correctCount = 0;
+    const wrongIds: string[] = [];
+
+    for (const item of latestSummary.items) {
+      const q = item.question;
+      onCardReviewed(q.id, q.subject, item.passed, item.poetryWrongChars);
+      const ms = Math.max(0, Math.round(questionElapsedRef.current[q.id] ?? 0));
+      elapsedList.push(ms);
+      correctFlags.push(item.passed);
+      if (item.passed) {
+        correctCount += 1;
+      } else {
+        wrongIds.push(q.id);
+      }
+    }
+
+    const telemetry: FirstRoundTelemetry = {
+      firstTryElapsed: elapsedList,
+      firstTryCorrectFlags: correctFlags,
+      firstTryCorrectCount: correctCount,
+      firstTryWrongIds: wrongIds,
+    };
+    firstRoundTelemetryRef.current = telemetry;
+    return telemetry;
+  }, [isRetryRound, onCardReviewed]);
+
+  const handleRetryWrong = useCallback(() => {
+    const latestSummary = reviewSummaryRef.current;
+    if (!latestSummary) return;
+    commitFirstRoundIfNeeded();
+    const wrongIdSet = new Set(latestSummary.wrongIds);
+    const wrongQuestions = activeQueue.filter((q) => wrongIdSet.has(q.id));
+    if (wrongQuestions.length === 0) return;
+
+    setActiveQueue(wrongQuestions);
+    setIsRetryRound(true);
+    draftsRef.current = {};
+    setDrafts({});
+    setIndex(0);
+    reviewSummaryRef.current = null;
+    setReviewSummary(null);
+    setUnansweredWarn(null);
+    setHistRunning(false);
+    setOccInput('');
+    setShowSyllables(false);
+    itemStartRef.current = performance.now();
+  }, [commitFirstRoundIfNeeded, activeQueue]);
+
+  const handleFinish = useCallback(() => {
+    if (completeCalledRef.current) return;
+    completeCalledRef.current = true;
+
+    const telemetry = commitFirstRoundIfNeeded();
+    const firstTryCorrectCount = telemetry?.firstTryCorrectCount ?? 0;
+    const firstTryWrongIds = telemetry?.firstTryWrongIds ?? [];
 
     const durationSec = Math.max(10, Math.round((Date.now() - sessionStartRef.current) / 1000));
     const coinsAwarded = computeBlockCoins({
@@ -319,79 +454,75 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
     };
     onComplete(result);
   }, [
-    index,
-    activeQueue.length,
-    retryIds,
-    queue,
-    firstTryElapsed,
-    firstTryCorrectFlags,
-    firstTryCorrectCount,
+    commitFirstRoundIfNeeded,
+    queue.length,
     isT1ReviewBonus,
     blockId,
     dateKey,
-    firstTryWrongIds,
     onComplete,
-    resetItemState,
-    skipBlindGuess,
-    mode,
   ]);
 
-  // Bluetooth keyboard shortcuts: 1-4 for options, Enter to submit/next, Space to replay English audio
+  // Bluetooth keyboard shortcuts in draft mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return;
-      if (blindGuessBlocked || !currentQ) return;
+      if (blindGuessBlocked || reviewSummary || !currentQ) return;
       const targetTag = (e.target as HTMLElement | null)?.tagName;
       const isTyping = targetTag === 'INPUT' || targetTag === 'TEXTAREA';
 
-      if (e.key === 'Enter') {
-        if (submitted) {
-          e.preventDefault();
-          handleNext();
-          return;
-        }
-        if (currentQ.kind === 'occlusion') {
-          e.preventDefault();
-          handleOcclusionSubmitHotspot(currentQ);
-          return;
-        }
-        if (
-          currentQ.kind === 'mc' ||
-          currentQ.kind === 'multi_mc' ||
-          currentQ.kind === 'math_mc' ||
-          currentQ.kind === 'fill' ||
-          currentQ.kind === 'math_fill' ||
-          currentQ.kind === 'english_type'
-        ) {
-          e.preventDefault();
-          handleSubmitCurrent();
-          return;
-        }
-      }
-
-      // All 245 English vocabulary items are single words with zero spaces -> Space reliably replays audio even when focused in input
-      if (!submitted && currentQ.kind === 'english_type' && e.code === 'Space') {
+      if (currentQ.kind === 'english_type' && e.code === 'Space') {
         e.preventDefault();
         speakWord(currentQ.word);
         return;
       }
 
-      if (!isTyping && !submitted) {
-        if (
-          (currentQ.kind === 'mc' ||
-            currentQ.kind === 'multi_mc' ||
-            currentQ.kind === 'math_mc') &&
-          ['1', '2', '3', '4'].includes(e.key)
-        ) {
-          const letter = OPTION_LETTERS[Number(e.key) - 1]!;
+      if (e.key === 'Enter') {
+        if (currentQ.kind === 'occlusion' && occInput.trim()) {
           e.preventDefault();
-          if (currentQ.kind === 'multi_mc') {
-            setSelectedOpts((prev) =>
-              prev.includes(letter) ? prev.filter((x) => x !== letter) : [...prev, letter]
-            );
+          handleOcclusionFillHotspot(currentQ, occInput);
+          return;
+        }
+        if (isDraftAnswered(currentQ, drafts[currentQ.id])) {
+          e.preventDefault();
+          if (index + 1 < activeQueue.length) {
+            switchToIndex(index + 1);
           } else {
-            setSelectedOpts([letter]);
+            handleSubmitBatch();
           }
+          return;
+        }
+      }
+
+      if (!isTyping && ['1', '2', '3', '4'].includes(e.key)) {
+        const optIdx = Number(e.key) - 1;
+        if (
+          currentQ.kind === 'mc' ||
+          currentQ.kind === 'multi_mc' ||
+          currentQ.kind === 'math_mc'
+        ) {
+          if (optIdx >= currentQ.options.length) return;
+          const letter = OPTION_LETTERS[optIdx];
+          if (!letter) return;
+          e.preventDefault();
+          updateDraft(currentQ.id, (prev) => {
+            const cur = prev.selectedOpts ?? [];
+            if (currentQ.kind === 'multi_mc') {
+              return {
+                ...prev,
+                selectedOpts: cur.includes(letter)
+                  ? cur.filter((x) => x !== letter)
+                  : [...cur, letter],
+              };
+            }
+            return { ...prev, selectedOpts: [letter] };
+          });
+        } else if (currentQ.kind === 'history_hunt' && (e.key === '1' || e.key === '2')) {
+          e.preventDefault();
+          setHistRunning(false);
+          updateDraft(currentQ.id, (prev) => ({
+            ...prev,
+            histChoiceIdx: optIdx,
+          }));
         }
       }
     };
@@ -399,25 +530,28 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     blindGuessBlocked,
+    reviewSummary,
     currentQ,
-    submitted,
-    handleNext,
-    handleOcclusionSubmitHotspot,
-    handleSubmitCurrent,
+    occInput,
+    drafts,
+    index,
+    activeQueue.length,
     speakWord,
+    handleOcclusionFillHotspot,
+    switchToIndex,
+    handleSubmitBatch,
+    updateDraft,
   ]);
 
-  const englishDiff = useMemo(() => {
-    if (currentQ?.kind === 'english_type' && submitted) {
-      return diffEnglishWord(currentQ.word, textVal);
-    }
-    return null;
-  }, [currentQ, submitted, textVal]);
+  const answeredCount = useMemo(
+    () => countAnsweredDrafts(activeQueue, drafts),
+    [activeQueue, drafts]
+  );
 
   const resolvedExitLabel = exitLabel ?? (mode === 'practice' ? '返回知识点库' : '返回 6 小时板');
   const resolvedCompleteLabel =
     completeLabel ??
-    (mode === 'practice' ? '完成专测并同步 FSRS [Enter]' : '完成本块结算能量币 [Enter]');
+    (mode === 'practice' ? '完成专测并同步 FSRS' : '完成本块结算能量币');
 
   if (blindGuessBlocked) {
     return (
@@ -427,34 +561,94 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
           <h2 style={{ margin: 0 }}>刚才点击太快啦，休息 5 秒看清题干再继续</h2>
         </div>
         <p style={{ marginTop: 12 }}>
-          有几道题提交得特别快，先停下来放慢节奏，休息 5 秒看清题干关键词再继续吧。
+          有几道题作答得特别快，先停下来放慢节奏，休息 5 秒看清题干关键词再继续吧。
         </p>
         <p style={{ color: 'var(--ink-sub)' }}>
           不用着急赶进度，稳稳读完每一道题，大脑更容易把知识点牢牢记住！
         </p>
         <div style={{ display: 'flex', gap: 12, marginTop: 18 }}>
           <button
+            type="button"
             className="btn btn-primary"
             onClick={() => {
               setBlindGuessBlocked(false);
               setActiveQueue(queue);
               setIndex(0);
               setIsRetryRound(false);
-              setFirstTryElapsed([]);
-              setFirstTryCorrectFlags([]);
-              setFirstTryCorrectCount(0);
-              setFirstTryWrongIds([]);
-              setRetryIds([]);
+              draftsRef.current = {};
+              setDrafts({});
+              reviewSummaryRef.current = null;
+              setReviewSummary(null);
+              setUnansweredWarn(null);
+              firstRoundCommittedRef.current = false;
+              firstRoundTelemetryRef.current = null;
+              completeCalledRef.current = false;
+              questionElapsedRef.current = {};
               sessionStartRef.current = Date.now();
-              resetItemState(queue[0]);
+              itemStartRef.current = performance.now();
+              setOccIndex(0);
+              setOccInput('');
+              setShowSyllables(false);
+              setHistRunning(false);
             }}
           >
             <RotateCcw size={18} /> 歇好啦，看清题干再练一次
           </button>
-          <button className="btn btn-ghost" onClick={onExit}>
+          <button type="button" className="btn btn-ghost" onClick={onExit}>
             {resolvedExitLabel}
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (reviewSummary) {
+    return (
+      <div data-testid="drill-runner">
+        <div
+          className="card"
+          style={{
+            padding: '12px 18px',
+            marginBottom: 14,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ minHeight: 40, padding: '6px 14px' }}
+            onClick={onExit}
+          >
+            <ArrowLeft size={18} /> {resolvedExitLabel}
+          </button>
+          <div style={{ fontWeight: 700, color: 'var(--ink-sub)' }}>{blockTitle}</div>
+        </div>
+
+        <BatchReviewSheet
+          title={isRetryRound ? `${blockTitle} · 错题再练复盘` : `${blockTitle} · 整套核对`}
+          subtitle={
+            isRetryRound
+              ? '错题已再练 1 遍，对照清楚后就可以结算完成啦'
+              : reviewSummary.wrongIds.length > 0
+                ? '对照原题与解析看清卡点，可一键顺手把错题再做 1 遍，或直接完成结算'
+                : '整套全对过关，已准备同步记忆曲线！'
+          }
+          summary={reviewSummary}
+          isRetryRound={isRetryRound}
+          knowledgeById={knowledgeById}
+          onSpeakWord={speakWord}
+          onUpdatePoetryWrongChars={handleUpdatePoetryWrongChars}
+          onRetryWrong={
+            !isRetryRound && reviewSummary.wrongIds.length > 0 ? handleRetryWrong : undefined
+          }
+          retryWrongCount={!isRetryRound ? reviewSummary.wrongIds.length : 0}
+          onFinish={handleFinish}
+          finishLabel={resolvedCompleteLabel}
+        />
       </div>
     );
   }
@@ -463,31 +657,41 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
     return (
       <div className="card">
         <p>当前任务块暂无题目。</p>
-        <button className="btn btn-primary" onClick={onExit}>
+        <button type="button" className="btn btn-primary" onClick={onExit}>
           {resolvedExitLabel}
         </button>
       </div>
     );
   }
 
-  const progressPct = Math.round(((index + (submitted ? 1 : 0)) / activeQueue.length) * 100);
-  const linkedKp =
-    submitted && currentQ.subject !== 'math' && currentQ.kpId
-      ? knowledgeById?.[currentQ.kpId]
-      : undefined;
+  const progressPct =
+    activeQueue.length > 0 ? Math.round((answeredCount / activeQueue.length) * 100) : 0;
 
   return (
     <div data-testid="drill-runner">
       <div className="card" style={{ padding: '14px 18px', marginBottom: 14 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <button className="btn btn-ghost" style={{ minHeight: 40, padding: '6px 14px' }} onClick={onExit}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ minHeight: 40, padding: '6px 14px' }}
+            onClick={onExit}
+          >
             <ArrowLeft size={18} /> {resolvedExitLabel}
           </button>
           <div style={{ fontWeight: 800 }}>
             {blockTitle}
             {isRetryRound && (
               <span className="badge badge-due" style={{ marginLeft: 10 }}>
-                错题回炉中（全部重做对才算通关！）
+                错题再练（共 {activeQueue.length} 题）
               </span>
             )}
           </div>
@@ -495,9 +699,40 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
             第 {index + 1} / {activeQueue.length} 题
           </div>
         </div>
+
         <div className="progress-track" style={{ marginTop: 10 }}>
           <div className="progress-fill" style={{ width: `${progressPct}%` }} />
         </div>
+
+        <div
+          className="batch-nav-strip"
+          data-testid="batch-nav-strip"
+          role="navigation"
+          aria-label="题号导航"
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}
+        >
+          {activeQueue.map((q, idx) => {
+            const isCurrent = idx === index;
+            const answered = isDraftAnswered(q, drafts[q.id]);
+            return (
+              <button
+                key={q.id}
+                type="button"
+                className={`batch-nav-pill ${isCurrent ? 'is-current' : ''} ${
+                  answered ? 'is-answered' : ''
+                }`}
+                data-testid={`batch-nav-pill-${idx}`}
+                aria-current={isCurrent ? 'step' : undefined}
+                aria-label={`第 ${idx + 1} 题（${answered ? '已答' : '未答'}）`}
+                onClick={() => switchToIndex(idx)}
+              >
+                <span>{idx + 1}</span>
+                {answered && <CheckCircle2 size={12} />}
+              </button>
+            );
+          })}
+        </div>
+
         <div style={{ fontSize: '0.82em', color: 'var(--ink-muted)', marginTop: 8 }}>
           纸笔提醒：{paperTip}
         </div>
@@ -506,17 +741,13 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
       <div className="card">
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
           <span className="badge badge-main">
-            {currentQ.kind === 'history_hunt' && !histRevealed
-              ? '八上历史 · 45秒开卷寻宝'
-              : currentQ.chapter}
+            {currentQ.kind === 'history_hunt' ? '八上历史 · 45秒开卷寻宝' : currentQ.chapter}
           </span>
           {currentQ.section && currentQ.kind !== 'history_hunt' && (
             <span className="badge badge-section">{currentQ.section}</span>
           )}
           <span className="badge badge-bonus">
-            {currentQ.kind === 'history_hunt' && !histRevealed
-              ? '按目录翻课本定位'
-              : currentQ.tag}
+            {currentQ.kind === 'history_hunt' ? '按目录翻课本定位' : currentQ.tag}
           </span>
           {currentQ.level && currentQ.kind !== 'history_hunt' && (
             <span className={`badge badge-level-${currentQ.level.toLowerCase()}`}>
@@ -528,377 +759,440 @@ export const DrillRunner: React.FC<DrillRunnerProps> = ({
           </span>
         </div>
 
-        {/* === 1. OCCLUSION DIAGRAM DRILL === */}
+        {/* === 1. OCCLUSION DIAGRAM DRILL (DRAFT) === */}
         {currentQ.kind === 'occlusion' && (
-          <OcclusionView
+          <OcclusionDraftView
             question={currentQ}
+            occAnswers={currentDraft?.occAnswers ?? {}}
             occIndex={occIndex}
             occInput={occInput}
-            occStatus={occStatus}
-            submitted={submitted}
+            showBubbles={showOccBubbles}
             inputRef={inputRef}
-            onSelectHotspot={setOccIndex}
+            onToggleBubbles={() => setShowOccBubbles((b) => !b)}
+            onSelectHotspot={(i) => {
+              setOccIndex(i);
+              setOccInput('');
+            }}
+            onClearHotspot={(num, i) => handleOcclusionClearHotspot(currentQ, num, i)}
             onInputChange={setOccInput}
-            onSubmitHotspot={() => handleOcclusionSubmitHotspot(currentQ)}
+            onFillHotspot={(val) => handleOcclusionFillHotspot(currentQ, val)}
           />
         )}
 
-        {/* === 2. CHOICE DRILL (Bio/Geo/Chinese/Math MC & Multi-MC) === */}
-        {(currentQ.kind === 'mc' || currentQ.kind === 'multi_mc' || currentQ.kind === 'math_mc') && (
-          <ChoiceView
+        {/* === 2. CHOICE DRILL (MC / MULTI_MC / MATH_MC DRAFT) === */}
+        {(currentQ.kind === 'mc' ||
+          currentQ.kind === 'multi_mc' ||
+          currentQ.kind === 'math_mc') && (
+          <ChoiceDraftView
             question={currentQ}
-            selectedOpts={selectedOpts}
-            submitted={submitted}
-            onToggle={(letter) => {
-              if (submitted) return;
-              if (currentQ.kind === 'multi_mc') {
-                setSelectedOpts((prev) =>
-                  prev.includes(letter) ? prev.filter((x) => x !== letter) : [...prev, letter]
-                );
-              } else {
-                setSelectedOpts([letter]);
-              }
-            }}
-            onSubmit={handleSubmitCurrent}
-          />
-        )}
-
-        {/* === 3. FILL DRILL (Bio/Geo/Math Fill) === */}
-        {(currentQ.kind === 'fill' || currentQ.kind === 'math_fill') && (
-          <FillView
-            question={currentQ}
-            value={textVal}
-            submitted={submitted}
-            inputRef={inputRef}
-            onChange={setTextVal}
-            onSubmit={handleSubmitCurrent}
-          />
-        )}
-
-        {/* === 4. CHINESE POETRY PAPER SELF-CHECK (CHINESEKEY01B) === */}
-        {currentQ.kind === 'poetry_self_check' && (
-          <PoetrySelfCheckView
-            question={currentQ}
-            flipped={poetryFlipped}
-            wrongChars={poetryWrongChars}
-            submitted={submitted}
-            onFlip={() => setPoetryFlipped(true)}
-            onToggleChar={(ch) =>
-              setPoetryWrongChars((prev) =>
-                prev.includes(ch) ? prev.filter((x) => x !== ch) : [...prev, ch]
-              )
+            selectedOpts={currentDraft?.selectedOpts ?? []}
+            onToggle={(letter) =>
+              updateDraft(currentQ.id, (prev) => {
+                const cur = prev.selectedOpts ?? [];
+                if (currentQ.kind === 'multi_mc') {
+                  return {
+                    ...prev,
+                    selectedOpts: cur.includes(letter)
+                      ? cur.filter((x) => x !== letter)
+                      : [...cur, letter],
+                  };
+                }
+                return { ...prev, selectedOpts: [letter] };
+              })
             }
-            onFinishSelfCheck={() => {
-              const res = evaluatePoetrySelfCheck(poetryWrongChars);
-              recordResult(currentQ, res.passed, res.wrongChars);
-            }}
           />
         )}
 
-        {/* === 5. ENGLISH BLUETOOTH KEYBOARD DICTATION === */}
-        {currentQ.kind === 'english_type' && (
-          <EnglishTypingView
+        {/* === 3. FILL DRILL (BIO/GEO/MATH FILL DRAFT) === */}
+        {(currentQ.kind === 'fill' || currentQ.kind === 'math_fill') && (
+          <FillDraftView
             question={currentQ}
-            value={textVal}
-            submitted={submitted}
-            showSyllables={showSyllables}
-            diff={englishDiff}
+            value={currentDraft?.textVal ?? ''}
             inputRef={inputRef}
-            onChange={setTextVal}
+            onChange={(val) =>
+              updateDraft(currentQ.id, (prev) => ({
+                ...prev,
+                textVal: val,
+              }))
+            }
+          />
+        )}
+
+        {/* === 4. CHINESE POETRY PAPER SELF-CHECK (DRAFT) === */}
+        {currentQ.kind === 'poetry_self_check' && (
+          <PoetrySelfCheckDraftView
+            question={currentQ}
+            ready={Boolean(currentDraft?.poetryReady)}
+            onToggleReady={() =>
+              updateDraft(currentQ.id, (prev) => ({
+                ...prev,
+                poetryReady: !prev.poetryReady,
+              }))
+            }
+          />
+        )}
+
+        {/* === 5. ENGLISH BLUETOOTH KEYBOARD DICTATION (DRAFT) === */}
+        {currentQ.kind === 'english_type' && (
+          <EnglishTypingDraftView
+            question={currentQ}
+            value={currentDraft?.textVal ?? ''}
+            showSyllables={showSyllables}
+            inputRef={inputRef}
+            onChange={(val) =>
+              updateDraft(currentQ.id, (prev) => ({
+                ...prev,
+                textVal: val,
+              }))
+            }
             onSpeak={speakWord}
             onToggleSyllables={() => setShowSyllables((s) => !s)}
-            onSubmit={handleSubmitCurrent}
           />
         )}
 
-        {/* === 6. HISTORY 45s OPEN-BOOK TREASURE HUNT === */}
+        {/* === 6. HISTORY 45s OPEN-BOOK TREASURE HUNT (DRAFT) === */}
         {currentQ.kind === 'history_hunt' && (
-          <HistoryHuntView
+          <HistoryHuntDraftView
             question={currentQ}
             running={histRunning}
-            leftSec={histLeftSec}
-            revealed={histRevealed}
-            submitted={submitted}
+            elapsedSec={currentDraft?.histElapsedSec ?? 0}
+            pickedChoiceIdx={currentDraft?.histChoiceIdx}
             onStart={() => setHistRunning(true)}
-            onReveal={() => {
+            onStop={() => setHistRunning(false)}
+            onPickChoice={(choiceIdx) => {
               setHistRunning(false);
-              setHistRevealed(true);
+              updateDraft(currentQ.id, (prev) => ({
+                ...prev,
+                histChoiceIdx: choiceIdx,
+              }));
             }}
-            onJudge={(passed) => recordResult(currentQ, passed)}
           />
         )}
 
-        {/* === FEEDBACK BANNER & NEXT ACTION === */}
-        {submitted && (
-          <div className={`feedback-banner ${lastPassed ? 'ok' : 'err'}`} data-testid="drill-feedback">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-              <CheckCircle2 size={20} />
-              <span>
-                {lastPassed
-                  ? '答对过关！已记入 FSRS 记忆曲线。'
-                  : '本题未一次通过，已自动加入本轮错题回炉与明日 T+1 复习！'}
-              </span>
-            </div>
-
-            {currentQ.kind === 'math_mc' && !lastPassed && (
-              <div>标准答案：<strong>{currentQ.answer}</strong>（白天不泄详答，保留草稿晚上 7 分钟核过程！）</div>
-            )}
-            {currentQ.kind === 'math_fill' && !lastPassed && (
-              <div>
-                标准结果：<strong><MathText text={currentQ.displayAnswer} /></strong>（保留草稿，晚上核对关键步骤！）
-              </div>
-            )}
-            {currentQ.kind === 'fill' && !lastPassed && (
-              <div>标准专名：<strong>{currentQ.displayAnswer}</strong>（请核对有无错别字！）</div>
-            )}
-            {(currentQ.kind === 'mc' || currentQ.kind === 'multi_mc') && !lastPassed && (
-              <div>正确答案：<strong>{currentQ.answer}</strong></div>
-            )}
-            {currentQ.explanation && currentQ.subject !== 'math' && (
-              <div style={{ marginTop: 6, fontWeight: 500 }}>解析：{currentQ.explanation}</div>
-            )}
+        {unansweredWarn && (
+          <div
+            className="feedback-banner info"
+            role="alert"
+            data-testid="batch-unanswered-warn"
+            style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8 }}
+          >
+            <AlertTriangle size={18} />
+            <span>{unansweredWarn}</span>
           </div>
         )}
 
-        {linkedKp && (
-          <div className="kp-inline-card" data-testid="drill-kp-card">
+        <div
+          className="batch-action-bar"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            marginTop: 18,
+            paddingTop: 14,
+            borderTop: '1.5px solid var(--border-soft)',
+          }}
+        >
+          <button
+            type="button"
+            className="btn btn-ghost"
+            data-testid="btn-prev-question"
+            disabled={index === 0}
+            onClick={() => switchToIndex(index - 1)}
+          >
+            <ArrowLeft size={16} /> 上一题
+          </button>
+
+          <span
+            className="batch-progress-label"
+            data-testid="batch-answered-count"
+            style={{ fontWeight: 700, color: 'var(--ink-sub)' }}
+          >
+            已答 {answeredCount} / {activeQueue.length} 题
+          </span>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
             <button
               type="button"
-              className="kp-inline-toggle"
-              onClick={() => setKpCardOpen((prev) => !prev)}
-              aria-expanded={kpCardOpen}
+              className="btn btn-ghost"
+              data-testid="btn-next-draft"
+              disabled={index + 1 >= activeQueue.length}
+              onClick={() => switchToIndex(index + 1)}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                <BookOpen size={17} color="#0f766e" style={{ flexShrink: 0 }} />
-                <span>
-                  关联知识点速记卡 · <strong>{linkedKp.id}</strong> {linkedKp.title}
-                </span>
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.84em', color: 'var(--emerald)', flexShrink: 0 }}>
-                {kpCardOpen ? '收起' : '展开速记'}
-                {kpCardOpen ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
-              </span>
+              下一题 <ChevronRight size={16} />
             </button>
 
-            {kpCardOpen && (
-              <div className="kp-inline-body">
-                <div className="kp-inline-mnemonic">
-                  <strong>秒记口诀：</strong>
-                  {linkedKp.mnemonic}
-                </div>
-                <div style={{ fontSize: '0.9em', color: 'var(--ink-sub)', marginTop: 6 }}>
-                  <strong>白话理解：</strong>
-                  {linkedKp.intuition}
-                </div>
-                {linkedKp.redGreenPairs.length > 0 && (
-                  <div className="kp-inline-rg">
-                    {linkedKp.redGreenPairs.slice(0, 2).map((rg, i) => (
-                      <div key={i} className="kp-inline-rg-item">
-                        <div>
-                          <span className="kh-rg-tag err">红灯</span> {rg.wrong}
-                        </div>
-                        <div style={{ marginTop: 3 }}>
-                          <span className="kh-rg-tag ok">绿灯</span> {rg.right}
-                        </div>
-                        <div className="kh-rg-why" style={{ marginTop: 3 }}>
-                          点破：{rg.why}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {linkedKp.typoRedlines && linkedKp.typoRedlines.length > 0 && (
-                  <div className="kh-typo-list" style={{ marginTop: 8 }}>
-                    {linkedKp.typoRedlines.map((tr, i) => (
-                      <div key={i} className="kh-typo-chip">
-                        <span className="kh-typo-ok">正：{tr.correct}</span>
-                        <span className="kh-typo-err">误：{tr.wrongExample}</span>
-                        <span className="kh-typo-tip">{tr.tip}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {submitted && (
-          <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
-            <button className="btn btn-primary" data-testid="btn-next-question" onClick={handleNext}>
-              {index + 1 < activeQueue.length
-                ? '下一题 [Enter]'
-                : retryIds.length > 0
-                  ? `进入错题回炉（剩 ${retryIds.length} 题） [Enter]`
-                  : resolvedCompleteLabel}
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="btn-submit-batch"
+              onClick={handleSubmitBatch}
+            >
+              交卷对答案
             </button>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );
 };
 
-/* --- Sub-Views --- */
+/* --- Draft Sub-Views --- */
 
-const OcclusionView: React.FC<{
+const OcclusionDraftView: React.FC<{
   question: OcclusionQuestion;
+  occAnswers: Record<number, string>;
   occIndex: number;
   occInput: string;
-  occStatus: Record<number, 'pending' | 'solved' | 'missed'>;
-  submitted: boolean;
+  showBubbles: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
+  onToggleBubbles: () => void;
   onSelectHotspot: (idx: number) => void;
+  onClearHotspot: (hotspotNum: number, idx: number) => void;
   onInputChange: (v: string) => void;
-  onSubmitHotspot: () => void;
+  onFillHotspot: (val: string) => void;
 }> = ({
   question,
+  occAnswers,
   occIndex,
   occInput,
-  occStatus,
-  submitted,
+  showBubbles,
   inputRef,
+  onToggleBubbles,
   onSelectHotspot,
+  onClearHotspot,
   onInputChange,
-  onSubmitHotspot,
+  onFillHotspot,
 }) => {
   const svgMarkup = OCCLUSION_SVGS[question.diagramId] ?? '';
   const activeHs = question.hotspots[occIndex];
+  const allFilled = question.hotspots.every((h) => Boolean(occAnswers[h.num]?.trim()));
+
+  const bubbles = useMemo(
+    () =>
+      deterministicShuffle(
+        question.hotspots.map((hs) => ({ num: hs.num, label: hs.displayAnswer })),
+        `${question.id}-bubbles`
+      ),
+    [question]
+  );
+
+  const usedBubbleNums = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const val of Object.values(occAnswers)) {
+      const trimmed = val.trim();
+      if (trimmed) {
+        counts.set(trimmed, (counts.get(trimmed) ?? 0) + 1);
+      }
+    }
+    const used = new Set<number>();
+    for (const b of bubbles) {
+      const key = b.label.trim();
+      const cnt = counts.get(key) ?? 0;
+      if (cnt > 0) {
+        used.add(b.num);
+        counts.set(key, cnt - 1);
+      }
+    }
+    return used;
+  }, [bubbles, occAnswers]);
 
   return (
     <div>
-      <div className="prompt-box">{question.prompt}</div>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 8,
+          marginBottom: 8,
+        }}
+      >
+        <div className="prompt-box" style={{ margin: 0 }}>
+          {question.prompt}
+        </div>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          data-testid="btn-toggle-occ-bubbles"
+          style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.84em' }}
+          onClick={onToggleBubbles}
+        >
+          {showBubbles ? (
+            <>
+              <Keyboard size={15} /> 隐藏气泡纯手写
+            </>
+          ) : (
+            <>
+              <MousePointerClick size={15} /> 显示词库气泡
+            </>
+          )}
+        </button>
+      </div>
+
       <div className="occlusion-wrap">
-        <div dangerouslySetInnerHTML={{ __html: svgMarkup }} />
+        <div className="diagram-svg-holder" dangerouslySetInnerHTML={{ __html: svgMarkup }} />
         {question.hotspots.map((hs, i) => {
-          const st = occStatus[hs.num] ?? 'pending';
-          const cls =
-            st === 'solved'
-              ? 'solved'
-              : st === 'missed'
-                ? 'missed'
-                : i === occIndex && !submitted
-                  ? 'active'
-                  : '';
+          const filledVal = occAnswers[hs.num]?.trim() ?? '';
+          const isFilled = filledVal.length > 0;
+          const isActive = i === occIndex && !isFilled;
+          const circled = CIRCLED_NUMS[hs.num - 1] ?? `#${hs.num}`;
           return (
             <button
               key={hs.num}
               type="button"
-              className={`hotspot-pill ${cls}`}
-              style={{ left: `${hs.xPct}%`, top: `${hs.yPct}%` }}
-              onClick={() => !submitted && !occStatus[hs.num] && onSelectHotspot(i)}
-              aria-label={`标号 ${hs.num}`}
+              className={`hotspot-pill ${isFilled ? 'filled' : isActive ? 'active' : ''}`}
+              style={{
+                left: `${hs.xPct}%`,
+                top: `${hs.yPct}%`,
+                ...(isFilled
+                  ? {
+                      background: '#f0fdfa',
+                      borderColor: '#0f766e',
+                      color: '#0f766e',
+                    }
+                  : {}),
+              }}
+              onClick={() => {
+                if (isFilled) {
+                  onClearHotspot(hs.num, i);
+                } else {
+                  onSelectHotspot(i);
+                }
+              }}
+              title={isFilled ? '点击清除并重填' : `填写标号 ${hs.num}`}
+              aria-label={isFilled ? `标号 ${hs.num}（已填 ${filledVal}，点击清除重填）` : `标号 ${hs.num}`}
             >
-              {st === 'pending'
-                ? CIRCLED_NUMS[hs.num - 1] ?? `#${hs.num}`
-                : `${CIRCLED_NUMS[hs.num - 1] ?? `${hs.num}.`} ${hs.displayAnswer}`}
+              {isFilled ? `${circled} ${filledVal}` : circled}
             </button>
           );
         })}
       </div>
 
-      {!submitted && activeHs && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ fontWeight: 700, color: 'var(--emerald)' }}>
-            当前填写 标号 {activeHs.num}
-            {activeHs.hint ? `（提示：${activeHs.hint}）` : ''}
-          </div>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <input
-              ref={inputRef}
-              type="text"
-              className="text-input"
-              value={occInput}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              placeholder={`输入标号 ${activeHs.num} 的规范专名后按 Enter`}
-              onChange={(e) => onInputChange(e.target.value)}
-            />
-            <button
-              className="btn btn-primary"
-              disabled={!occInput.trim()}
-              onClick={onSubmitHotspot}
-            >
-              确认 [Enter]
-            </button>
-          </div>
+      {allFilled ? (
+        <div className="feedback-banner info" data-testid="occ-all-filled" style={{ marginTop: 0 }}>
+          <CheckCircle2 size={18} />
+          <span>
+            全部 {question.hotspots.length} 处热区已填好！点击图上任意已填标签可清除重填。
+          </span>
         </div>
+      ) : (
+        activeHs && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ fontWeight: 700, color: 'var(--emerald)' }}>
+              当前填写 标号 {activeHs.num}
+              {activeHs.hint ? `（提示：${activeHs.hint}）` : ''}
+            </div>
+
+            {showBubbles && (
+              <div
+                className="bubble-bank"
+                data-testid="occ-bubble-bank"
+                style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}
+              >
+                {bubbles.map((item) => {
+                  const used = usedBubbleNums.has(item.num);
+                  return (
+                    <button
+                      key={item.num}
+                      type="button"
+                      className={`bubble-chip btn ${used ? 'used' : ''}`}
+                      disabled={used}
+                      onClick={() => onFillHotspot(item.label)}
+                      style={{
+                        minHeight: 44,
+                        padding: '6px 14px',
+                        borderRadius: 999,
+                        background: used ? '#e2e8f0' : '#ffffff',
+                        borderColor: used ? '#cbd5e1' : '#0f766e',
+                        color: used ? '#64748b' : '#0f766e',
+                        opacity: used ? 0.55 : 1,
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 10 }}>
+              <input
+                ref={inputRef}
+                type="text"
+                className="text-input"
+                value={occInput}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                placeholder={`或输入标号 ${activeHs.num} 的规范专名后按 Enter`}
+                onChange={(e) => onInputChange(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-testid="btn-occ-fill-hotspot"
+                disabled={!occInput.trim()}
+                onClick={() => onFillHotspot(occInput)}
+              >
+                填入 [Enter]
+              </button>
+            </div>
+          </div>
+        )
       )}
     </div>
   );
 };
 
-const ChoiceView: React.FC<{
+const ChoiceDraftView: React.FC<{
   question: ChoiceQuestion;
   selectedOpts: string[];
-  submitted: boolean;
   onToggle: (letter: string) => void;
-  onSubmit: () => void;
-}> = ({ question, selectedOpts, submitted, onToggle, onSubmit }) => {
-  const correctSet = question.answer.toUpperCase().split('');
-  return (
-    <div>
-      <div className="prompt-box">
-        <MathText text={question.prompt} />
-      </div>
-      {question.figUrl && (
-        <img src={question.figUrl} alt="题图" className="math-fig-img" />
-      )}
-      <div className="option-list">
-        {question.options.map((opt, idx) => {
-          const letter = OPTION_LETTERS[idx]!;
-          const isSelected = selectedOpts.includes(letter);
-          let stateCls = isSelected ? 'selected' : '';
-          if (submitted) {
-            if (correctSet.includes(letter)) stateCls = 'correct';
-            else if (isSelected) stateCls = 'wrong';
-          }
-          return (
-            <button
-              key={letter}
-              type="button"
-              className={`option-btn ${stateCls}`}
-              disabled={submitted}
-              onClick={() => onToggle(letter)}
-            >
-              <span className="kbd-cap">{idx + 1}</span>
-              <span>
-                <strong>{letter}．</strong>
-                <MathText text={opt} />
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      {!submitted && (
-        <div style={{ marginTop: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>
-            {question.kind === 'multi_mc' ? '多选题：可点选或按数字键 1–4 复选' : '键盘按 1–4 选答案，按 Enter 提交'}
-          </span>
-          <button
-            className="btn btn-primary"
-            data-testid="btn-submit-answer"
-            disabled={selectedOpts.length === 0}
-            onClick={onSubmit}
-          >
-            提交判分 [Enter]
-          </button>
-        </div>
-      )}
+}> = ({ question, selectedOpts, onToggle }) => (
+  <div>
+    <div className="prompt-box">
+      <MathText text={question.prompt} />
     </div>
-  );
-};
+    {question.figUrl && <img src={question.figUrl} alt="题图" className="math-fig-img" />}
+    <div className="option-list">
+      {question.options.map((opt, idx) => {
+        const letter = OPTION_LETTERS[idx];
+        if (!letter) return null;
+        const isSelected = selectedOpts.includes(letter);
+        return (
+          <button
+            key={letter}
+            type="button"
+            className={`option-btn ${isSelected ? 'selected' : ''}`}
+            onClick={() => onToggle(letter)}
+          >
+            <span className="kbd-cap">{idx + 1}</span>
+            <span>
+              <strong>{letter}．</strong>
+              <MathText text={opt} />
+            </span>
+          </button>
+        );
+      })}
+    </div>
+    <div style={{ marginTop: 12, fontSize: '0.84em', color: 'var(--ink-muted)' }}>
+      {question.kind === 'multi_mc'
+        ? '多选题：可点选或按数字键 1–4 复选，交卷后统一核对'
+        : '单选：点选或按数字键 1–4 选择，支持随时切换修改'}
+    </div>
+  </div>
+);
 
-const FillView: React.FC<{
+const FillDraftView: React.FC<{
   question: FillQuestion;
   value: string;
-  submitted: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   onChange: (v: string) => void;
-  onSubmit: () => void;
-}> = ({ question, value, submitted, inputRef, onChange, onSubmit }) => (
+}> = ({ question, value, inputRef, onChange }) => (
   <div>
     <div className="prompt-box">
       <MathText text={question.prompt} />
@@ -910,144 +1204,63 @@ const FillView: React.FC<{
         type="text"
         className="text-input"
         value={value}
-        disabled={submitted}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"
         spellCheck={false}
-        placeholder={question.placeholder ?? '输入答案后按 Enter 提交'}
+        placeholder={question.placeholder ?? '输入答案（可随时切题修改，最后统一交卷）'}
         onChange={(e) => onChange(e.target.value)}
       />
-      {!submitted && (
-        <button
-          className="btn btn-primary"
-          data-testid="btn-submit-answer"
-          disabled={!value.trim()}
-          onClick={onSubmit}
-        >
-          提交判分 [Enter]
-        </button>
-      )}
     </div>
   </div>
 );
 
-const PoetrySelfCheckView: React.FC<{
+const PoetrySelfCheckDraftView: React.FC<{
   question: PoetrySelfCheckQuestion;
-  flipped: boolean;
-  wrongChars: string[];
-  submitted: boolean;
-  onFlip: () => void;
-  onToggleChar: (ch: string) => void;
-  onFinishSelfCheck: () => void;
-}> = ({ question, flipped, wrongChars, submitted, onFlip, onToggleChar, onFinishSelfCheck }) => {
-  const alertMap = useMemo(
-    () => new Map(question.radicalAlerts.map((a) => [a.char, a.note])),
-    [question.radicalAlerts]
-  );
-
-  return (
-    <div>
-      <div style={{ fontSize: '0.9em', color: 'var(--ink-sub)', fontWeight: 700 }}>
-        篇目：《{question.workTitle}》 · {question.author}
-      </div>
-      <div className="prompt-box">{question.prompt}</div>
-
-      {!flipped ? (
-        <div className="feedback-banner info">
-          <div style={{ marginBottom: 10, display: 'flex', alignItems: 'flex-start', gap: 6 }}>
-            <AppIcon name="pencil" size={18} />
-            <span>
-              <strong>防输入法放水铁律</strong>：先在<strong>语文横线本</strong>
-              上完整默写一遍（严禁靠键盘拼音提示！），写完再点下方按钮核对偏旁部首。
-            </span>
-          </div>
-          <button className="btn btn-primary" data-testid="btn-poetry-flip" onClick={onFlip}>
-            已在纸上写完，翻面放大核对偏旁
-          </button>
-        </div>
-      ) : (
-        <div>
-          <div style={{ fontWeight: 700, color: 'var(--coral)', marginBottom: 6 }}>
-            逐字对照你的横线本！凡写错偏旁或漏写的字，请直接点击该字标红（无错字直接点绿色通关）：
-          </div>
-          <div className="poetry-chars">
-            {Array.from(question.targetSentence).map((ch, i) => {
-              const isPunct = /[，。！？、；：“”（）]/.test(ch);
-              if (isPunct) {
-                return (
-                  <span key={i} style={{ fontSize: 'var(--font-poetry)', alignSelf: 'center', color: '#64748b' }}>
-                    {ch}
-                  </span>
-                );
-              }
-              const isAlert = alertMap.has(ch);
-              const isWrong = wrongChars.includes(ch);
-              return (
-                <button
-                  key={`${ch}-${i}`}
-                  type="button"
-                  disabled={submitted}
-                  className={`poetry-char-btn ${isWrong ? 'marked-wrong' : isAlert ? 'alert' : ''}`}
-                  onClick={() => onToggleChar(ch)}
-                >
-                  {ch}
-                </button>
-              );
-            })}
-          </div>
-
-          <div style={{ background: '#fffbeb', border: '1.5px solid #fcd34d', borderRadius: 12, padding: '10px 14px', marginBottom: 14 }}>
-            <strong>重点偏旁盯防：</strong>
-            {question.radicalAlerts.map((a) => (
-              <div key={a.char} style={{ marginTop: 4 }}>
-                • <strong style={{ color: '#b45309', fontSize: '1.15em' }}>{a.char}</strong>：{a.note}
-              </div>
-            ))}
-          </div>
-
-          {!submitted && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-              <button
-                className={`btn ${wrongChars.length === 0 ? 'btn-primary' : 'btn-danger'}`}
-                data-testid="btn-poetry-confirm"
-                onClick={onFinishSelfCheck}
-              >
-                {wrongChars.length === 0
-                  ? '确认：纸上全字无误（零错字）'
-                  : `登记 ${wrongChars.length} 个错字（${wrongChars.join('、')}）并安排抄写重默`}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+  ready: boolean;
+  onToggleReady: () => void;
+}> = ({ question, ready, onToggleReady }) => (
+  <div>
+    <div style={{ fontSize: '0.9em', color: 'var(--ink-sub)', fontWeight: 700 }}>
+      篇目：《{question.workTitle}》 · {question.author}
     </div>
-  );
-};
+    <div className="prompt-box">{question.prompt}</div>
 
-const EnglishTypingView: React.FC<{
+    <div className="feedback-banner info">
+      <div style={{ marginBottom: 10, display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+        <AppIcon name="pencil" size={18} />
+        <span>
+          <strong>防输入法放水铁律</strong>：先在<strong>语文横线本</strong>
+          上完整默写一遍（严禁靠键盘拼音提示！），写完后点击下方确认，交卷后将统一展开原诗并支持点选错字纠偏。
+        </span>
+      </div>
+      <button
+        type="button"
+        className={`btn ${ready ? 'btn-ghost' : 'btn-primary'}`}
+        data-testid="btn-poetry-ready"
+        onClick={onToggleReady}
+      >
+        {ready ? (
+          <>
+            <CheckCircle2 size={18} /> 已确认在纸上写完（交卷后对照原诗）
+          </>
+        ) : (
+          '我已在纸上写完'
+        )}
+      </button>
+    </div>
+  </div>
+);
+
+const EnglishTypingDraftView: React.FC<{
   question: EnglishTypeQuestion;
   value: string;
-  submitted: boolean;
   showSyllables: boolean;
-  diff: { isExact: boolean; items: Array<{ char: string; status: string; expected?: string }> } | null;
   inputRef: React.RefObject<HTMLInputElement | null>;
   onChange: (v: string) => void;
   onSpeak: (w: string, rate?: number) => void;
   onToggleSyllables: () => void;
-  onSubmit: () => void;
-}> = ({
-  question,
-  value,
-  submitted,
-  showSyllables,
-  diff,
-  inputRef,
-  onChange,
-  onSpeak,
-  onToggleSyllables,
-  onSubmit,
-}) => (
+}> = ({ question, value, showSyllables, inputRef, onChange, onSpeak, onToggleSyllables }) => (
   <div>
     <div className="prompt-box">{question.chinese}</div>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
@@ -1062,7 +1275,7 @@ const EnglishTypingView: React.FC<{
       </button>
     </div>
 
-    {showSyllables && !submitted && (
+    {showSyllables && (
       <div className="feedback-banner info" style={{ marginBottom: 12 }}>
         音节与音标提示（不泄拼写）：
         <strong>
@@ -1084,108 +1297,104 @@ const EnglishTypingView: React.FC<{
         type="text"
         className="text-input"
         value={value}
-        disabled={submitted}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"
         spellCheck={false}
         inputMode="text"
-        placeholder="用蓝牙键盘盲打英文单词后按 Enter"
+        placeholder="用蓝牙键盘盲打英文单词（可切题修改，最后统一交卷）"
         onChange={(e) => onChange(e.target.value)}
       />
-      {!submitted && (
-        <button
-          className="btn btn-primary"
-          data-testid="btn-submit-answer"
-          disabled={!value.trim()}
-          onClick={onSubmit}
-        >
-          判拼写 [Enter]
-        </button>
-      )}
     </div>
-
-    {submitted && diff && (
-      <div style={{ marginTop: 14 }}>
-        <div style={{ fontWeight: 700, marginBottom: 6 }}>
-          正确拼写：<span style={{ color: '#0f766e', fontSize: '1.25em' }}>{question.word}</span>（{question.syllables}）
-        </div>
-        <div className="letter-diff" aria-label="逐字母拼写对比">
-          {diff.items.map((it, idx) => (
-            <span key={idx} className={`letter-chip ${it.status}`}>
-              {it.status === 'missing'
-                ? `漏:${it.expected}`
-                : it.status === 'wrong' && it.expected
-                  ? `${it.char}→${it.expected}`
-                  : it.char}
-            </span>
-          ))}
-        </div>
-        <div style={{ fontSize: '0.9em', color: 'var(--ink-sub)' }}>记忆要点：{question.example}</div>
-      </div>
-    )}
   </div>
 );
 
-const HistoryHuntView: React.FC<{
+const HistoryHuntDraftView: React.FC<{
   question: HistoryHuntQuestion;
   running: boolean;
-  leftSec: number;
-  revealed: boolean;
-  submitted: boolean;
+  elapsedSec: number;
+  pickedChoiceIdx?: number;
   onStart: () => void;
-  onReveal: () => void;
-  onJudge: (passed: boolean) => void;
-}> = ({ question, running, leftSec, revealed, submitted, onStart, onReveal, onJudge }) => (
-  <div>
-    <div className="prompt-box">{question.prompt}</div>
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 14,
-        padding: '14px 18px',
-        borderRadius: 12,
-        background: leftSec <= 10 ? '#fee2e2' : '#eff6ff',
-        marginBottom: 14,
-      }}
-    >
-      <Clock size={26} color={leftSec <= 10 ? '#dc2626' : '#1d4ed8'} />
-      <div style={{ fontSize: '1.3em', fontWeight: 800 }}>
-        倒计时：{leftSec} 秒 {leftSec === 0 ? '（超时，记得看目录单元名提速！）' : ''}
-      </div>
-    </div>
+  onStop: () => void;
+  onPickChoice: (idx: number) => void;
+}> = ({ question, running, elapsedSec, pickedChoiceIdx, onStart, onStop, onPickChoice }) => {
+  const trap = useMemo(() => buildDefaultHistoryTrap(question), [question]);
+  const leftSec = Math.max(0, question.targetSeconds - elapsedSec);
 
-    {!running && !revealed && (
-      <button className="btn btn-primary" onClick={onStart}>
-        拿起八上历史课本，开始 45 秒寻宝！
-      </button>
-    )}
-
-    {running && !revealed && (
-      <button className="btn btn-amber" onClick={onReveal}>
-        我翻到啦！停表核对课本定位
-      </button>
-    )}
-
-    {revealed && (
-      <div>
-        <div className="feedback-banner info">
-          <div><strong>目录定位：</strong>{question.unitLesson}（{question.yearOrPeriod}）</div>
-          <div style={{ marginTop: 6 }}><strong>核心考点：</strong>{question.keyFact}</div>
-          <div style={{ marginTop: 6, color: '#b45309' }}><strong>必防扣分坑：</strong>{question.trapNote}</div>
-        </div>
-        {!submitted && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 14 }}>
-            <button className="btn btn-primary" onClick={() => onJudge(true)}>
-              45 秒内准确翻到并核对一致
-            </button>
-            <button className="btn btn-danger" onClick={() => onJudge(false)}>
-              超时或翻错页（记入明日再练）
-            </button>
+  return (
+    <div>
+      <div className="prompt-box">{question.prompt}</div>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          padding: '14px 18px',
+          borderRadius: 12,
+          background: leftSec <= 10 ? '#fee2e2' : '#eff6ff',
+          marginBottom: 14,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <Clock size={26} color={leftSec <= 10 ? '#dc2626' : '#1d4ed8'} />
+          <div>
+            <div style={{ fontSize: '1.2em', fontWeight: 800 }}>
+              倒计时：{leftSec} 秒 {leftSec === 0 ? '（已超时，记得用目录提速！）' : ''}
+            </div>
+            <div style={{ fontSize: '0.84em', color: 'var(--ink-sub)' }}>
+              已用时：{elapsedSec} 秒（目标 ≤ {question.targetSeconds} 秒）
+            </div>
           </div>
+        </div>
+
+        {!running ? (
+          <button
+            type="button"
+            className="btn btn-amber"
+            data-testid="btn-hist-start"
+            onClick={onStart}
+          >
+            {elapsedSec > 0
+              ? '继续翻书计时'
+              : `拿起八上历史课本，开始 ${question.targetSeconds} 秒寻宝！`}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-primary"
+            data-testid="btn-hist-stop"
+            onClick={onStop}
+          >
+            我翻到啦！停表
+          </button>
         )}
       </div>
-    )}
-  </div>
-);
+
+      <div className="prompt-box" style={{ fontSize: '1em', marginBottom: 10 }}>
+        {trap.prompt}
+      </div>
+      <div className="option-list">
+        {trap.options.map((opt, idx) => {
+          const isSelected = pickedChoiceIdx === idx;
+          return (
+            <button
+              key={idx}
+              type="button"
+              className={`option-btn ${isSelected ? 'selected' : ''}`}
+              data-testid={`hist-choice-${idx}`}
+              onClick={() => onPickChoice(idx)}
+            >
+              <span className="kbd-cap">{idx + 1}</span>
+              <span>{opt.text}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div style={{ marginTop: 10, fontSize: '0.84em', color: 'var(--ink-muted)' }}>
+        选择 1 项核心史实核验（可按 1 / 2 快捷键），交卷后统一展开课本定位与防坑提示
+      </div>
+    </div>
+  );
+};

@@ -43,6 +43,17 @@ import {
   verifyParentPin,
 } from '../src/core/storage';
 import { getRevengeQueue } from '../src/data/levelMap';
+import {
+  countAnsweredDrafts,
+  getFirstUnansweredIndex,
+  gradeBatchSubmission,
+  isDraftAnswered,
+} from '../src/core/batchQuiz';
+import { BIO8A_OCCLUSIONS } from '../src/data/bio8a';
+import { CHINESE8A_POETRY_CARDS } from '../src/data/chinese8a';
+import { ENGLISH_220_WORDS } from '../src/data/english220';
+import { HISTORY8A_HUNTS } from '../src/data/histPhys8a';
+import { MATH_V1_V10_OBJECTIVES } from '../src/data/mathV1to10';
 import type { ChoiceQuestion, FillQuestion, BlockSessionResult } from '../src/core/types';
 
 describe('[FEAT-LOCAL-FSRS] FSRS 间隔重复调度引擎', () => {
@@ -1083,6 +1094,100 @@ describe('[STAR-CABIN-GACHA] 互动星屋、白帽 0 重复扭蛋机、防刷币
         expect(res.state.starCabin?.equipped.pet).toBeUndefined();
         expect(res.state.wallet.gachaTokens).toBe(0);
       }
+    }
+  });
+});
+
+describe('[BATCH-QUIZ] 整套先答完再统一交卷核对（8 类题型判分 + 草稿断点序列化）', () => {
+  it('覆盖全题型草稿完整性判断、统一批量判分、数学红标签跳过计数与古诗自查错字判定', () => {
+    const mcQ: ChoiceQuestion = {
+      id: 'BATCH-MC-1',
+      subject: 'bio',
+      blockId: 'block1_biogeo',
+      kind: 'mc',
+      chapter: '测试',
+      tag: '单选',
+      prompt: '原题干测试单选',
+      options: ['错A', '对B', '错C', '错D'],
+      answer: 'B',
+    };
+    const fillQ: FillQuestion = {
+      id: 'BATCH-FILL-1',
+      subject: 'geo',
+      blockId: 'block1_biogeo',
+      kind: 'fill',
+      chapter: '测试',
+      tag: '填空',
+      prompt: '原题干测试填空',
+      accepted: ['秦岭—淮河', '秦岭淮河'],
+      displayAnswer: '秦岭—淮河',
+    };
+    const mathQ = MATH_V1_V10_OBJECTIVES[0]!;
+    const occQ = BIO8A_OCCLUSIONS[0]!;
+    const engQ = ENGLISH_220_WORDS[0]!;
+    const histQ = HISTORY8A_HUNTS[0]!;
+    const poetryQ = CHINESE8A_POETRY_CARDS[0]!;
+
+    const allQs = [mcQ, fillQ, mathQ, occQ, engQ, histQ, poetryQ];
+    expect(countAnsweredDrafts(allQs, {})).toBe(0);
+    expect(getFirstUnansweredIndex(allQs, {})).toBe(0);
+
+    const occDraft: Record<number, string> = {};
+    for (const h of occQ.hotspots) occDraft[h.num] = h.displayAnswer;
+
+    const drafts = {
+      [mcQ.id]: { selectedOpts: ['B'] },
+      [fillQ.id]: { textVal: '错误答案' },
+      [mathQ.id]: { mathPinned: true },
+      [occQ.id]: { occAnswers: occDraft },
+      [engQ.id]: { textVal: engQ.word },
+      [histQ.id]: { histChoiceIdx: 0, histElapsedSec: 18 },
+      [poetryQ.id]: { poetryReady: true, poetryWrongChars: ['雁'] },
+    };
+
+    expect(isDraftAnswered(mathQ, drafts[mathQ.id])).toBe(true);
+    expect(countAnsweredDrafts(allQs, drafts)).toBe(allQs.length);
+    expect(getFirstUnansweredIndex(allQs, drafts)).toBe(-1);
+
+    const summary = gradeBatchSubmission(allQs, drafts);
+    expect(summary.totalCount).toBe(7);
+    expect(summary.items[0]?.passed).toBe(true);
+    expect(summary.items[1]?.passed).toBe(false);
+    expect(summary.items[2]?.passed).toBe(false);
+    expect(summary.items[2]?.skipped).toBe(true);
+    expect(summary.items[2]?.mathPinned).toBe(true);
+    expect(summary.items[3]?.passed).toBe(true);
+    expect(summary.items[4]?.passed).toBe(true);
+    expect(summary.items[6]?.passed).toBe(false);
+    expect(summary.items[6]?.poetryWrongChars).toEqual(['雁']);
+    expect(summary.skippedCount).toBe(1);
+  });
+
+  it('SavedQuestSession.draftAnswers 经 exportStateJson -> importStateJson 无损往返且兼容旧备份无此字段', () => {
+    const now = new Date('2026-12-15T10:00:00+08:00');
+    const st = createInitialState(now);
+    st.savedSession = {
+      levelId: 'bio-sw-k01',
+      phase: 'challenge',
+      stepIndex: 2,
+      answersSoFar: {},
+      wrongIds: [],
+      draftAnswers: {
+        'BIO-01': { selectedOpts: ['A'] },
+        'BIO-OCC-EYE': { occAnswers: { 1: '晶状体', 2: '视网膜' } },
+      },
+      startedAt: '2026-12-15T09:50:00Z',
+      savedAt: '2026-12-15T09:55:00Z',
+    };
+
+    const parsed = importStateJson(exportStateJson(st), now);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.state.savedSession?.draftAnswers?.['BIO-01']?.selectedOpts).toEqual(['A']);
+      expect(parsed.state.savedSession?.draftAnswers?.['BIO-OCC-EYE']?.occAnswers).toEqual({
+        1: '晶状体',
+        2: '视网膜',
+      });
     }
   });
 });

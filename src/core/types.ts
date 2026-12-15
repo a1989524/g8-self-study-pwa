@@ -364,12 +364,25 @@ export interface WishRequestRecord {
   status: 'pending' | 'approved' | 'rejected';
 }
 
+export interface BatchDraftAnswer {
+  selectedOpts?: string[];
+  textVal?: string;
+  occAnswers?: Record<number, string>;
+  histChoiceIdx?: number;
+  histElapsedSec?: number;
+  poetryReady?: boolean;
+  poetryWrongChars?: string[];
+  mathPinned?: boolean;
+  guidedSkip?: boolean;
+}
+
 export interface SavedQuestSession {
   levelId: string;
   phase: 'learn' | 'play' | 'challenge';
   stepIndex: number;
   answersSoFar: Record<string, boolean>;
   wrongIds: string[];
+  draftAnswers?: Record<string, BatchDraftAnswer>;
   startedAt: string;
   savedAt: string;
 }

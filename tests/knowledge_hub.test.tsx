@@ -20,7 +20,7 @@ import type { ChoiceQuestion } from '../src/core/types';
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('地生知识点库、双态图解预览与答后关联速记卡契约', () => {
-  it('DrillRunner 非数学题答错自动展开关联知识点速记卡，答对默认折叠可点击展开，数学题严禁展示', () => {
+  it('DrillRunner 交卷整卷核对单中，非数学题附带原题干与关联知识点速记卡，数学题严禁泄露答案或展示速记卡', () => {
     const bioQ = BIO8A_OBJECTIVES.find((q): q is ChoiceQuestion => q.kind === 'mc' && Boolean(q.kpId))!;
     const correctIdx = bioQ.answer.charCodeAt(0) - 65;
     const wrongIdx = (correctIdx + 1) % 4;
@@ -37,7 +37,7 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
           blockId: 'block1_biogeo',
           blockTitle: '速记卡测试',
           paperTip: 'tip',
-          dateKey: '2026-12-14',
+          dateKey: '2026-12-15',
           queue: [bioQ, mathQ],
           isT1ReviewBonus: false,
           soundEnabled: false,
@@ -50,51 +50,38 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
       );
     });
 
-    // Wrong answer on Bio -> linked KP summary card auto-expanded
+    // Q1 (Bio): answer wrong in draft -> advance to Q2 (Math) -> answer wrong -> submit batch
     act(() => {
       container.querySelectorAll<HTMLButtonElement>('.option-btn')[wrongIdx]!.click();
     });
+    expect(container.querySelector('[data-testid="batch-review-sheet"]')).toBeNull();
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
-    });
-
-    const kpCard = container.querySelector('[data-testid="drill-kp-card"]');
-    expect(kpCard).not.toBeNull();
-    expect(kpCard?.querySelector('.kp-inline-body')).not.toBeNull();
-    expect(kpCard?.textContent).toContain(bioQ.kpId!);
-
-    // Advance to Math question -> MUST NOT render linked KP card even if answered wrong
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-draft"]')!.click();
     });
     const mathWrongIdx = (mathQ.answer.charCodeAt(0) - 65 + 1) % 4;
     act(() => {
       container.querySelectorAll<HTMLButtonElement>('.option-btn')[mathWrongIdx]!.click();
     });
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-batch"]')!.click();
     });
-    expect(container.querySelector('[data-testid="drill-kp-card"]')).toBeNull();
 
-    // Advance into retry round -> answer Bio RIGHT -> linked KP card present & collapsed by default
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
-    });
-    act(() => {
-      container.querySelectorAll<HTMLButtonElement>('.option-btn')[correctIdx]!.click();
-    });
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
-    });
-    const kpCardAfterRight = container.querySelector('[data-testid="drill-kp-card"]');
-    expect(kpCardAfterRight).not.toBeNull();
-    expect(kpCardAfterRight?.querySelector('.kp-inline-body')).toBeNull();
+    const sheet = container.querySelector('[data-testid="batch-review-sheet"]');
+    expect(sheet).not.toBeNull();
 
-    // Click toggle -> expands on demand
-    act(() => {
-      kpCardAfterRight?.querySelector<HTMLButtonElement>('.kp-inline-toggle')!.click();
-    });
-    expect(container.querySelector('[data-testid="drill-kp-card"] .kp-inline-body')).not.toBeNull();
+    // Bio review card includes original prompt & linked KP summary <details>
+    const bioCard = container.querySelector(`[data-testid="review-item-${bioQ.id}"]`);
+    expect(bioCard).not.toBeNull();
+    expect(bioCard!.textContent).toContain(bioQ.prompt.slice(0, 12));
+    expect(bioCard!.querySelector('.batch-review-kp')).not.toBeNull();
+    expect(bioCard!.textContent).toContain(`正确答案：${bioQ.answer}`);
+
+    // Math review card includes original prompt, ZERO linked KP card, and NEVER reveals mathQ.answer!
+    const mathCard = container.querySelector(`[data-testid="review-item-${mathQ.id}"]`);
+    expect(mathCard).not.toBeNull();
+    expect(mathCard!.querySelector('.batch-review-kp')).toBeNull();
+    expect(mathCard!.textContent).not.toContain('正确答案');
+    expect(mathCard!.textContent).toContain('数学不直接亮答案');
 
     act(() => {
       root.unmount();
@@ -373,7 +360,7 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
 
     expect(container.querySelector('[data-testid="drill-runner"]')).not.toBeNull();
 
-    // Q1: GEO-16 (fill -> "天津市地图")
+    // Q1: GEO-16 (fill -> "天津市地图") -> advance to Q2 without premature spoiler
     const input = container.querySelector<HTMLInputElement>('input.text-input');
     expect(input).not.toBeNull();
     const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
@@ -382,27 +369,27 @@ describe('地生知识点库、双态图解预览与答后关联速记卡契约'
       input!.dispatchEvent(new Event('input', { bubbles: true }));
     });
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
-    });
-    expect(container.querySelector('[data-testid="drill-feedback"]')?.textContent).toContain('答对过关');
-
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-draft"]')!.click();
     });
 
-    // Q2: GEO-121 (mc -> option B)
+    // Q2: GEO-121 (mc -> option B) -> submit batch -> verify BatchReviewSheet -> finish
     const optionBtns = container.querySelectorAll<HTMLButtonElement>('.option-btn');
     expect(optionBtns.length).toBe(4);
     act(() => {
       optionBtns[1]!.click();
     });
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-batch"]')!.click();
     });
-    expect(container.querySelector('[data-testid="drill-feedback"]')?.textContent).toContain('答对过关');
+
+    const reviewSheet = container.querySelector('[data-testid="batch-review-sheet"]');
+    expect(reviewSheet).not.toBeNull();
+    expect(container.querySelector('[data-testid="review-item-GEO-16"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="review-item-GEO-121"]')).not.toBeNull();
+    expect(reviewSheet!.textContent).toContain('2 / 2');
 
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-review-finish"]')!.click();
     });
 
     // Returned to KnowledgeHub inside ParentCenter with completion notice

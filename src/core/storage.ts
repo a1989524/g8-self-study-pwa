@@ -6,6 +6,7 @@ import {
 } from '../data/cabinCatalog';
 import type {
   AppStateV1,
+  BatchDraftAnswer,
   CabinSlotId,
   LevelProgressRecord,
   QuestSubjectTab,
@@ -279,6 +280,55 @@ function sanitizeWishRequests(raw: unknown): WishRequestRecord[] {
   return out;
 }
 
+function sanitizeDraftAnswers(raw: unknown): Record<string, BatchDraftAnswer> | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: Record<string, BatchDraftAnswer> = {};
+  for (const [qId, val] of Object.entries(raw)) {
+    if (!isPlainObject(val)) continue;
+    const draft: BatchDraftAnswer = {};
+    if (Array.isArray(val['selectedOpts'])) {
+      draft.selectedOpts = val['selectedOpts'].filter(
+        (x): x is string => typeof x === 'string' && x.length > 0
+      );
+    }
+    if (typeof val['textVal'] === 'string') {
+      draft.textVal = val['textVal'];
+    }
+    if (isPlainObject(val['occAnswers'])) {
+      const occ: Record<number, string> = {};
+      for (const [numKey, ans] of Object.entries(val['occAnswers'])) {
+        const num = Number(numKey);
+        if (Number.isInteger(num) && num > 0 && typeof ans === 'string' && ans.trim().length > 0) {
+          occ[num] = ans;
+        }
+      }
+      if (Object.keys(occ).length > 0) draft.occAnswers = occ;
+    }
+    if (val['histChoiceIdx'] === 0 || val['histChoiceIdx'] === 1) {
+      draft.histChoiceIdx = val['histChoiceIdx'];
+    }
+    if (isNonNegFinite(val['histElapsedSec'])) {
+      draft.histElapsedSec = Math.floor(val['histElapsedSec']);
+    }
+    if (typeof val['poetryReady'] === 'boolean') {
+      draft.poetryReady = val['poetryReady'];
+    }
+    if (Array.isArray(val['poetryWrongChars'])) {
+      draft.poetryWrongChars = sanitizeUniqueStrings(val['poetryWrongChars']);
+    }
+    if (typeof val['mathPinned'] === 'boolean') {
+      draft.mathPinned = val['mathPinned'];
+    }
+    if (typeof val['guidedSkip'] === 'boolean') {
+      draft.guidedSkip = val['guidedSkip'];
+    }
+    if (Object.keys(draft).length > 0) {
+      out[qId] = draft;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function sanitizeSavedSession(raw: unknown): SavedQuestSession | null {
   if (!isPlainObject(raw)) return null;
   const phase = raw['phase'];
@@ -297,12 +347,14 @@ function sanitizeSavedSession(raw: unknown): SavedQuestSession | null {
       if (typeof v === 'boolean') answersSoFar[k] = v;
     }
   }
+  const draftAnswers = sanitizeDraftAnswers(raw['draftAnswers']);
   return {
     levelId: raw['levelId'],
     phase: phase as SavedQuestSession['phase'],
     stepIndex: Math.floor(raw['stepIndex']),
     answersSoFar,
     wrongIds: sanitizeUniqueStrings(raw['wrongIds']),
+    ...(draftAnswers ? { draftAnswers } : {}),
     startedAt: typeof raw['startedAt'] === 'string' ? raw['startedAt'] : '',
     savedAt: typeof raw['savedAt'] === 'string' ? raw['savedAt'] : '',
   };

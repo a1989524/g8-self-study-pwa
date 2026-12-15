@@ -34,7 +34,7 @@ function setInputValue(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-function answerCurrentBioGeoChallengeQuestion(container: HTMLElement, qId: string): void {
+function fillCurrentBioGeoChallengeDraft(container: HTMLElement, qId: string): void {
   const q = QUESTION_BY_ID[qId];
   expect(q, `Unknown question ${qId}`).toBeDefined();
   if (!q) return;
@@ -55,7 +55,7 @@ function answerCurrentBioGeoChallengeQuestion(container: HTMLElement, qId: strin
     return;
   }
 
-  if (q.kind === 'mc' || q.kind === 'multi_mc') {
+  if (q.kind === 'mc' || q.kind === 'multi_mc' || q.kind === 'math_mc') {
     const cq = q as ChoiceQuestion;
     const optBtns = container.querySelectorAll<HTMLButtonElement>('.option-btn');
     for (const ch of cq.answer.toUpperCase().split('')) {
@@ -64,21 +64,31 @@ function answerCurrentBioGeoChallengeQuestion(container: HTMLElement, qId: strin
         optBtns[idx]!.click();
       });
     }
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
-    });
     return;
   }
 
-  if (q.kind === 'fill') {
+  if (q.kind === 'fill' || q.kind === 'math_fill') {
     const fq = q as FillQuestion;
     const input = container.querySelector<HTMLInputElement>('input.text-input');
     expect(input, `Expected fill input for ${q.id}`).not.toBeNull();
     act(() => {
       setInputValue(input!, fq.accepted[0]!);
     });
+  }
+}
+
+function advanceOrSubmitBatch(container: HTMLElement, isLast: boolean): void {
+  if (isLast) {
+    const submitBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-batch"]');
+    expect(submitBtn, 'Expected btn-submit-batch on last question').not.toBeNull();
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
+      submitBtn!.click();
+    });
+  } else {
+    const nextBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-next-draft"]');
+    expect(nextBtn, 'Expected btn-next-draft before last question').not.toBeNull();
+    act(() => {
+      nextBtn!.click();
     });
   }
 }
@@ -186,14 +196,26 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(sawBugHunter).toBe(true);
     expect(container.querySelector('[data-testid="challenge-card"]')).not.toBeNull();
 
-    // Step 3: Answer all questions in bio-sw-k01 accurately -> trigger Celebrate Screen
+    // Step 3: Answer all questions in bio-sw-k01 in draft mode -> submit batch -> verify BatchReviewSheet (with original prompts) -> Celebrate Screen
     const bioLevel1 = LEVEL_BY_ID['bio-sw-k01']!;
+    expect(container.querySelector('[data-testid="batch-nav-strip"]')).not.toBeNull();
+    bioLevel1.questionIds.forEach((qId, idx) => {
+      fillCurrentBioGeoChallengeDraft(container, qId);
+      // No premature answer reveal before submitting the whole set!
+      expect(container.querySelector('[data-testid="batch-review-sheet"]')).toBeNull();
+      advanceOrSubmitBatch(container, idx === bioLevel1.questionIds.length - 1);
+    });
+
+    const reviewL1 = container.querySelector('[data-testid="batch-review-sheet"]');
+    expect(reviewL1).not.toBeNull();
     for (const qId of bioLevel1.questionIds) {
-      answerCurrentBioGeoChallengeQuestion(container, qId);
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
-      });
+      const card = container.querySelector(`[data-testid="review-item-${qId}"]`);
+      expect(card, `Expected review card for ${qId}`).not.toBeNull();
+      expect(card!.textContent).toContain(QUESTION_BY_ID[qId]!.prompt.slice(0, 10));
     }
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-review-finish"]')!.click();
+    });
 
     // Celebrate Screen rendered with 3 stars & +12 coins
     const celebrate = container.querySelector('[data-testid="celebrate-screen"]');
@@ -271,17 +293,19 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
 
     const bioLevel2 = LEVEL_BY_ID['bio-sw-k25']!;
     let sawBubbleOcclusion = false;
-    for (const qId of bioLevel2.questionIds) {
+    bioLevel2.questionIds.forEach((qId, idx) => {
       if (container.querySelector('[data-testid="challenge-occlusion"]')) {
         sawBubbleOcclusion = true;
         expect(container.querySelector('[data-testid="occ-bubble-bank"]')).not.toBeNull();
       }
-      answerCurrentBioGeoChallengeQuestion(container, qId);
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
-      });
-    }
+      fillCurrentBioGeoChallengeDraft(container, qId);
+      advanceOrSubmitBatch(container, idx === bioLevel2.questionIds.length - 1);
+    });
     expect(sawBubbleOcclusion).toBe(true);
+    expect(container.querySelector('[data-testid="batch-review-sheet"]')).not.toBeNull();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-review-finish"]')!.click();
+    });
     expect(container.querySelector('[data-testid="celebrate-screen"]')).not.toBeNull();
 
     act(() => {
@@ -289,7 +313,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
   });
 
-  it('2. 识图题单热区独立纠错不连坐：错 1 空只重改该空，已填对热区稳稳保留', () => {
+  it('2. 识图题草稿态单热区独立重填不连坐：撤回单空不影响其他已填热区，交卷后在原图上逐空对照', () => {
     const bioLevel2 = LEVEL_BY_ID['bio-sw-k25']!;
     const occIdx = bioLevel2.questionIds.findIndex((id) => QUESTION_BY_ID[id]?.kind === 'occlusion');
     expect(occIdx).toBeGreaterThanOrEqual(0);
@@ -347,35 +371,34 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     const hs2 = occQ.hotspots[1]!;
     const hs3 = occQ.hotspots[2]!;
 
-    // 1) Solve hotspot #1 correctly
+    // 1) Fill hotspot #1 in draft mode (neutral filled state, NO premature reveal!)
     clickBubble(hs1.displayAnswer);
     const pillsAfter1 = container.querySelectorAll<HTMLButtonElement>('.occlusion-wrap .hotspot-pill');
-    expect(pillsAfter1[0]!.className).toContain('solved');
+    expect(pillsAfter1[0]!.className).toContain('filled');
     expect(pillsAfter1[0]!.textContent).toContain(hs1.displayAnswer);
 
-    // 2) Deliberately pick WRONG bubble (hs3's label) for hotspot #2
+    // 2) Deliberately place hs3's label into hotspot #2 -> NO premature red error!
     clickBubble(hs3.displayAnswer);
-    const feedback = container.querySelector('[data-testid="occ-hotspot-feedback"]');
-    expect(feedback?.textContent).toContain('已填对的位置稳稳保留');
+    const pillsAfter2 = container.querySelectorAll<HTMLButtonElement>('.occlusion-wrap .hotspot-pill');
+    expect(pillsAfter2[0]!.className).toContain('filled');
+    expect(pillsAfter2[1]!.className).toContain('filled');
+    expect(pillsAfter2[1]!.textContent).toContain(hs3.displayAnswer);
 
-    // CRITICAL ASSERTION: Hotspot #1 stays SOLVED (zero collective reset!), only Hotspot #2 marked missed
-    const pillsAfterWrong = container.querySelectorAll<HTMLButtonElement>('.occlusion-wrap .hotspot-pill');
-    expect(pillsAfterWrong[0]!.className).toContain('solved');
-    expect(pillsAfterWrong[0]!.textContent).toContain(hs1.displayAnswer);
-    expect(pillsAfterWrong[1]!.className).toContain('missed');
+    // 3) Click hotspot #2 pill to withdraw ONLY hotspot #2 back to bank -> hotspot #1 stays filled!
+    act(() => {
+      pillsAfter2[1]!.click();
+    });
+    const pillsAfterUndo = container.querySelectorAll<HTMLButtonElement>('.occlusion-wrap .hotspot-pill');
+    expect(pillsAfterUndo[0]!.className).toContain('filled');
+    expect(pillsAfterUndo[0]!.textContent).toContain(hs1.displayAnswer);
+    expect(pillsAfterUndo[1]!.className).not.toContain('filled');
 
-    // 3) Fix ONLY hotspot #2 with its correct bubble -> becomes solved immediately
+    // 4) Place correct bubble hs2 into hotspot #2 and complete remaining hotspots
     clickBubble(hs2.displayAnswer);
-    const pillsAfterFix = container.querySelectorAll<HTMLButtonElement>('.occlusion-wrap .hotspot-pill');
-    expect(pillsAfterFix[0]!.className).toContain('solved');
-    expect(pillsAfterFix[1]!.className).toContain('solved');
-
-    // 4) Solve remaining hotspots -> occlusion question completes cleanly
     for (const hs of occQ.hotspots.slice(2)) {
       clickBubble(hs.displayAnswer);
     }
-    expect(container.querySelector('[data-testid="challenge-feedback"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="btn-next-question"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="batch-nav-pill-' + occIdx + '"]')?.className).toContain('is-answered');
 
     act(() => {
       root.unmount();
@@ -476,7 +499,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     }
     expect(tileSteps).toBe(3);
 
-    // Stage 4: Bluetooth Keyboard Blind-Typing Boss with First-Letter Hint
+    // Stage 4: Bluetooth Keyboard Blind-Typing Boss (answer all 5 words first -> submit batch -> review -> celebrate)
     for (let i = 0; i < engWords.length; i++) {
       const target = engWords[i]!;
       const challengeEng = container.querySelector('[data-testid="challenge-english"]');
@@ -499,14 +522,18 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       act(() => {
         setInputValue(input, target.word);
       });
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
-      });
-      expect(container.querySelector('[data-testid="challenge-feedback"]')?.textContent).toContain('答对啦');
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
-      });
+      advanceOrSubmitBatch(container, i === engWords.length - 1);
     }
+
+    const engReview = container.querySelector('[data-testid="batch-review-sheet"]');
+    expect(engReview).not.toBeNull();
+    expect(engReview!.textContent).toContain('5 / 5');
+    for (const w of engWords) {
+      expect(container.querySelector(`[data-testid="review-item-${w.id}"]`)?.textContent).toContain(w.chinese);
+    }
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-review-finish"]')!.click();
+    });
 
     expect(container.querySelector('[data-testid="celebrate-screen"]')).not.toBeNull();
     expect(loadState().levelProgress?.['eng-w1d1-a']?.completedCount).toBe(1);
@@ -558,36 +585,38 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(mathHintBox).not.toBeNull();
     expect(mathHintBox?.textContent).toContain('第一步思路（通法指引）');
 
-    // Pin red flag for evening walkthrough -> writes mathHelpIds & unlocks direct advance
+    // Pin red flag for evening walkthrough -> writes mathHelpIds & marks Q1 handled -> advance to Q2
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="btn-math-help"]')!.click();
     });
     expect(loadState().mathHelpIds).toContain(q1Id);
+    expect(container.querySelector('[data-testid="batch-nav-pill-0"]')?.className).toContain('is-pinned');
 
-    const skipPinnedBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-math-skip-pinned"]');
-    expect(skipPinnedBtn).not.toBeNull();
-    act(() => {
-      skipPinnedBtn!.click();
-    });
-
-    // Directly advanced to Question 2!
+    advanceOrSubmitBatch(container, false);
     expect(container.querySelector('[data-testid="challenge-card"]')?.textContent).toContain('第 2 / 6 题');
 
-    // On Q2: answer WRONG -> gentle retry banner appears with "贴红标签并继续下一题" (zero deadlock)
+    // Answer Q2 wrong, Q3..Q6 right -> submit batch -> verify BatchReviewSheet has ZERO math answer spoiler!
     const wrongIdx = (q2.answer.charCodeAt(0) - 65 + 1) % 4;
     act(() => {
       container.querySelectorAll<HTMLButtonElement>('.option-btn')[wrongIdx]!.click();
     });
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
-    });
-    expect(container.querySelector('[data-testid="math-gentle-retry-banner"]')).not.toBeNull();
+    advanceOrSubmitBatch(container, false);
+    for (let i = 2; i < mathLevel1.questionIds.length; i++) {
+      fillCurrentBioGeoChallengeDraft(container, mathLevel1.questionIds[i]!);
+      advanceOrSubmitBatch(container, i === mathLevel1.questionIds.length - 1);
+    }
 
+    const mathReview = container.querySelector('[data-testid="batch-review-sheet"]');
+    expect(mathReview).not.toBeNull();
+    expect(mathReview!.textContent).not.toContain('正确答案');
+    const q2Card = container.querySelector(`[data-testid="review-item-${q2.id}"]`);
+    expect(q2Card).not.toBeNull();
+    expect(q2Card!.textContent).toContain('数学不直接亮答案');
+    // Pin Q2 right inside the review sheet -> syncs mathHelpIds!
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-math-pin-continue"]')!.click();
+      container.querySelector<HTMLButtonElement>(`[data-testid="review-math-help-${q2.id}"]`)!.click();
     });
     expect(loadState().mathHelpIds).toContain(q2.id);
-    expect(container.querySelector('[data-testid="challenge-card"]')?.textContent).toContain('第 3 / 6 题');
 
     act(() => {
       root.unmount();
@@ -758,37 +787,41 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     const mathLevel1 = LEVEL_BY_ID['math-v01-p1']!;
     expect(mathLevel1.questionIds.length).toBe(6);
 
-    // Answer Q1..Q5 accurately
+    // Answer Q1..Q5 accurately in draft mode
     for (let i = 0; i < 5; i++) {
-      const cq = QUESTION_BY_ID[mathLevel1.questionIds[i]!] as ChoiceQuestion;
-      const ansIdx = cq.answer.charCodeAt(0) - 65;
-      act(() => {
-        container.querySelectorAll<HTMLButtonElement>('.option-btn')[ansIdx]!.click();
-      });
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="btn-submit-answer"]')!.click();
-      });
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
-      });
+      fillCurrentBioGeoChallengeDraft(container, mathLevel1.questionIds[i]!);
+      advanceOrSubmitBatch(container, false);
     }
 
-    // Last question (Q6): pin red flag and skip directly via btn-math-skip-pinned
+    // Last question (Q6): pin red flag without answering, then submit batch -> unpin Q6 right inside BatchReviewSheet -> MUST STILL cap at 1 star!
     const lastQId = mathLevel1.questionIds[5]!;
     expect(container.querySelector('[data-testid="challenge-card"]')?.textContent).toContain('第 6 / 6 题');
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="btn-math-help"]')!.click();
     });
+    advanceOrSubmitBatch(container, true);
+    expect(container.querySelector('[data-testid="batch-review-sheet"]')).not.toBeNull();
+    // Regression [P1 #1]: unpinning unanswered math item on review sheet MUST NOT drop skippedCount to 0!
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-math-skip-pinned"]')!.click();
+      container.querySelector<HTMLButtonElement>(`[data-testid="review-math-help-${lastQId}"]`)!.click();
+    });
+    // Re-pin so mathHelpIds assertion below remains satisfied
+    act(() => {
+      container.querySelector<HTMLButtonElement>(`[data-testid="review-math-help-${lastQId}"]`)!.click();
+    });
+    // Actually test unpinning WITHOUT re-pinning via direct check: unpin, verify skipped stays enforced on finish
+    act(() => {
+      container.querySelector<HTMLButtonElement>(`[data-testid="review-math-help-${lastQId}"]`)!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-review-finish"]')!.click();
     });
 
-    // Celebrate screen appears, MUST be 1 star (because skippedCount === 1, NEVER 2 stars!)
+    // Celebrate screen appears, MUST be 1 star (because unanswered Q6 is ALWAYS skipped even if unpinned on review!)
     expect(container.querySelector('[data-testid="celebrate-screen"]')).not.toBeNull();
     const dateKey = getLocalDateKey();
     const afterState = loadState();
     expect(afterState.levelProgress?.['math-v01-p1']?.stars).toBe(1);
-    expect(afterState.mathHelpIds).toContain(lastQId);
     expect(afterState.dailyRecords[dateKey]?.blockResults.block3_math?.firstTryWrongIds).toContain(lastQId);
 
     act(() => {
@@ -911,15 +944,18 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(loadState().savedSession?.levelId).toBe('bio-sw-k01');
     expect(container.querySelector('[data-testid="btn-resume-session"]')).not.toBeNull();
 
-    // 2) Launch Revenge Blitz -> answer BIO-12 (mc C) -> Celebrate -> Return to map
+    // 2) Launch Revenge Blitz -> answer BIO-12 -> Submit batch -> Review sheet -> Finish -> Celebrate -> Return to map
     const revengeBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-revenge-blitz"]');
     expect(revengeBtn).not.toBeNull();
     act(() => {
       revengeBtn!.click();
     });
-    answerCurrentBioGeoChallengeQuestion(container, 'BIO-12');
+    fillCurrentBioGeoChallengeDraft(container, 'BIO-12');
+    advanceOrSubmitBatch(container, true);
+    expect(container.querySelector('[data-testid="batch-review-sheet"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="review-item-BIO-12"]')).not.toBeNull();
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-review-finish"]')!.click();
     });
     expect(container.querySelector('[data-testid="celebrate-screen"]')).not.toBeNull();
     act(() => {
@@ -1028,7 +1064,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(histLevel1.questionIds.length).toBe(6);
     expect(histLevel1.questionIds[0]).toBe('LS-HUNT-01');
 
-    // Q1: LS-HUNT-01 with positive stopwatch timer + 2-choice verification + open-book reveal
+    // Q1: LS-HUNT-01 with positive stopwatch timer + 2-choice draft (NO premature reveal before batch submit!)
     expect(container.querySelector('[data-testid="challenge-history-trap"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="hist-challenge-timer"]')).not.toBeNull();
     act(() => {
@@ -1047,26 +1083,27 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     act(() => {
       rightHuntOpt!.click();
     });
-    expect(container.querySelector('[data-testid="hist-hunt-reveal"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="challenge-feedback"]')?.textContent).toContain('答对啦');
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
-    });
+    expect(container.querySelector('[data-testid="hist-hunt-reveal"]')).toBeNull();
+    advanceOrSubmitBatch(container, false);
 
-    // Q2..Q6: 4 objective items + LS-OCC-01 bubble occlusion
+    // Q2..Q6: 4 objective items + LS-OCC-01 bubble occlusion -> Submit Batch -> Verify open-book reveal on BatchReviewSheet!
     let sawHistOcc = false;
-    for (const qId of histLevel1.questionIds.slice(1)) {
+    const restHistIds = histLevel1.questionIds.slice(1);
+    restHistIds.forEach((qId, idx) => {
       if (qId === 'LS-OCC-01') {
         sawHistOcc = true;
         expect(container.querySelector('[data-testid="challenge-occlusion"]')).not.toBeNull();
         expect(container.querySelector('[data-testid="occ-bubble-bank"]')).not.toBeNull();
       }
-      answerCurrentBioGeoChallengeQuestion(container, qId);
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
-      });
-    }
+      fillCurrentBioGeoChallengeDraft(container, qId);
+      advanceOrSubmitBatch(container, idx === restHistIds.length - 1);
+    });
     expect(sawHistOcc).toBe(true);
+    expect(container.querySelector('[data-testid="batch-review-sheet"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="review-hist-reveal-LS-HUNT-01"]')).not.toBeNull();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-review-finish"]')!.click();
+    });
 
     // Celebrate screen with 3 stars & +12 coins
     const celebrate = container.querySelector('[data-testid="celebrate-screen"]');
@@ -1197,21 +1234,24 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(physBugCount).toBe(2);
     expect(physTypoCount).toBe(2);
 
-    // Step 3: Challenge (WL-22, WL-23, WL-24, WL-OCC-02, WL-25)
+    // Step 3: Challenge (WL-22, WL-23, WL-24, WL-OCC-02, WL-25) -> Submit Batch -> BatchReviewSheet -> Finish
     const physLevel = LEVEL_BY_ID['physics-wl-k06']!;
     expect(physLevel.questionIds.length).toBe(5);
     let sawPhysOcc = false;
-    for (const qId of physLevel.questionIds) {
+    physLevel.questionIds.forEach((qId, idx) => {
       if (qId === 'WL-OCC-02') {
         sawPhysOcc = true;
         expect(container.querySelector('[data-testid="challenge-occlusion"]')).not.toBeNull();
       }
-      answerCurrentBioGeoChallengeQuestion(container, qId);
-      act(() => {
-        container.querySelector<HTMLButtonElement>('[data-testid="btn-next-question"]')!.click();
-      });
-    }
+      fillCurrentBioGeoChallengeDraft(container, qId);
+      advanceOrSubmitBatch(container, idx === physLevel.questionIds.length - 1);
+    });
     expect(sawPhysOcc).toBe(true);
+    expect(container.querySelector('[data-testid="batch-review-sheet"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="review-item-WL-OCC-02"]')).not.toBeNull();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-review-finish"]')!.click();
+    });
 
     // Celebrate screen -> verify 3 stars, +12 coins, return to map
     const celebrate = container.querySelector('[data-testid="celebrate-screen"]');
@@ -1384,6 +1424,88 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     expect(container.querySelector('[data-testid="cabin-lock-banner"]')).not.toBeNull();
     expect(container.querySelector<HTMLButtonElement>('[data-testid="btn-open-gacha"]')?.disabled).toBe(true);
     expect(container.querySelector<HTMLButtonElement>('[data-testid="btn-open-cabin-shop"]')?.disabled).toBe(true);
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it('12. [P1-3/P2-5 回归] 三阶跳过后跳回补答自动清除 guidedSkip（恢复正常判对），且停留在整套核对页时 checkpoint 保留 draftAnswers', () => {
+    const bioLevel = LEVEL_BY_ID['bio-sw-k01']!;
+    const state = createInitialState(new Date('2026-12-15T10:00:00+08:00'));
+    const savedSessions: Array<ReturnType<typeof loadState>['savedSession']> = [];
+    const root = createRoot(container);
+
+    act(() => {
+      root.render(
+        React.createElement(MicroLessonEngine, {
+          level: bioLevel,
+          state,
+          dateKey: '2026-12-15',
+          initialSession: {
+            levelId: bioLevel.id,
+            phase: 'challenge',
+            stepIndex: 0,
+            answersSoFar: {},
+            wrongIds: [],
+            startedAt: '2026-12-15T10:00:00.000Z',
+            savedAt: '2026-12-15T10:00:05.000Z',
+          },
+          consecutiveClearsToday: 0,
+          onCardReviewed: () => {},
+          onToggleMathHelp: () => {},
+          onToggleSound: () => {},
+          onSaveSession: (sess) => {
+            savedSessions.push(sess);
+          },
+          onLevelComplete: () => ({
+            state,
+            starsEarned: 3 as const,
+            coinsAwarded: 12,
+            gachaTokensAwarded: 0,
+            isFirstClear: true,
+            dailyLevelsCount: 1,
+          }),
+          onExitToMap: () => {},
+        })
+      );
+    });
+
+    // Q1: trigger 3-tier guidedSkip -> auto-advances to Q2
+    for (let t = 0; t < 3; t++) {
+      act(() => {
+        container.querySelector<HTMLButtonElement>('[data-testid="btn-hint-kit"]')?.click();
+      });
+    }
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="btn-hint-pass"]')!.click();
+    });
+
+    // Jump back to Q1 via batch-nav-pill-0 and fill the CORRECT answer!
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="batch-nav-pill-0"]')!.click();
+    });
+    fillCurrentBioGeoChallengeDraft(container, bioLevel.questionIds[0]!);
+
+    // Fill remaining questions accurately and submit batch
+    for (let i = 1; i < bioLevel.questionIds.length; i++) {
+      act(() => {
+        container.querySelector<HTMLButtonElement>(`[data-testid="batch-nav-pill-${i}"]`)!.click();
+      });
+      fillCurrentBioGeoChallengeDraft(container, bioLevel.questionIds[i]!);
+    }
+    advanceOrSubmitBatch(container, true);
+
+    // BatchReviewSheet MUST grade Q1 as PASSED (100% total) because guidedSkip was cleared!
+    const sheet = container.querySelector('[data-testid="batch-review-sheet"]');
+    expect(sheet).not.toBeNull();
+    expect(sheet!.textContent).toContain(`${bioLevel.questionIds.length} / ${bioLevel.questionIds.length}`);
+
+    // [P2-5 回归] Latest savedSession on BatchReviewSheet MUST still contain draftAnswers!
+    const latestSaved = savedSessions[savedSessions.length - 1];
+    expect(latestSaved?.draftAnswers).toBeDefined();
+    expect(Object.keys(latestSaved?.draftAnswers ?? {}).length).toBe(bioLevel.questionIds.length);
+    expect(latestSaved?.draftAnswers?.[bioLevel.questionIds[0]!]?.guidedSkip).toBe(false);
 
     act(() => {
       root.unmount();

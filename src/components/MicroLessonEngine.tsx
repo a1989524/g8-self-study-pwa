@@ -10,7 +10,6 @@ import {
   Lightbulb,
   Map as MapIcon,
   MousePointerClick,
-  RotateCcw,
   Sparkles,
   Star,
   Timer,
@@ -21,6 +20,7 @@ import {
 } from 'lucide-react';
 import type {
   AppStateV1,
+  BatchDraftAnswer,
   ChoiceQuestion,
   DrillQuestion,
   EnglishTypeQuestion,
@@ -37,12 +37,13 @@ import type {
 } from '../core/types';
 import type { LevelCompletionOutcome, LevelCompletionPayload } from '../core/rewardEngine';
 import {
-  diffEnglishWord,
-  evaluatePoetrySelfCheck,
-  gradeChoice,
-  gradeFill,
-  gradeOcclusionHotspot,
-} from '../core/gradingEngine';
+  countAnsweredDrafts,
+  getFirstUnansweredIndex,
+  gradeBatchSubmission,
+  isDraftAnswered,
+  type BatchGradeSummary,
+  type HistoryTrapPayload,
+} from '../core/batchQuiz';
 import {
   playCorrect,
   playGentleWrong,
@@ -64,6 +65,7 @@ import {
 } from '../data/microLessonsExtra';
 import { MASCOT_PATHS } from '../data/iconManifest';
 import { AppIcon } from './AppIcon';
+import { BatchReviewSheet } from './BatchReviewSheet';
 import { DiagramPreview } from './DiagramPreview';
 import { MathText } from './MathText';
 
@@ -462,6 +464,22 @@ function getHistoryTrapForQuestion(q: HistoryHuntQuestion): HistoryTrapCheck {
   };
 }
 
+function getHistoryTrapPayload(q: HistoryHuntQuestion): HistoryTrapPayload {
+  const trap = getHistoryTrapForQuestion(q);
+  const options = deterministicShuffle(
+    [
+      { text: trap.rightText, isCorrect: true },
+      { text: trap.wrongText, isCorrect: false },
+    ],
+    `${q.id}-htrap`
+  );
+  return {
+    prompt: trap.prompt,
+    options,
+    why: trap.why,
+  };
+}
+
 type KpPlayStep =
   | { kind: 'diagram'; diagramId: string; occlusion: OcclusionQuestion; svgMarkup: string }
   | { kind: 'phet'; task: PhysicsObservationTask }
@@ -682,9 +700,6 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   const completeCalledRef = useRef(false);
   const lastSavedSigRef = useRef<string>('');
 
-  // Telemetry for star calculation (synchronous refs prevent stale closures on last-question actions)
-  const [streak, setStreak] = useState(0);
-
   // Gentle retry round (max 1 time!)
   const [isRetryRound, setIsRetryRound] = useState(false);
   const [retryQueue, setRetryQueue] = useState<DrillQuestion[]>([]);
@@ -697,7 +712,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   const wrongIdsRef = useRef<string[]>(initialMatchingSession?.wrongIds ?? []);
   const usedHintsCountRef = useRef<number>(0);
   const skippedCountRef = useRef<number>(0);
-  const pendingRetryIdsRef = useRef<string[]>([]);
+  const hintsChargedQIdsRef = useRef<Set<string>>(new Set());
+  const firstRoundCommittedRef = useRef<boolean>(false);
 
   const recordAnswerSync = useCallback((qId: string, passed: boolean) => {
     const next = { ...answersSoFarRef.current, [qId]: passed };
@@ -713,24 +729,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     }
   }, []);
 
-  const addPendingRetryIdSync = useCallback((qId: string) => {
-    if (!pendingRetryIdsRef.current.includes(qId)) {
-      pendingRetryIdsRef.current = [...pendingRetryIdsRef.current, qId];
-    }
-  }, []);
-
-  const removePendingRetryIdSync = useCallback((qId: string) => {
-    if (pendingRetryIdsRef.current.includes(qId)) {
-      pendingRetryIdsRef.current = pendingRetryIdsRef.current.filter((id) => id !== qId);
-    }
-  }, []);
-
   const incrementUsedHintsSync = useCallback(() => {
     usedHintsCountRef.current += 1;
-  }, []);
-
-  const incrementSkippedSync = useCallback(() => {
-    skippedCountRef.current += 1;
   }, []);
 
   // Learn transient states
@@ -747,79 +747,45 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   const [letterFillUsedTiles, setLetterFillUsedTiles] = useState<Record<number, string>>({});
   const [letterFillErrorSlots, setLetterFillErrorSlots] = useState<number[]>([]);
   const [letterFillSolved, setLetterFillSolved] = useState(false);
-  // History positive stopwatch states
-  const [histRunning, setHistRunning] = useState(false);
-  const [histElapsedSec, setHistElapsedSec] = useState(0);
-  const [histFound, setHistFound] = useState(false);
 
   // Physics observation challenge states
   const [physRevealed, setPhysRevealed] = useState<Record<number, boolean>>({});
   const [physDoneQs, setPhysDoneQs] = useState<Record<number, boolean>>({});
 
-  // Challenge transient states
-  const [challengeSubmitted, setChallengeSubmitted] = useState(false);
-  const [challengePassed, setChallengePassed] = useState(false);
-  const [challengeGuidedSkip, setChallengeGuidedSkip] = useState(false);
-  const [selectedOpts, setSelectedOpts] = useState<string[]>([]);
-  const [textVal, setTextVal] = useState('');
-  const [hintTier, setHintTier] = useState<0 | 1 | 2 | 3>(0);
-  const [mathHintOpen, setMathHintOpen] = useState(false);
-  const [mathWrongRetrying, setMathWrongRetrying] = useState(false);
-  const [engFirstLetterHint, setEngFirstLetterHint] = useState(false);
+  // Batch Challenge states (draft -> review sheet -> optional 1-time wrong retry -> celebrate)
+  const [challengeDrafts, setChallengeDrafts] = useState<Record<string, BatchDraftAnswer>>(
+    () => initialMatchingSession?.draftAnswers ?? {}
+  );
+  const challengeDraftsRef = useRef<Record<string, BatchDraftAnswer>>(challengeDrafts);
+  challengeDraftsRef.current = challengeDrafts;
 
-  // Occlusion challenge states (bubble bank + single-hotspot independent correction)
+  const [challengeReviewSummary, setChallengeReviewSummary] = useState<BatchGradeSummary | null>(
+    null
+  );
+  const challengeReviewSummaryRef = useRef<BatchGradeSummary | null>(null);
+  const [unansweredWarn, setUnansweredWarn] = useState<string | null>(null);
+
+  // Per-question transient UI states in Challenge draft mode
   const isFirstPassLevel =
     (state.levelProgress?.[level.id]?.completedCount ?? 0) === 0 &&
     !isRevenge &&
     level.kind !== 'boss';
-  const [occMode, setOccMode] = useState<'bubble' | 'typing'>(
-    isFirstPassLevel ? 'bubble' : 'typing'
-  );
+  const [hintTierByQ, setHintTierByQ] = useState<Record<string, 0 | 1 | 2 | 3>>({});
+  const [mathHintOpenByQ, setMathHintOpenByQ] = useState<Record<string, boolean>>({});
+  const [engFirstLetterByQ, setEngFirstLetterByQ] = useState<Record<string, boolean>>({});
+  const [occModeByQ, setOccModeByQ] = useState<Record<string, 'bubble' | 'typing'>>({});
   const [occActiveIdx, setOccActiveIdx] = useState(0);
-  const [occStatus, setOccStatus] = useState<Record<number, 'pending' | 'solved' | 'retry'>>({});
   const [occInput, setOccInput] = useState('');
-  const [occMissCount, setOccMissCount] = useState<Record<number, number>>({});
-  const [occRevealedSingle, setOccRevealedSingle] = useState<Record<number, boolean>>({});
-  const [occFeedback, setOccFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [occHadMistake, setOccHadMistake] = useState(false);
 
-  // Poetry challenge states
-  const [poetryFlipped, setPoetryFlipped] = useState(false);
-  const [poetryWrongChars, setPoetryWrongChars] = useState<string[]>([]);
-
-  // History challenge states
-  const [histCheckPicked, setHistCheckPicked] = useState<number | null>(null);
+  // History challenge positive stopwatch states
+  const [histRunning, setHistRunning] = useState(false);
+  const [histElapsedSec, setHistElapsedSec] = useState(0);
+  const [histFoundByQ, setHistFoundByQ] = useState<Record<string, boolean>>({});
 
   // Speech synthesis availability notice
   const [speechNotice, setSpeechNotice] = useState(false);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const resetChallengeItem = useCallback(() => {
-    setChallengeSubmitted(false);
-    setChallengePassed(false);
-    setChallengeGuidedSkip(false);
-    setSelectedOpts([]);
-    setTextVal('');
-    setHintTier(0);
-    setMathHintOpen(false);
-    setMathWrongRetrying(false);
-    setEngFirstLetterHint(false);
-    setOccMode(isFirstPassLevel ? 'bubble' : 'typing');
-    setOccActiveIdx(0);
-    setOccStatus({});
-    setOccInput('');
-    setOccMissCount({});
-    setOccRevealedSingle({});
-    setOccFeedback(null);
-    setOccHadMistake(false);
-    setPoetryFlipped(false);
-    setPoetryWrongChars([]);
-    setHistCheckPicked(null);
-    setHistRunning(false);
-    setHistElapsedSec(0);
-    setHistFound(false);
-  }, [isFirstPassLevel]);
 
   const resetPlayItem = useCallback(() => {
     if (letterResetTimerRef.current !== null) {
@@ -834,9 +800,6 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     setLetterFillUsedTiles({});
     setLetterFillErrorSlots([]);
     setLetterFillSolved(false);
-    setHistRunning(false);
-    setHistElapsedSec(0);
-    setHistFound(false);
   }, []);
 
   useEffect(() => {
@@ -857,11 +820,15 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       !isRevenge && initialSession && initialSession.levelId === level.id ? initialSession : null;
     const nextAnswers = match?.answersSoFar ?? {};
     const nextWrong = match?.wrongIds ?? [];
+    const nextDrafts = match?.draftAnswers ?? {};
     answersSoFarRef.current = nextAnswers;
     wrongIdsRef.current = nextWrong;
     usedHintsCountRef.current = 0;
     skippedCountRef.current = 0;
-    pendingRetryIdsRef.current = [];
+    hintsChargedQIdsRef.current = new Set();
+    firstRoundCommittedRef.current = false;
+    challengeReviewSummaryRef.current = null;
+    challengeDraftsRef.current = nextDrafts;
     setPhase(match ? match.phase : isDirectChallenge ? 'challenge' : 'learn');
     setStepIndex(match?.stepIndex ?? 0);
     setAnswersSoFar(nextAnswers);
@@ -872,7 +839,6 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     setCompletionOutcome(null);
     completeCalledRef.current = false;
     lastSavedSigRef.current = '';
-    setStreak(0);
     setIsRetryRound(false);
     setRetryQueue([]);
     setRetryIndex(0);
@@ -881,9 +847,20 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     setPhysicsCheckedSteps([]);
     setPhysRevealed({});
     setPhysDoneQs({});
+    setChallengeDrafts(nextDrafts);
+    setChallengeReviewSummary(null);
+    setUnansweredWarn(null);
+    setHintTierByQ({});
+    setMathHintOpenByQ({});
+    setEngFirstLetterByQ({});
+    setOccModeByQ({});
+    setOccActiveIdx(0);
+    setOccInput('');
+    setHistFoundByQ({});
+    setHistRunning(false);
+    setHistElapsedSec(0);
     resetPlayItem();
-    resetChallengeItem();
-  }, [levelKey, isRevenge, initialSession, level.id, isDirectChallenge, resetPlayItem, resetChallengeItem]);
+  }, [levelKey, isRevenge, initialSession, level.id, isDirectChallenge, resetPlayItem]);
 
   // Active challenge question
   const activeChallengeList = isRetryRound ? retryQueue : questions;
@@ -891,12 +868,44 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   const currentChallengeQ: DrillQuestion | undefined =
     phase === 'challenge' ? activeChallengeList[activeChallengeIdx] : undefined;
 
-  // Reset transient challenge UI when question index changes
-  useEffect(() => {
-    if (phase === 'challenge') {
-      resetChallengeItem();
+  const activeOccMode: 'bubble' | 'typing' = currentChallengeQ
+    ? occModeByQ[currentChallengeQ.id] ?? (isFirstPassLevel ? 'bubble' : 'typing')
+    : isFirstPassLevel
+      ? 'bubble'
+      : 'typing';
+
+  // Effective math pin state merging parent state with in-progress draft overrides
+  const effectiveMathHelpSet = useMemo(() => {
+    const next = new Set(state.mathHelpIds ?? []);
+    for (const [qId, draft] of Object.entries(challengeDrafts)) {
+      if (draft.mathPinned === true) next.add(qId);
+      else if (draft.mathPinned === false) next.delete(qId);
     }
-  }, [phase, activeChallengeIdx, isRetryRound, resetChallengeItem]);
+    return next;
+  }, [state.mathHelpIds, challengeDrafts]);
+
+  const effectiveMathHelpIds = useMemo(
+    () => Array.from(effectiveMathHelpSet),
+    [effectiveMathHelpSet]
+  );
+
+  // Sync per-question UI focus & history timer when navigating between challenge questions
+  useEffect(() => {
+    if (phase !== 'challenge') return;
+    setOccInput('');
+    setHistRunning(false);
+    if (!currentChallengeQ) return;
+    const draft = challengeDraftsRef.current[currentChallengeQ.id];
+    if (currentChallengeQ.kind === 'occlusion') {
+      const occAns = draft?.occAnswers ?? {};
+      const firstEmpty = currentChallengeQ.hotspots.findIndex((h) => !(occAns[h.num]?.trim()));
+      setOccActiveIdx(firstEmpty);
+    } else if (currentChallengeQ.kind === 'history_hunt') {
+      setHistElapsedSec(draft?.histElapsedSec ?? 0);
+    } else {
+      setHistElapsedSec(0);
+    }
+  }, [phase, currentChallengeQ?.id, currentChallengeQ?.kind, isRetryRound]);
 
   // Reset transient play UI when play step index changes
   useEffect(() => {
@@ -907,26 +916,26 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
   // Auto-focus text inputs cleanly
   useEffect(() => {
-    if (phase !== 'challenge' || challengeSubmitted || completed) return;
+    if (phase !== 'challenge' || Boolean(challengeReviewSummary) || completed) return;
     if (
       currentChallengeQ &&
       (currentChallengeQ.kind === 'fill' ||
         currentChallengeQ.kind === 'math_fill' ||
         currentChallengeQ.kind === 'english_type' ||
-        (currentChallengeQ.kind === 'occlusion' && occMode === 'typing'))
+        (currentChallengeQ.kind === 'occlusion' && activeOccMode === 'typing'))
     ) {
       inputRef.current?.focus();
     }
-  }, [phase, currentChallengeQ, challengeSubmitted, completed, occMode, occActiveIdx]);
+  }, [phase, currentChallengeQ, challengeReviewSummary, completed, activeOccMode, occActiveIdx]);
 
-  // Positive stopwatch timer for History Step 2
+  // Positive stopwatch timer for History challenge
   useEffect(() => {
-    if (!histRunning || histFound) return;
+    if (!histRunning) return;
     const id = window.setInterval(() => {
       setHistElapsedSec((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [histRunning, histFound]);
+  }, [histRunning]);
 
   // Speech synthesis helper with graceful fallback on muted/unsupported browsers
   const speakEnglish = useCallback(
@@ -962,7 +971,11 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       if (step) {
         speakEnglish(step.word.word);
       }
-    } else if (phase === 'challenge' && currentChallengeQ?.kind === 'english_type') {
+    } else if (
+      phase === 'challenge' &&
+      !challengeReviewSummary &&
+      currentChallengeQ?.kind === 'english_type'
+    ) {
       speakEnglish(currentChallengeQ.word);
     }
   }, [
@@ -972,37 +985,52 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     level.subject,
     questions,
     englishPlaySteps,
+    challengeReviewSummary,
     currentChallengeQ,
     speakEnglish,
     speechRate,
   ]);
 
-  // Persist checkpoint on every phase/step/answer change (for valid non-revenge levels)
+  // Persist checkpoint on every phase/step/answer/draft change (for valid non-revenge levels)
   const canPersistCheckpoint = !isRevenge && Boolean(LEVEL_BY_ID[level.id]);
   const buildCurrentSession = useCallback((): SavedQuestSession => {
     const safeStepIndex =
       phase === 'challenge'
         ? Math.min(stepIndex, Math.max(0, questions.length - 1))
         : stepIndex;
+    const includeDrafts = phase === 'challenge' && !isRetryRound;
     return {
       levelId: level.id,
       phase,
       stepIndex: safeStepIndex,
       answersSoFar,
       wrongIds,
+      ...(includeDrafts ? { draftAnswers: challengeDrafts } : {}),
       startedAt,
       savedAt: new Date().toISOString(),
     };
-  }, [level.id, phase, stepIndex, questions.length, answersSoFar, wrongIds, startedAt]);
+  }, [
+    level.id,
+    phase,
+    stepIndex,
+    questions.length,
+    answersSoFar,
+    wrongIds,
+    isRetryRound,
+    challengeDrafts,
+    startedAt,
+  ]);
 
   useEffect(() => {
     if (completed || !canPersistCheckpoint) return;
+    const includeDrafts = phase === 'challenge' && !isRetryRound;
     const sig = JSON.stringify({
       levelId: level.id,
       phase,
       stepIndex,
       answersSoFar,
       wrongIds,
+      draftAnswers: includeDrafts ? challengeDrafts : undefined,
     });
     if (sig === lastSavedSigRef.current) return;
     lastSavedSigRef.current = sig;
@@ -1015,6 +1043,8 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     stepIndex,
     answersSoFar,
     wrongIds,
+    isRetryRound,
+    challengeDrafts,
     buildCurrentSession,
     onSaveSession,
   ]);
@@ -1098,105 +1128,209 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     ]
   );
 
-  // Record a challenge question result truthfully (only first attempt updates answersSoFar & FSRS)
-  const recordChallengeOutcome = useCallback(
-    (
-      q: DrillQuestion,
-      passed: boolean,
-      options?: { wrongChars?: string[]; guidedSkip?: boolean }
-    ) => {
-      setChallengeSubmitted(true);
-      setChallengePassed(passed);
-      if (options?.guidedSkip) {
-        setChallengeGuidedSkip(true);
-        incrementSkippedSync();
-      }
+  // === Batch Challenge Helpers ===
+  const updateQuestionDraft = useCallback((qId: string, patch: Partial<BatchDraftAnswer>) => {
+    setUnansweredWarn(null);
+    const hasRealAnswer =
+      patch.guidedSkip === undefined &&
+      ((patch.selectedOpts !== undefined && patch.selectedOpts.length > 0) ||
+        (patch.textVal !== undefined && patch.textVal.trim().length > 0) ||
+        (patch.occAnswers !== undefined &&
+          Object.values(patch.occAnswers).some((v) => v.trim().length > 0)) ||
+        patch.histChoiceIdx !== undefined ||
+        patch.poetryReady === true);
+    setChallengeDrafts((prev) => ({
+      ...prev,
+      [qId]: {
+        ...(prev[qId] ?? {}),
+        ...patch,
+        ...(hasRealAnswer ? { guidedSkip: false } : {}),
+      },
+    }));
+  }, []);
 
-      if (passed) {
-        setStreak((s) => {
-          const next = s + 1;
-          playCorrect(soundEnabled, next);
-          return next;
-        });
-      } else {
-        setStreak(0);
-        playGentleWrong(soundEnabled);
-      }
-
-      if (!isRetryRound && answersSoFarRef.current[q.id] === undefined) {
-        recordAnswerSync(q.id, passed);
-        if (!passed) {
-          addWrongIdSync(q.id);
-          if (!options?.guidedSkip) {
-            addPendingRetryIdSync(q.id);
-          }
-        }
-        onCardReviewed(q.id, q.subject, passed, options?.wrongChars);
-      } else if (!isRetryRound && passed) {
-        // Resolved right on the spot (e.g. Math immediate second attempt) -> no need to repeat at end
-        removePendingRetryIdSync(q.id);
-      }
-    },
-    [
-      soundEnabled,
-      isRetryRound,
-      incrementSkippedSync,
-      recordAnswerSync,
-      addWrongIdSync,
-      addPendingRetryIdSync,
-      removePendingRetryIdSync,
-      onCardReviewed,
-    ]
-  );
-
-  // Advance from current challenge item -> next question -> optional 1-time retry -> Celebrate
-  const handleAdvanceChallenge = useCallback(
-    (excludeFromRetryId?: string) => {
+  const jumpToChallengeIndex = useCallback(
+    (idx: number) => {
+      if (idx < 0 || idx >= activeChallengeList.length) return;
       playTap(soundEnabled);
+      setUnansweredWarn(null);
       if (isRetryRound) {
-        if (retryIndex + 1 < retryQueue.length) {
-          setRetryIndex((i) => i + 1);
-          return;
-        }
-        // Cap retry at 1 round — ALWAYS allow completion!
-        finishLevel();
-        return;
+        setRetryIndex(idx);
+      } else {
+        setStepIndex(idx);
       }
-
-      if (stepIndex + 1 < questions.length) {
-        setStepIndex((i) => i + 1);
-        return;
-      }
-
-      // End of main round: check for gentle 1-time retry (exclude math red-pinned items!)
-      const pinnedSet = new Set(state.mathHelpIds ?? []);
-      if (excludeFromRetryId) pinnedSet.add(excludeFromRetryId);
-      const pendingRetry = questions.filter(
-        (q) =>
-          pendingRetryIdsRef.current.includes(q.id) &&
-          q.id !== excludeFromRetryId &&
-          !(q.subject === 'math' && pinnedSet.has(q.id))
-      );
-      if (pendingRetry.length > 0) {
-        setIsRetryRound(true);
-        setRetryQueue(pendingRetry);
-        setRetryIndex(0);
-        return;
-      }
-
-      finishLevel();
     },
-    [
-      soundEnabled,
-      isRetryRound,
-      retryIndex,
-      retryQueue.length,
-      stepIndex,
-      questions,
-      state.mathHelpIds,
-      finishLevel,
-    ]
+    [activeChallengeList.length, soundEnabled, isRetryRound]
   );
+
+  const answeredDraftCount = useMemo(
+    () => countAnsweredDrafts(activeChallengeList, challengeDrafts, effectiveMathHelpSet),
+    [activeChallengeList, challengeDrafts, effectiveMathHelpSet]
+  );
+
+  const allChallengeAnswered =
+    activeChallengeList.length > 0 && answeredDraftCount >= activeChallengeList.length;
+
+  const commitFirstRoundIfNeeded = useCallback(
+    (summaryToCommit: BatchGradeSummary | null) => {
+      if (firstRoundCommittedRef.current || isRetryRound || !summaryToCommit) return;
+      firstRoundCommittedRef.current = true;
+      skippedCountRef.current = summaryToCommit.skippedCount;
+      for (const item of summaryToCommit.items) {
+        const q = item.question;
+        if (answersSoFarRef.current[q.id] === undefined) {
+          recordAnswerSync(q.id, item.passed);
+          if (!item.passed) {
+            addWrongIdSync(q.id);
+          }
+          onCardReviewed(
+            q.id,
+            q.subject,
+            item.passed,
+            q.kind === 'poetry_self_check' ? item.poetryWrongChars : undefined
+          );
+        }
+      }
+    },
+    [isRetryRound, recordAnswerSync, addWrongIdSync, onCardReviewed]
+  );
+
+  const retryWrongCandidates = useMemo(() => {
+    if (!challengeReviewSummary || isRetryRound) return [];
+    return challengeReviewSummary.items
+      .filter(
+        (it) =>
+          !it.passed &&
+          !(it.question.subject === 'math' && effectiveMathHelpSet.has(it.question.id))
+      )
+      .map((it) => it.question);
+  }, [challengeReviewSummary, isRetryRound, effectiveMathHelpSet]);
+
+  const handleSubmitBatch = useCallback(() => {
+    const firstUnanswered = getFirstUnansweredIndex(
+      activeChallengeList,
+      challengeDrafts,
+      effectiveMathHelpSet
+    );
+    if (firstUnanswered >= 0) {
+      playGentleWrong(soundEnabled);
+      setUnansweredWarn(
+        `第 ${firstUnanswered + 1} 题还没完成作答，已自动跳到该题（数学难题也可点「贴红标签」先跳过）`
+      );
+      if (isRetryRound) {
+        setRetryIndex(firstUnanswered);
+      } else {
+        setStepIndex(firstUnanswered);
+      }
+      return;
+    }
+
+    playTap(soundEnabled);
+    setUnansweredWarn(null);
+    setHistRunning(false);
+    const summary = gradeBatchSubmission(activeChallengeList, challengeDrafts, {
+      getHistoryTrap: getHistoryTrapPayload,
+      mathHelpSet: effectiveMathHelpSet,
+    });
+    challengeReviewSummaryRef.current = summary;
+    setChallengeReviewSummary(summary);
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.scrollTo === 'function' &&
+      !(typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))
+    ) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [activeChallengeList, challengeDrafts, effectiveMathHelpSet, soundEnabled, isRetryRound]);
+
+  const handleUpdatePoetryWrongChars = useCallback(
+    (qId: string, wrongChars: string[]) => {
+      playTap(soundEnabled);
+      const nextDrafts: Record<string, BatchDraftAnswer> = {
+        ...challengeDrafts,
+        [qId]: {
+          ...(challengeDrafts[qId] ?? {}),
+          poetryWrongChars: wrongChars,
+        },
+      };
+      challengeDraftsRef.current = nextDrafts;
+      setChallengeDrafts(nextDrafts);
+      const nextSummary = gradeBatchSubmission(activeChallengeList, nextDrafts, {
+        getHistoryTrap: getHistoryTrapPayload,
+        mathHelpSet: effectiveMathHelpSet,
+      });
+      challengeReviewSummaryRef.current = nextSummary;
+      setChallengeReviewSummary(nextSummary);
+    },
+    [soundEnabled, challengeDrafts, activeChallengeList, effectiveMathHelpSet]
+  );
+
+  const handleReviewToggleMathHelp = useCallback(
+    (qId: string) => {
+      playTap(soundEnabled);
+      const nextMathSet = new Set(effectiveMathHelpSet);
+      const nextPinned = !nextMathSet.has(qId);
+      if (nextPinned) nextMathSet.add(qId);
+      else nextMathSet.delete(qId);
+
+      const nextDrafts: Record<string, BatchDraftAnswer> = {
+        ...challengeDrafts,
+        [qId]: {
+          ...(challengeDrafts[qId] ?? {}),
+          mathPinned: nextPinned,
+        },
+      };
+      challengeDraftsRef.current = nextDrafts;
+      setChallengeDrafts(nextDrafts);
+      onToggleMathHelp(qId);
+
+      const nextSummary = gradeBatchSubmission(activeChallengeList, nextDrafts, {
+        getHistoryTrap: getHistoryTrapPayload,
+        mathHelpSet: nextMathSet,
+      });
+      challengeReviewSummaryRef.current = nextSummary;
+      setChallengeReviewSummary(nextSummary);
+    },
+    [soundEnabled, effectiveMathHelpSet, challengeDrafts, onToggleMathHelp, activeChallengeList]
+  );
+
+  const handleRetryWrongBatch = useCallback(() => {
+    playTap(soundEnabled);
+    commitFirstRoundIfNeeded(challengeReviewSummaryRef.current ?? challengeReviewSummary);
+    if (retryWrongCandidates.length === 0) {
+      finishLevel();
+      return;
+    }
+    setIsRetryRound(true);
+    setRetryQueue(retryWrongCandidates);
+    setRetryIndex(0);
+    challengeDraftsRef.current = {};
+    setChallengeDrafts({});
+    challengeReviewSummaryRef.current = null;
+    setChallengeReviewSummary(null);
+    setUnansweredWarn(null);
+    setOccModeByQ({});
+    setOccActiveIdx(0);
+    setOccInput('');
+    setHintTierByQ({});
+    setMathHintOpenByQ({});
+    setEngFirstLetterByQ({});
+    setHistFoundByQ({});
+    setHistRunning(false);
+    setHistElapsedSec(0);
+  }, [
+    soundEnabled,
+    commitFirstRoundIfNeeded,
+    challengeReviewSummary,
+    retryWrongCandidates,
+    finishLevel,
+  ]);
+
+  const handleFinishFromReview = useCallback(() => {
+    playTap(soundEnabled);
+    commitFirstRoundIfNeeded(challengeReviewSummaryRef.current ?? challengeReviewSummary);
+    finishLevel();
+  }, [soundEnabled, commitFirstRoundIfNeeded, challengeReviewSummary, finishLevel]);
 
   // === Phase Navigation Helpers ===
   const enterPlayPhase = useCallback(() => {
@@ -1213,6 +1347,12 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     } else {
       setPhase('challenge');
       setStepIndex(0);
+      challengeDraftsRef.current = {};
+      setChallengeDrafts({});
+      challengeReviewSummaryRef.current = null;
+      setChallengeReviewSummary(null);
+      setUnansweredWarn(null);
+      firstRoundCommittedRef.current = false;
     }
   }, [
     soundEnabled,
@@ -1229,6 +1369,12 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     playTap(soundEnabled);
     setPhase('challenge');
     setStepIndex(0);
+    challengeDraftsRef.current = {};
+    setChallengeDrafts({});
+    challengeReviewSummaryRef.current = null;
+    setChallengeReviewSummary(null);
+    setUnansweredWarn(null);
+    firstRoundCommittedRef.current = false;
   }, [soundEnabled]);
 
   // === Bio/Geo Learn Guess Option Ordering ===
@@ -1255,149 +1401,64 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     return deterministicShuffle(items, `${currentChallengeQ.id}-bubbles`);
   }, [phase, currentChallengeQ]);
 
-  // === Occlusion Single-Hotspot Submission (bubble OR typing) ===
-  const submitOcclusionAnswer = useCallback(
+  // === Occlusion Draft Fill (bubble OR typing, zero mid-quiz grading) ===
+  const assignOcclusionDraft = useCallback(
     (q: OcclusionQuestion, rawAnswer: string) => {
-      const hs = q.hotspots[occActiveIdx];
-      if (!hs || !rawAnswer.trim() || challengeSubmitted) return;
-      const circled = CIRCLED_NUMS[hs.num - 1] ?? `${hs.num}.`;
-      const isOk = gradeOcclusionHotspot(hs, rawAnswer);
+      const trimmed = rawAnswer.trim();
+      if (!trimmed || challengeReviewSummary) return;
+      const existingOcc = challengeDraftsRef.current[q.id]?.occAnswers ?? {};
+      const targetIdx =
+        occActiveIdx >= 0 && occActiveIdx < q.hotspots.length && !(existingOcc[q.hotspots[occActiveIdx]!.num]?.trim())
+          ? occActiveIdx
+          : q.hotspots.findIndex((h) => !(existingOcc[h.num]?.trim()));
+      const targetHs = targetIdx >= 0 ? q.hotspots[targetIdx] : undefined;
+      if (!targetHs) return;
 
-      if (isOk) {
-        const nextStatus: Record<number, 'pending' | 'solved' | 'retry'> = {
-          ...occStatus,
-          [hs.num]: 'solved',
-        };
-        setOccStatus(nextStatus);
-        setOccInput('');
-        setOccFeedback({ ok: true, msg: `${circled} ${hs.displayAnswer} 填对啦！` });
+      playTap(soundEnabled);
+      const nextOcc: Record<number, string> = {
+        ...existingOcc,
+        [targetHs.num]: trimmed,
+      };
+      updateQuestionDraft(q.id, { occAnswers: nextOcc });
+      setOccInput('');
 
-        const nextPendingIdx = q.hotspots.findIndex((h) => nextStatus[h.num] !== 'solved');
-        if (nextPendingIdx >= 0) {
-          playCorrect(soundEnabled, streak + 1);
-          setOccActiveIdx(nextPendingIdx);
-        } else {
-          // All hotspots solved!
-          recordChallengeOutcome(q, !occHadMistake);
-        }
-      } else {
-        playGentleWrong(soundEnabled);
-        setOccHadMistake(true);
-        setOccStatus((prev) => ({
-          ...prev,
-          [hs.num]: 'retry',
-        }));
-        setOccMissCount((prev) => ({
-          ...prev,
-          [hs.num]: (prev[hs.num] ?? 0) + 1,
-        }));
-        setOccInput('');
-        setOccFeedback({
-          ok: false,
-          msg: `差一点！只需重看 ${circled}（已填对的位置稳稳保留）：${hs.hint ?? '试试其他词条'}`,
-        });
+      let nextIdx = q.hotspots.findIndex(
+        (h, idx) => idx > targetIdx && !(nextOcc[h.num]?.trim())
+      );
+      if (nextIdx < 0) {
+        nextIdx = q.hotspots.findIndex((h) => !(nextOcc[h.num]?.trim()));
       }
+      setOccActiveIdx(nextIdx);
     },
-    [
-      occActiveIdx,
-      occStatus,
-      occHadMistake,
-      challengeSubmitted,
-      soundEnabled,
-      streak,
-      recordChallengeOutcome,
-    ]
+    [challengeReviewSummary, occActiveIdx, soundEnabled, updateQuestionDraft]
   );
-
-  // === Challenge Submit Handler (MC / Fill / English / Math) ===
-  const handleSubmitChallenge = useCallback(() => {
-    if (!currentChallengeQ || challengeSubmitted) return;
-    if (
-      currentChallengeQ.kind === 'mc' ||
-      currentChallengeQ.kind === 'multi_mc' ||
-      currentChallengeQ.kind === 'math_mc'
-    ) {
-      if (selectedOpts.length === 0) return;
-      const ok = gradeChoice(currentChallengeQ, selectedOpts);
-      if (currentChallengeQ.subject === 'math' && !ok) {
-        // Math zero-answer-leak gentle nudge: record first-try truthfully, let them retry or pin red label
-        if (!isRetryRound && answersSoFarRef.current[currentChallengeQ.id] === undefined) {
-          recordAnswerSync(currentChallengeQ.id, false);
-          addWrongIdSync(currentChallengeQ.id);
-          onCardReviewed(currentChallengeQ.id, 'math', false);
-        }
-        setStreak(0);
-        playGentleWrong(soundEnabled);
-        setMathWrongRetrying(true);
-        return;
-      }
-      setMathWrongRetrying(false);
-      recordChallengeOutcome(currentChallengeQ, ok);
-      return;
-    }
-
-    if (currentChallengeQ.kind === 'fill' || currentChallengeQ.kind === 'math_fill') {
-      if (!textVal.trim()) return;
-      const ok = gradeFill(currentChallengeQ, textVal);
-      if (currentChallengeQ.subject === 'math' && !ok) {
-        if (!isRetryRound && answersSoFarRef.current[currentChallengeQ.id] === undefined) {
-          recordAnswerSync(currentChallengeQ.id, false);
-          addWrongIdSync(currentChallengeQ.id);
-          onCardReviewed(currentChallengeQ.id, 'math', false);
-        }
-        setStreak(0);
-        playGentleWrong(soundEnabled);
-        setMathWrongRetrying(true);
-        return;
-      }
-      setMathWrongRetrying(false);
-      recordChallengeOutcome(currentChallengeQ, ok);
-      return;
-    }
-
-    if (currentChallengeQ.kind === 'english_type') {
-      if (!textVal.trim()) return;
-      const diff = diffEnglishWord(currentChallengeQ.word, textVal);
-      recordChallengeOutcome(currentChallengeQ, diff.isExact);
-      return;
-    }
-
-    if (currentChallengeQ.kind === 'occlusion' && occMode === 'typing') {
-      submitOcclusionAnswer(currentChallengeQ, occInput);
-    }
-  }, [
-    currentChallengeQ,
-    challengeSubmitted,
-    selectedOpts,
-    textVal,
-    isRetryRound,
-    recordAnswerSync,
-    addWrongIdSync,
-    onCardReviewed,
-    soundEnabled,
-    recordChallengeOutcome,
-    occMode,
-    occInput,
-    submitOcclusionAnswer,
-  ]);
 
   // === Open / Advance Hint Kit (`H` key) ===
   const handleTriggerHint = useCallback(() => {
-    if (phase !== 'challenge' || completed || !currentChallengeQ) return;
-    if (currentChallengeQ.subject === 'math') {
-      playTap(soundEnabled);
-      if (!mathHintOpen) {
+    if (phase !== 'challenge' || Boolean(challengeReviewSummary) || completed || !currentChallengeQ) {
+      return;
+    }
+    const qId = currentChallengeQ.id;
+    const chargeHintOnce = () => {
+      if (!hintsChargedQIdsRef.current.has(qId)) {
+        hintsChargedQIdsRef.current.add(qId);
         incrementUsedHintsSync();
       }
-      setMathHintOpen((prev) => !prev);
+    };
+
+    if (currentChallengeQ.subject === 'math') {
+      playTap(soundEnabled);
+      const wasOpen = Boolean(mathHintOpenByQ[qId]);
+      if (!wasOpen) {
+        chargeHintOnce();
+      }
+      setMathHintOpenByQ((prev) => ({ ...prev, [qId]: !wasOpen }));
       return;
     }
     if (currentChallengeQ.kind === 'english_type') {
       playTap(soundEnabled);
-      if (!engFirstLetterHint) {
-        incrementUsedHintsSync();
-      }
-      setEngFirstLetterHint(true);
+      chargeHintOnce();
+      setEngFirstLetterByQ((prev) => ({ ...prev, [qId]: true }));
       return;
     }
     if (
@@ -1407,19 +1468,20 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       currentChallengeQ.kind === 'occlusion'
     ) {
       playTap(soundEnabled);
-      if (hintTier === 0) {
-        incrementUsedHintsSync();
-      }
-      setHintTier((prev) => (prev < 3 ? ((prev + 1) as 0 | 1 | 2 | 3) : 3));
+      chargeHintOnce();
+      setHintTierByQ((prev) => {
+        const cur = prev[qId] ?? 0;
+        const next = cur < 3 ? ((cur + 1) as 0 | 1 | 2 | 3) : 3;
+        return { ...prev, [qId]: next };
+      });
     }
   }, [
     phase,
+    challengeReviewSummary,
     completed,
     currentChallengeQ,
     soundEnabled,
-    mathHintOpen,
-    engFirstLetterHint,
-    hintTier,
+    mathHintOpenByQ,
     incrementUsedHintsSync,
   ]);
 
@@ -1504,15 +1566,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
   // === Derived Current Play/Challenge Data for Keyboard Shortcuts ===
   const currentHistoryTrap = useMemo(() => {
     if (phase !== 'challenge' || currentChallengeQ?.kind !== 'history_hunt') return null;
-    const trap = getHistoryTrapForQuestion(currentChallengeQ);
-    const options = deterministicShuffle(
-      [
-        { text: trap.rightText, isCorrect: true },
-        { text: trap.wrongText, isCorrect: false },
-      ],
-      `${currentChallengeQ.id}-htrap`
-    );
-    return { ...trap, options };
+    return getHistoryTrapPayload(currentChallengeQ);
   }, [phase, currentChallengeQ]);
 
   const currentKpTypoOpts = useMemo(() => {
@@ -1560,27 +1614,44 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         return;
       }
 
+      // On BatchReviewSheet, let native controls handle Enter/Space/numbers cleanly
+      if (phase === 'challenge' && challengeReviewSummary) {
+        return;
+      }
+
       // English input keeps Space to replay audio!
       if (
         isTyping &&
         phase === 'challenge' &&
+        !challengeReviewSummary &&
         currentChallengeQ?.kind === 'english_type' &&
-        e.code === 'Space' &&
-        !challengeSubmitted
+        e.code === 'Space'
       ) {
         e.preventDefault();
         speakEnglish(currentChallengeQ.word);
         return;
       }
 
-      // Enter inside any text input submits or advances
+      // Enter inside any text input
       if (isTyping) {
         if (e.key === 'Enter') {
           e.preventDefault();
-          if (challengeSubmitted) {
-            handleAdvanceChallenge();
-          } else {
-            handleSubmitChallenge();
+          if (phase === 'challenge' && currentChallengeQ) {
+            if (
+              currentChallengeQ.kind === 'occlusion' &&
+              activeOccMode === 'typing' &&
+              occActiveIdx >= 0
+            ) {
+              if (occInput.trim()) {
+                assignOcclusionDraft(currentChallengeQ, occInput);
+              }
+              return;
+            }
+            if (activeChallengeIdx + 1 < activeChallengeList.length) {
+              jumpToChallengeIndex(activeChallengeIdx + 1);
+            } else if (allChallengeAnswered) {
+              handleSubmitBatch();
+            }
           }
         }
         return;
@@ -1646,6 +1717,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       if (
         (e.key === 'h' || e.key === 'H') &&
         phase === 'challenge' &&
+        !challengeReviewSummary &&
         currentChallengeQ &&
         currentChallengeQ.kind !== 'poetry_self_check' &&
         currentChallengeQ.kind !== 'history_hunt'
@@ -1732,7 +1804,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           return;
         }
 
-        if (phase === 'challenge' && currentChallengeQ && !challengeSubmitted) {
+        if (phase === 'challenge' && !challengeReviewSummary && currentChallengeQ) {
           if (
             currentChallengeQ.kind === 'mc' ||
             currentChallengeQ.kind === 'multi_mc' ||
@@ -1742,24 +1814,31 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               const letter = OPTION_LETTERS[idx]!;
               e.preventDefault();
               playTap(soundEnabled);
-              setMathWrongRetrying(false);
+              const existing = challengeDraftsRef.current[currentChallengeQ.id]?.selectedOpts ?? [];
               if (currentChallengeQ.kind === 'multi_mc') {
-                setSelectedOpts((prev) =>
-                  prev.includes(letter) ? prev.filter((x) => x !== letter) : [...prev, letter]
-                );
+                const nextOpts = existing.includes(letter)
+                  ? existing.filter((x) => x !== letter)
+                  : [...existing, letter];
+                updateQuestionDraft(currentChallengeQ.id, { selectedOpts: nextOpts });
               } else {
-                setSelectedOpts([letter]);
+                updateQuestionDraft(currentChallengeQ.id, { selectedOpts: [letter] });
               }
             }
             return;
           }
-          if (currentChallengeQ.kind === 'history_hunt' && currentHistoryTrap && histCheckPicked === null) {
+          if (currentChallengeQ.kind === 'history_hunt' && currentHistoryTrap) {
             if (idx < currentHistoryTrap.options.length) {
               e.preventDefault();
+              playTap(soundEnabled);
               setHistRunning(false);
-              const ok = Boolean(currentHistoryTrap.options[idx]?.isCorrect);
-              setHistCheckPicked(idx);
-              recordChallengeOutcome(currentChallengeQ, ok);
+              const recordedSec =
+                histElapsedSec > 0
+                  ? histElapsedSec
+                  : challengeDraftsRef.current[currentChallengeQ.id]?.histElapsedSec;
+              updateQuestionDraft(currentChallengeQ.id, {
+                histChoiceIdx: idx,
+                ...(recordedSec !== undefined ? { histElapsedSec: recordedSec } : {}),
+              });
             }
             return;
           }
@@ -1767,7 +1846,24 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         return;
       }
 
-      // Space / Enter primary progression (skip when focused on a utility control)
+      // Challenge Enter navigation / batch submit
+      if (
+        e.key === 'Enter' &&
+        !isUtilityControl &&
+        phase === 'challenge' &&
+        !challengeReviewSummary &&
+        currentChallengeQ
+      ) {
+        e.preventDefault();
+        if (activeChallengeIdx + 1 < activeChallengeList.length) {
+          jumpToChallengeIndex(activeChallengeIdx + 1);
+        } else if (allChallengeAnswered) {
+          handleSubmitBatch();
+        }
+        return;
+      }
+
+      // Space / Enter primary progression for Learn & Play (skip when focused on a utility control)
       if ((e.key === 'Enter' || e.code === 'Space') && !isUtilityControl) {
         if (phase === 'learn') {
           e.preventDefault();
@@ -1864,30 +1960,6 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             return;
           }
         }
-
-        if (phase === 'challenge' && currentChallengeQ) {
-          if (challengeSubmitted) {
-            e.preventDefault();
-            handleAdvanceChallenge();
-            return;
-          }
-          if (
-            (currentChallengeQ.kind === 'mc' ||
-              currentChallengeQ.kind === 'multi_mc' ||
-              currentChallengeQ.kind === 'math_mc') &&
-            selectedOpts.length > 0
-          ) {
-            e.preventDefault();
-            handleSubmitChallenge();
-            return;
-          }
-          if (currentChallengeQ.kind === 'poetry_self_check' && !poetryFlipped) {
-            e.preventDefault();
-            playTap(soundEnabled);
-            setPoetryFlipped(true);
-            return;
-          }
-        }
       }
     };
 
@@ -1918,12 +1990,16 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     letterFillSolved,
     letterFillSlots,
     letterFillUsedTiles,
+    challengeReviewSummary,
     currentChallengeQ,
-    challengeSubmitted,
-    selectedOpts.length,
-    poetryFlipped,
+    activeChallengeIdx,
+    activeChallengeList.length,
+    allChallengeAnswered,
+    activeOccMode,
+    occActiveIdx,
+    occInput,
     currentHistoryTrap,
-    histCheckPicked,
+    histElapsedSec,
     soundEnabled,
     nextLevel,
     onPhysicsTaskDone,
@@ -1936,9 +2012,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     enterPlayPhase,
     enterChallengePhase,
     handleAdvancePlay,
-    handleSubmitChallenge,
-    handleAdvanceChallenge,
-    recordChallengeOutcome,
+    assignOcclusionDraft,
+    updateQuestionDraft,
+    jumpToChallengeIndex,
+    handleSubmitBatch,
   ]);
 
   // === Compute Topbar Segment Progress ===
@@ -1979,17 +2056,18 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       const done = Object.values(physDoneQs).filter(Boolean).length;
       return Math.round((done / Math.max(1, physicsTask.questions.length)) * 100);
     }
+    if (challengeReviewSummary) return 100;
     const denom = Math.max(1, activeChallengeList.length);
-    return Math.round(((activeChallengeIdx + (challengeSubmitted ? 1 : 0)) / denom) * 100);
+    return Math.round((answeredDraftCount / denom) * 100);
   }, [
     isCelebrateView,
     phase,
     isStandalonePhysicsTask,
     physicsTask,
     physDoneQs,
+    challengeReviewSummary,
     activeChallengeList.length,
-    activeChallengeIdx,
-    challengeSubmitted,
+    answeredDraftCount,
   ]);
 
   // =========================================================================
@@ -2043,7 +2121,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 <span>{isRevenge ? '顺路复仇冲关' : '守关 Boss 冲关'}</span>
               </span>
               <span>
-                {isCelebrateView
+                {isCelebrateView || challengeReviewSummary
                   ? Math.max(1, activeChallengeList.length)
                   : Math.min(activeChallengeIdx + 1, Math.max(1, activeChallengeList.length))}{' '}
                 / {Math.max(1, activeChallengeList.length)}
@@ -4137,6 +4215,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
     }
 
     const qKp = q.kpId ? KNOWLEDGE_BY_ID[q.kpId] : levelKp;
+    const hintTier = hintTierByQ[q.id] ?? 0;
+    const currentDraft = challengeDrafts[q.id];
+    const isGuidedSkipped = Boolean(currentDraft?.guidedSkip);
     const tier1Text =
       qKp?.mnemonic ??
       chineseGuide?.mnemonic ??
@@ -4148,14 +4229,12 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
       (q.kind === 'occlusion'
         ? `当前标号提示：${q.hotspots[occActiveIdx]?.hint ?? q.diagramTitle}`
         : `围绕「${q.chapter} · ${q.tag}」排查干扰项`);
-    const answerText =
+    const tier3Tip =
       q.kind === 'mc' || q.kind === 'multi_mc'
-        ? `参考答案：${q.answer}`
+        ? '对照题干限定词逐项排除，若仍不确定可先标记跳过，交卷后统一核对原题解析。'
         : q.kind === 'fill'
-          ? `规范专名：${q.displayAnswer}`
-          : q.kind === 'occlusion'
-            ? `标注清单：${q.hotspots.map((h) => `${CIRCLED_NUMS[h.num - 1] ?? h.num}${h.displayAnswer}`).join(' · ')}`
-            : '';
+          ? '注意课本规范专名用字，若卡壳可先标记跳过，交卷后统一看原题规范答案。'
+          : '先填最有把握的标号，剩余词条交卷后在核对页一次对照巩固。';
 
     return (
       <div style={{ marginTop: 12 }}>
@@ -4216,24 +4295,34 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               >
                 <div>
                   <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
-                    <AppIcon name="open-book" size={15} /> 3 阶解析：
+                    <AppIcon name="open-book" size={15} /> 3 阶方向提示：
                   </strong>
-                  {answerText}
-                  {q.explanation ? ` —— ${q.explanation}` : ''}
+                  {tier3Tip}
                 </div>
-                {!challengeSubmitted && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    data-testid="btn-hint-pass"
-                    onClick={() => {
-                      recordChallengeOutcome(q, false, { guidedSkip: true });
-                    }}
-                    style={{ marginTop: 10, minHeight: 42, padding: '6px 14px', fontSize: '0.88em' }}
-                  >
-                    我看懂了，放行下一题 <ArrowRight size={16} />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className={`btn ${isGuidedSkipped ? 'btn-amber' : 'btn-primary'}`}
+                  data-testid="btn-hint-pass"
+                  onClick={() => {
+                    playTap(soundEnabled);
+                    if (!isGuidedSkipped) {
+                      incrementUsedHintsSync();
+                    }
+                    updateQuestionDraft(q.id, { guidedSkip: true });
+                    if (activeChallengeIdx + 1 < activeChallengeList.length) {
+                      jumpToChallengeIndex(activeChallengeIdx + 1);
+                    }
+                  }}
+                  style={{ marginTop: 10, minHeight: 42, padding: '6px 14px', fontSize: '0.88em' }}
+                >
+                  {isGuidedSkipped ? (
+                    '已跳过本题，交卷后看解析'
+                  ) : (
+                    <>
+                      先跳过本题留交卷看解析 <ArrowRight size={16} />
+                    </>
+                  )}
+                </button>
               </div>
             )}
           </div>
@@ -4359,6 +4448,40 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
   const renderChallengePhase = () => {
     if (isStandalonePhysicsTask && physicsTask) return renderPhysicsChallenge(physicsTask);
+
+    if (challengeReviewSummary) {
+      const reviewTitle = isRetryRound
+        ? '错题复盘 · 核对答案'
+        : isRevenge
+          ? '顺路复仇 · 整组核对'
+          : level.kind === 'boss'
+            ? '守关 Boss 战 · 整卷核对'
+            : '③ 小闯关 · 整组对答案';
+      return (
+        <BatchReviewSheet
+          title={reviewTitle}
+          subtitle={`${level.title}${isRetryRound ? ' · 错题再做 1 遍结果' : ''}`}
+          summary={challengeReviewSummary}
+          isRetryRound={isRetryRound}
+          mathHelpIds={effectiveMathHelpIds}
+          knowledgeById={KNOWLEDGE_BY_ID}
+          onToggleMathHelp={handleReviewToggleMathHelp}
+          onUpdatePoetryWrongChars={handleUpdatePoetryWrongChars}
+          onSpeakWord={(word, rate) => speakEnglish(word, rate)}
+          onRetryWrong={isRetryRound ? undefined : handleRetryWrongBatch}
+          retryWrongCount={isRetryRound ? 0 : retryWrongCandidates.length}
+          onFinish={handleFinishFromReview}
+          finishLabel={
+            isRetryRound
+              ? '完成本关，点亮星星！'
+              : retryWrongCandidates.length > 0
+                ? '跳过重做，领取本关星星'
+                : '完成本关，点亮星星！'
+          }
+        />
+      );
+    }
+
     const q = currentChallengeQ;
     if (!q) {
       return (
@@ -4373,9 +4496,13 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
 
     const qKp = q.kpId ? KNOWLEDGE_BY_ID[q.kpId] : levelKp;
     const mathTipForQ = q.subject === 'math' ? getMathTipForQuestions([q])[0] : undefined;
-    const isMathPinned = q.subject === 'math' && (state.mathHelpIds ?? []).includes(q.id);
-    const englishDiff =
-      q.kind === 'english_type' && challengeSubmitted ? diffEnglishWord(q.word, textVal) : null;
+    const currentDraft: BatchDraftAnswer = challengeDrafts[q.id] ?? {};
+    const isMathPinned =
+      q.subject === 'math' && Boolean(currentDraft.mathPinned ?? effectiveMathHelpSet.has(q.id));
+    const mathHintOpen = Boolean(mathHintOpenByQ[q.id]);
+    const engFirstLetterHint = Boolean(engFirstLetterByQ[q.id]);
+    const selectedOpts = currentDraft.selectedOpts ?? [];
+    const textVal = currentDraft.textVal ?? '';
 
     return (
       <div className="lesson-slide-card card" data-testid="challenge-card">
@@ -4383,7 +4510,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           <span className={`badge ${isRetryRound ? 'badge-bonus' : 'badge-main'}`}>
             {isRetryRound ? (
               <>
-                <AppIcon name="sparkle" size={14} /> 温和复盘（{retryIndex + 1}/{retryQueue.length}）
+                <AppIcon name="sparkle" size={14} /> 错题再练（{retryIndex + 1}/{retryQueue.length}）
               </>
             ) : (
               `③ 小闯关 · 第 ${stepIndex + 1} / ${questions.length} 题`
@@ -4396,6 +4523,44 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
             {q.tag}
           </span>
         </div>
+
+        {/* Batch Question Number Navigation Strip */}
+        <div className="batch-nav-strip" data-testid="batch-nav-strip">
+          {activeChallengeList.map((itemQ, idx) => {
+            const itemDraft = challengeDrafts[itemQ.id];
+            const answered = Boolean(isDraftAnswered(itemQ, itemDraft, effectiveMathHelpSet));
+            const itemPinned =
+              itemQ.subject === 'math' &&
+              Boolean(itemDraft?.mathPinned ?? effectiveMathHelpSet.has(itemQ.id));
+            const isCurrent = idx === activeChallengeIdx;
+            return (
+              <button
+                key={itemQ.id}
+                type="button"
+                className={`batch-nav-pill${isCurrent ? ' is-current' : ''}${answered ? ' is-answered' : ''}${itemPinned ? ' is-pinned' : ''}`}
+                data-testid={`batch-nav-pill-${idx}`}
+                data-allow-native-key="true"
+                onClick={() => jumpToChallengeIndex(idx)}
+                aria-label={`跳到第 ${idx + 1} 题`}
+              >
+                {idx + 1}
+              </button>
+            );
+          })}
+        </div>
+
+        {unansweredWarn && (
+          <div
+            className="batch-unanswered-warn"
+            data-testid="batch-unanswered-warn"
+            style={{ marginTop: 0, marginBottom: 12 }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <AppIcon name="bulb" size={16} />
+              <span>{unansweredWarn}</span>
+            </span>
+          </div>
+        )}
 
         {/* Gentle auto-scaffold during the 1-time retry round */}
         {isRetryRound && (
@@ -4425,17 +4590,21 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           </div>
         )}
 
-        {/* === 1. OCCLUSION CHALLENGE (Bubble Bank + Single-Hotspot Independent Correction) === */}
+        {/* === 1. OCCLUSION CHALLENGE (Draft Bubble Bank / Typing — Zero Mid-Quiz Grading) === */}
         {q.kind === 'occlusion' && (() => {
           const svgMarkup = OCCLUSION_SVGS[q.diagramId] ?? '';
-          const activeHs = q.hotspots[occActiveIdx];
+          const occAnswers = currentDraft.occAnswers ?? {};
+          const activeHs = occActiveIdx >= 0 ? q.hotspots[occActiveIdx] : undefined;
           const activeCircled = activeHs ? CIRCLED_NUMS[activeHs.num - 1] ?? `${activeHs.num}.` : '';
-          const activeMisses = activeHs ? occMissCount[activeHs.num] ?? 0 : 0;
-          const solvedNums = new Set(
-            Object.entries(occStatus)
-              .filter(([, st]) => st === 'solved')
-              .map(([k]) => Number(k))
-          );
+
+          const usedLabelCounts = new Map<string, number>();
+          for (const val of Object.values(occAnswers)) {
+            const trimmed = val.trim();
+            if (trimmed) {
+              usedLabelCounts.set(trimmed, (usedLabelCounts.get(trimmed) ?? 0) + 1);
+            }
+          }
+          const consumedBubbleCounts = new Map<string, number>();
 
           return (
             <div data-testid="challenge-occlusion">
@@ -4443,124 +4612,98 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 <div className="prompt-box" style={{ margin: 0, fontSize: '1.08em' }}>
                   {q.prompt}
                 </div>
-                {!challengeSubmitted && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    data-testid="btn-toggle-occ-mode"
-                    data-allow-native-key="true"
-                    onClick={() => {
-                      playTap(soundEnabled);
-                      setOccMode((m) => (m === 'bubble' ? 'typing' : 'bubble'));
-                    }}
-                    style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.84em' }}
-                  >
-                    {occMode === 'bubble' ? (
-                      <>
-                        <Keyboard size={15} /> 切换打字
-                      </>
-                    ) : (
-                      <>
-                        <MousePointerClick size={15} /> 切换词库气泡
-                      </>
-                    )}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  data-testid="btn-toggle-occ-mode"
+                  data-allow-native-key="true"
+                  onClick={() => {
+                    playTap(soundEnabled);
+                    setOccModeByQ((prev) => ({
+                      ...prev,
+                      [q.id]: activeOccMode === 'bubble' ? 'typing' : 'bubble',
+                    }));
+                  }}
+                  style={{ minHeight: 38, padding: '4px 12px', fontSize: '0.84em' }}
+                >
+                  {activeOccMode === 'bubble' ? (
+                    <>
+                      <Keyboard size={15} /> 切换打字
+                    </>
+                  ) : (
+                    <>
+                      <MousePointerClick size={15} /> 切换词库气泡
+                    </>
+                  )}
+                </button>
               </div>
 
               <div className="occlusion-wrap">
                 <div dangerouslySetInnerHTML={{ __html: svgMarkup }} />
                 {q.hotspots.map((hs, i) => {
-                  const st = occStatus[hs.num] ?? 'pending';
-                  const isSolved = st === 'solved';
-                  const isRetry = st === 'retry';
-                  const isActive = i === occActiveIdx && !challengeSubmitted && !isSolved;
+                  const filledVal = occAnswers[hs.num]?.trim() ?? '';
+                  const isFilled = filledVal.length > 0;
+                  const isActive = !isFilled && i === occActiveIdx;
                   const circled = CIRCLED_NUMS[hs.num - 1] ?? `#${hs.num}`;
                   return (
                     <button
                       key={hs.num}
                       type="button"
-                      className={`hotspot-pill ${
-                        isSolved ? 'solved' : isRetry ? 'missed' : isActive ? 'active' : ''
-                      }`}
+                      className={`hotspot-pill ${isFilled ? 'filled' : isActive ? 'active' : ''}`}
                       style={{ left: `${hs.xPct}%`, top: `${hs.yPct}%` }}
                       onClick={() => {
-                        if (!challengeSubmitted && !isSolved) {
-                          playTap(soundEnabled);
-                          setOccActiveIdx(i);
+                        playTap(soundEnabled);
+                        if (isFilled) {
+                          const nextOcc = { ...occAnswers };
+                          delete nextOcc[hs.num];
+                          updateQuestionDraft(q.id, { occAnswers: nextOcc });
+                          setOccInput('');
                         }
+                        setOccActiveIdx(i);
                       }}
-                      aria-label={`标号 ${hs.num}`}
+                      aria-label={isFilled ? `清除标号 ${hs.num}（${filledVal}）` : `标号 ${hs.num}`}
                     >
-                      {isSolved ? `${circled} ${hs.displayAnswer}` : circled}
+                      {isFilled ? `${circled} ${filledVal}` : circled}
                     </button>
                   );
                 })}
               </div>
 
-              {occFeedback && !challengeSubmitted && (
-                <div
-                  className={`feedback-banner ${occFeedback.ok ? 'ok' : 'info'}`}
-                  data-testid="occ-hotspot-feedback"
-                  style={{ marginTop: 0, marginBottom: 12 }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    {occFeedback.ok && <AppIcon name="sparkle" size={16} />}
-                    <span>{occFeedback.msg}</span>
-                  </span>
-                  {activeHs && activeMisses >= 2 && !occRevealedSingle[activeHs.num] && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      data-allow-native-key="true"
-                      onClick={() => {
-                        incrementUsedHintsSync();
-                        setOccRevealedSingle((p) => ({ ...p, [activeHs.num]: true }));
-                      }}
-                      style={{ marginLeft: 10, minHeight: 34, padding: '2px 10px', fontSize: '0.84em' }}
-                    >
-                      <AppIcon name="bulb" size={15} />
-                      <span>揭开 {activeCircled} 的名称</span>
-                    </button>
-                  )}
-                  {activeHs && occRevealedSingle[activeHs.num] && (
-                    <span style={{ marginLeft: 8, fontWeight: 800, color: '#0f766e' }}>
-                      （答案：{activeHs.displayAnswer}，点选或输入即可继续！）
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {!challengeSubmitted && activeHs && (
+              {activeHs ? (
                 <div>
                   <div style={{ fontWeight: 700, color: 'var(--emerald)', marginBottom: 10 }}>
                     当前填写 <strong>{activeCircled}</strong>
                     {activeHs.hint ? `（提示：${activeHs.hint}）` : ''}
                   </div>
 
-                  {occMode === 'bubble' ? (
+                  {activeOccMode === 'bubble' ? (
                     <div
                       className="bubble-bank"
                       data-testid="occ-bubble-bank"
                       style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}
                     >
                       {currentOccBubbles.map((item) => {
-                        const used = solvedNums.has(item.num);
+                        const totalUsed = usedLabelCounts.get(item.label) ?? 0;
+                        const consumed = consumedBubbleCounts.get(item.label) ?? 0;
+                        const used = consumed < totalUsed;
+                        if (used) {
+                          consumedBubbleCounts.set(item.label, consumed + 1);
+                        }
                         return (
                           <button
                             key={item.num}
                             type="button"
                             className={`bubble-chip btn ${used ? 'used' : ''}`}
                             disabled={used}
-                            onClick={() => submitOcclusionAnswer(q, item.label)}
+                            onClick={() => assignOcclusionDraft(q, item.label)}
                             style={{
                               minHeight: 48,
                               padding: '8px 16px',
                               borderRadius: 999,
-                              background: used ? '#dcfce7' : '#ffffff',
-                              borderColor: used ? '#86efac' : '#0f766e',
-                              color: used ? '#166534' : '#0f766e',
-                              opacity: used ? 0.55 : 1,
+                              background: used ? '#e2e8f0' : '#ffffff',
+                              borderColor: used ? '#cbd5e1' : '#0f766e',
+                              color: used ? '#64748b' : '#0f766e',
+                              opacity: used ? 0.65 : 1,
                             }}
                           >
                             {used ? (
@@ -4591,13 +4734,28 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                       <button
                         type="button"
                         className="btn btn-primary"
+                        data-testid="btn-occ-confirm"
                         disabled={!occInput.trim()}
-                        onClick={() => submitOcclusionAnswer(q, occInput)}
+                        onClick={() => assignOcclusionDraft(q, occInput)}
                       >
-                        确认
+                        填入
                       </button>
                     </div>
                   )}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 12,
+                    background: '#f0fdfa',
+                    border: '1.5px solid #99f6e4',
+                    color: '#0f766e',
+                    fontWeight: 700,
+                    fontSize: '0.92em',
+                  }}
+                >
+                  全部 {q.hotspots.length} 处标注已填好！点击图上任意已填胶囊可清除重选。
                 </div>
               )}
             </div>
@@ -4607,8 +4765,6 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         {/* === 2. CHOICE QUESTIONS (Bio / Geo / Chinese / Math MC & Multi-MC) === */}
         {(q.kind === 'mc' || q.kind === 'multi_mc' || q.kind === 'math_mc') && (() => {
           const cq = q as ChoiceQuestion;
-          const correctSet = cq.answer.toUpperCase().split('');
-          const revealAnswerColors = challengeSubmitted && cq.subject !== 'math';
           return (
             <div>
               <div className="prompt-box">
@@ -4619,30 +4775,20 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 {cq.options.map((opt, idx) => {
                   const letter = OPTION_LETTERS[idx]!;
                   const isSelected = selectedOpts.includes(letter);
-                  let stateCls = isSelected ? 'selected' : '';
-                  if (revealAnswerColors) {
-                    if (correctSet.includes(letter)) stateCls = 'correct';
-                    else if (isSelected) stateCls = 'wrong';
-                  } else if (challengeSubmitted && cq.subject === 'math' && challengePassed && isSelected) {
-                    stateCls = 'correct';
-                  }
                   return (
                     <button
                       key={letter}
                       type="button"
-                      className={`option-btn ${stateCls}`}
-                      disabled={challengeSubmitted}
+                      className={`option-btn ${isSelected ? 'selected' : ''}`}
                       onClick={() => {
                         playTap(soundEnabled);
-                        setMathWrongRetrying(false);
                         if (cq.kind === 'multi_mc') {
-                          setSelectedOpts((prev) =>
-                            prev.includes(letter)
-                              ? prev.filter((x) => x !== letter)
-                              : [...prev, letter]
-                          );
+                          const nextOpts = selectedOpts.includes(letter)
+                            ? selectedOpts.filter((x) => x !== letter)
+                            : [...selectedOpts, letter];
+                          updateQuestionDraft(cq.id, { selectedOpts: nextOpts });
                         } else {
-                          setSelectedOpts([letter]);
+                          updateQuestionDraft(cq.id, { selectedOpts: [letter] });
                         }
                       }}
                     >
@@ -4656,24 +4802,11 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 })}
               </div>
 
-              {!challengeSubmitted && (
-                <div style={{ marginTop: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                  <span style={{ fontSize: '0.84em', color: 'var(--ink-muted)' }}>
-                    {cq.kind === 'multi_mc'
-                      ? '多选题：按 1–4 复选，Enter 提交'
-                      : '按 1–4 秒选，Enter / Space 提交'}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-primary quest-btn-3d primary"
-                    data-testid="btn-submit-answer"
-                    disabled={selectedOpts.length === 0}
-                    onClick={handleSubmitChallenge}
-                  >
-                    确认提交 [Enter]
-                  </button>
-                </div>
-              )}
+              <div style={{ marginTop: 10, fontSize: '0.84em', color: 'var(--ink-muted)' }}>
+                {cq.kind === 'multi_mc'
+                  ? '多选题：按 1–4 复选切换，全部答完后统一交卷对答案'
+                  : '按 1–4 或点击选择，交卷前可随时改选；按 Enter 进入下一题'}
+              </div>
             </div>
           );
         })()}
@@ -4693,28 +4826,15 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   type="text"
                   className="text-input"
                   value={textVal}
-                  disabled={challengeSubmitted}
                   autoComplete="off"
                   autoCorrect="off"
                   autoCapitalize="off"
                   spellCheck={false}
-                  placeholder={fq.placeholder ?? '输入答案后按 Enter 提交'}
+                  placeholder={fq.placeholder ?? '输入答案，交卷前可随时修改'}
                   onChange={(e) => {
-                    setTextVal(e.target.value);
-                    setMathWrongRetrying(false);
+                    updateQuestionDraft(fq.id, { textVal: e.target.value });
                   }}
                 />
-                {!challengeSubmitted && (
-                  <button
-                    type="button"
-                    className="btn btn-primary quest-btn-3d primary"
-                    data-testid="btn-submit-answer"
-                    disabled={!textVal.trim()}
-                    onClick={handleSubmitChallenge}
-                  >
-                    提交
-                  </button>
-                )}
               </div>
             </div>
           );
@@ -4741,7 +4861,9 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 data-allow-native-key="true"
                 onClick={() => {
                   playTap(soundEnabled);
+                  const nextPinned = !isMathPinned;
                   onToggleMathHelp(q.id);
+                  updateQuestionDraft(q.id, { mathPinned: nextPinned });
                 }}
                 style={{ minHeight: 42, padding: '6px 14px', fontSize: '0.88em' }}
               >
@@ -4783,80 +4905,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 </div>
               </div>
             )}
-
-            {mathWrongRetrying && !challengeSubmitted && (
-              <div
-                className="feedback-banner info"
-                data-testid="math-gentle-retry-banner"
-                style={{ marginTop: 12 }}
-              >
-                <div>
-                  差一点点！先回看草稿纸上的符号与步骤再试一次，或点下方贴红标签留给晚上 7 分钟一起拆解。
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 10 }}>
-                  <button
-                    type="button"
-                    className="btn btn-amber"
-                    data-testid="btn-math-pin-continue"
-                    onClick={() => {
-                      if (!isMathPinned) onToggleMathHelp(q.id);
-                      if (!isRetryRound && answersSoFarRef.current[q.id] === undefined) {
-                        recordAnswerSync(q.id, false);
-                        addWrongIdSync(q.id);
-                        onCardReviewed(q.id, 'math', false);
-                      } else if (!isRetryRound) {
-                        addWrongIdSync(q.id);
-                      }
-                      incrementSkippedSync();
-                      handleAdvanceChallenge(q.id);
-                    }}
-                    style={{ minHeight: 42, padding: '6px 14px', fontSize: '0.88em' }}
-                  >
-                    <AppIcon name="pin" size={16} /> 贴红标签并继续下一题 <ArrowRight size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => {
-                      setMathWrongRetrying(false);
-                      setSelectedOpts([]);
-                      setTextVal('');
-                    }}
-                    style={{ minHeight: 42, padding: '6px 14px', fontSize: '0.88em' }}
-                  >
-                    <RotateCcw size={15} /> 我再算一遍
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {isMathPinned && !mathWrongRetrying && !challengeSubmitted && (
-              <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  data-testid="btn-math-skip-pinned"
-                  onClick={() => {
-                    if (!isRetryRound && answersSoFarRef.current[q.id] === undefined) {
-                      recordAnswerSync(q.id, false);
-                      addWrongIdSync(q.id);
-                      onCardReviewed(q.id, 'math', false);
-                    } else if (!isRetryRound) {
-                      addWrongIdSync(q.id);
-                    }
-                    incrementSkippedSync();
-                    handleAdvanceChallenge(q.id);
-                  }}
-                  style={{ minHeight: 40, padding: '6px 14px', fontSize: '0.88em' }}
-                >
-                  已贴红标签，先继续下一题 <ArrowRight size={16} />
-                </button>
-              </div>
-            )}
           </div>
         )}
 
-        {/* === 4. ENGLISH BLUETOOTH KEYBOARD BLIND-TYPING BOSS === */}
+        {/* === 4. ENGLISH BLUETOOTH KEYBOARD BLIND-TYPING === */}
         {q.kind === 'english_type' && (() => {
           const eq = q as EnglishTypeQuestion;
           return (
@@ -4879,20 +4931,18 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 >
                   慢速 0.6×
                 </button>
-                {!challengeSubmitted && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    data-testid="btn-english-first-letter"
-                    data-allow-native-key="true"
-                    onClick={handleTriggerHint}
-                  >
-                    <Lightbulb size={16} color="#d97706" /> 偷看首字母 [H]
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  data-testid="btn-english-first-letter"
+                  data-allow-native-key="true"
+                  onClick={handleTriggerHint}
+                >
+                  <Lightbulb size={16} color="#d97706" /> 偷看首字母 [H]
+                </button>
               </div>
 
-              {engFirstLetterHint && !challengeSubmitted && (
+              {engFirstLetterHint && (
                 <div className="hint-kit-box" style={{ marginBottom: 12, padding: '10px 14px', borderRadius: 12, background: '#fffbeb', border: '1.5px solid #fcd34d' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     <AppIcon name="bulb" size={16} /> 首字母提示：
@@ -4913,59 +4963,15 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   type="text"
                   className="text-input"
                   value={textVal}
-                  disabled={challengeSubmitted}
                   autoComplete="off"
                   autoCorrect="off"
                   autoCapitalize="off"
                   spellCheck={false}
                   inputMode="text"
-                  placeholder="盲打英文单词后按 Enter（按 Space 重听发音）"
-                  onChange={(e) => setTextVal(e.target.value)}
+                  placeholder="盲打英文单词（按 Space 重听发音，按 Enter 下一题）"
+                  onChange={(e) => updateQuestionDraft(eq.id, { textVal: e.target.value })}
                 />
-                {!challengeSubmitted && (
-                  <button
-                    type="button"
-                    className="btn btn-primary quest-btn-3d primary"
-                    data-testid="btn-submit-answer"
-                    disabled={!textVal.trim()}
-                    onClick={handleSubmitChallenge}
-                  >
-                    确认
-                  </button>
-                )}
               </div>
-
-              {challengeSubmitted && englishDiff && (
-                <div style={{ marginTop: 14 }}>
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>
-                    正确拼写：<span style={{ color: '#0f766e', fontSize: '1.25em' }}>{eq.word}</span>
-                    （{eq.syllables}）
-                  </div>
-                  <div className="letter-diff" aria-label="逐字母拼写对比">
-                    {englishDiff.items.map((it, idx) => (
-                      <span key={idx} className={`letter-chip ${it.status}`}>
-                        {it.status === 'missing'
-                          ? `漏:${it.expected}`
-                          : it.status === 'wrong' && it.expected
-                            ? `${it.char}→${it.expected}`
-                            : it.char}
-                      </span>
-                    ))}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '0.9em',
-                      color: 'var(--ink-sub)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                    }}
-                  >
-                    <AppIcon name="bulb" size={15} />
-                    <span>{eq.example}</span>
-                  </div>
-                </div>
-              )}
 
               {(speechNotice || !soundEnabled) && (
                 <div
@@ -4986,10 +4992,10 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
           );
         })()}
 
-        {/* === 5. CHINESE POETRY HANDWRITING SELF-CHECK (CHINESEKEY01B) === */}
+        {/* === 5. CHINESE POETRY HANDWRITING DRAFT (Deferred Self-Check on Review Sheet) === */}
         {q.kind === 'poetry_self_check' && (() => {
           const pq = q as PoetrySelfCheckQuestion;
-          const alertMap = new Map(pq.radicalAlerts.map((a) => [a.char, a.note]));
+          const isPoetryReady = Boolean(currentDraft.poetryReady);
           return (
             <div data-testid="challenge-poetry">
               <div style={{ fontSize: '0.92em', fontWeight: 700, color: 'var(--ink-sub)' }}>
@@ -4997,113 +5003,41 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               </div>
               <div className="prompt-box">{pq.prompt}</div>
 
-              {!poetryFlipped ? (
-                <div className="feedback-banner info" style={{ marginTop: 0 }}>
-                  <div style={{ marginBottom: 12, display: 'flex', alignItems: 'flex-start', gap: 6 }}>
-                    <AppIcon name="pencil" size={18} />
-                    <span>
-                      请在<strong>语文横线本</strong>
-                      上完整手写默写一遍（不靠输入法提示），写完后点下方按钮大字核对偏旁！
+              <div className="feedback-banner info" style={{ marginTop: 0 }}>
+                <div style={{ marginBottom: 12, display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                  <AppIcon name="pencil" size={18} />
+                  <span>
+                    请在<strong>语文横线本</strong>上先完整手写默写本题：先在纸上默写完本题，全部交卷后统一翻开原诗逐字核对！
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={`btn quest-btn-3d ${isPoetryReady ? 'btn-amber' : 'btn-primary primary'}`}
+                  data-testid="btn-poetry-ready"
+                  onClick={() => {
+                    playTap(soundEnabled);
+                    updateQuestionDraft(pq.id, { poetryReady: !isPoetryReady });
+                  }}
+                >
+                  {isPoetryReady ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <AppIcon name="check" size={16} /> 已完成纸上默写
                     </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary quest-btn-3d primary"
-                    data-testid="btn-poetry-flip"
-                    onClick={() => {
-                      playTap(soundEnabled);
-                      setPoetryFlipped(true);
-                    }}
-                  >
-                    写完啦，翻面放大核对偏旁
-                  </button>
-                </div>
-              ) : (
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--ink-sub)', marginBottom: 8 }}>
-                    逐字对照纸面：有写错偏旁或漏写的字，点击它标红；全对直接点绿色按钮！
-                  </div>
-                  <div className="poetry-chars">
-                    {Array.from(pq.targetSentence).map((ch, i) => {
-                      const isPunct = /[，。！？、；：“”（）]/.test(ch);
-                      if (isPunct) {
-                        return (
-                          <span
-                            key={i}
-                            style={{ fontSize: 'var(--font-poetry)', alignSelf: 'center', color: '#64748b' }}
-                          >
-                            {ch}
-                          </span>
-                        );
-                      }
-                      const isAlert = alertMap.has(ch);
-                      const isWrong = poetryWrongChars.includes(ch);
-                      return (
-                        <button
-                          key={`${ch}-${i}`}
-                          type="button"
-                          disabled={challengeSubmitted}
-                          className={`poetry-char-btn ${isWrong ? 'marked-wrong' : isAlert ? 'alert' : ''}`}
-                          onClick={() => {
-                            playTap(soundEnabled);
-                            setPoetryWrongChars((prev) =>
-                              prev.includes(ch) ? prev.filter((x) => x !== ch) : [...prev, ch]
-                            );
-                          }}
-                        >
-                          {ch}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    style={{
-                      background: '#fffbeb',
-                      border: '1.5px solid #fcd34d',
-                      borderRadius: 12,
-                      padding: '10px 14px',
-                      marginBottom: 14,
-                    }}
-                  >
-                    <strong>偏旁盯防：</strong>
-                    {pq.radicalAlerts.map((a) => (
-                      <div key={a.char} style={{ marginTop: 4 }}>
-                        • <strong style={{ color: '#b45309', fontSize: '1.12em' }}>{a.char}</strong>：{a.note}
-                      </div>
-                    ))}
-                  </div>
-
-                  {!challengeSubmitted && (
-                    <button
-                      type="button"
-                      className={`btn quest-btn-3d ${poetryWrongChars.length === 0 ? 'btn-primary' : 'btn-amber'}`}
-                      data-testid="btn-poetry-confirm"
-                      onClick={() => {
-                        const res = evaluatePoetrySelfCheck(poetryWrongChars);
-                        recordChallengeOutcome(pq, res.passed, { wrongChars: res.wrongChars });
-                      }}
-                    >
-                      {poetryWrongChars.length === 0 ? (
-                        <>
-                          <AppIcon name="sparkle" size={16} />
-                          <span>确认：纸上全字无误！</span>
-                        </>
-                      ) : (
-                        `登记 ${poetryWrongChars.length} 个错字（${poetryWrongChars.join('、')}）并顺手再练一次`
-                      )}
-                    </button>
+                  ) : (
+                    '我已在纸上写完'
                   )}
-                </div>
-              )}
+                </button>
+              </div>
             </div>
           );
         })()}
 
-        {/* === 6. HISTORY OPEN-BOOK STOPWATCH + ANTI-TRAP 2-CHOICE VERIFICATION === */}
+        {/* === 6. HISTORY OPEN-BOOK STOPWATCH + ANTI-TRAP 2-CHOICE DRAFT === */}
         {q.kind === 'history_hunt' && currentHistoryTrap && (() => {
           const hq = q as HistoryHuntQuestion;
+          const histFound = Boolean(histFoundByQ[hq.id]);
           const beatTarget = histElapsedSec <= hq.targetSeconds;
+          const pickedIdx = currentDraft.histChoiceIdx;
           return (
             <div data-testid="challenge-history-trap">
               <div className="hist-challenge-timer" data-testid="hist-challenge-timer">
@@ -5119,55 +5053,54 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                     </span>
                   </div>
 
-                  {!challengeSubmitted && (
-                    <div className="hist-timer-actions">
-                      {!histRunning && !histFound && (
-                        <button
-                          type="button"
-                          className="btn btn-amber"
-                          data-testid="btn-hist-start"
-                          data-allow-native-key="true"
-                          style={{ minHeight: 40, padding: '4px 14px', fontSize: '0.86em' }}
-                          onClick={() => {
-                            playTap(soundEnabled);
-                            setHistRunning(true);
-                          }}
-                        >
-                          <Compass size={16} /> 开始翻书计时
-                        </button>
-                      )}
-                      {histRunning && !histFound && (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          data-testid="btn-hist-found"
-                          data-allow-native-key="true"
-                          style={{ minHeight: 40, padding: '4px 14px', fontSize: '0.86em' }}
-                          onClick={() => {
-                            setHistRunning(false);
-                            setHistFound(true);
-                            playCorrect(soundEnabled, beatTarget ? 3 : 1);
-                          }}
-                        >
-                          <AppIcon name="celebrate" size={16} />
-                          <span>我找到了！</span>
-                        </button>
-                      )}
-                      {histFound && (
-                        <span
-                          className="hist-timer-badge"
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                        >
-                          <AppIcon name={beatTarget ? 'trophy' : 'check'} size={15} />
-                          <span>
-                            {beatTarget
-                              ? `${hq.targetSeconds} 秒内翻到！`
-                              : '稳稳翻到课本定位！'}
-                          </span>
+                  <div className="hist-timer-actions">
+                    {!histRunning && !histFound && (
+                      <button
+                        type="button"
+                        className="btn btn-amber"
+                        data-testid="btn-hist-start"
+                        data-allow-native-key="true"
+                        style={{ minHeight: 40, padding: '4px 14px', fontSize: '0.86em' }}
+                        onClick={() => {
+                          playTap(soundEnabled);
+                          setHistRunning(true);
+                        }}
+                      >
+                        <Compass size={16} /> 开始翻书计时
+                      </button>
+                    )}
+                    {histRunning && !histFound && (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        data-testid="btn-hist-found"
+                        data-allow-native-key="true"
+                        style={{ minHeight: 40, padding: '4px 14px', fontSize: '0.86em' }}
+                        onClick={() => {
+                          setHistRunning(false);
+                          setHistFoundByQ((prev) => ({ ...prev, [hq.id]: true }));
+                          updateQuestionDraft(hq.id, { histElapsedSec });
+                          playCorrect(soundEnabled, beatTarget ? 3 : 1);
+                        }}
+                      >
+                        <AppIcon name="celebrate" size={16} />
+                        <span>我找到了！</span>
+                      </button>
+                    )}
+                    {histFound && (
+                      <span
+                        className="hist-timer-badge"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                      >
+                        <AppIcon name={beatTarget ? 'trophy' : 'check'} size={15} />
+                        <span>
+                          {beatTarget
+                            ? `${hq.targetSeconds} 秒内翻到！`
+                            : '稳稳翻到课本定位！'}
                         </span>
-                      )}
-                    </div>
-                  )}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="hist-timer-clue">{hq.prompt}</div>
               </div>
@@ -5175,24 +5108,21 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               <div className="prompt-box">{currentHistoryTrap.prompt}</div>
               <div className="option-list">
                 {currentHistoryTrap.options.map((opt, idx) => {
-                  const cls =
-                    histCheckPicked === null
-                      ? ''
-                      : opt.isCorrect
-                        ? 'correct'
-                        : histCheckPicked === idx
-                          ? 'wrong'
-                          : '';
+                  const isPicked = pickedIdx === idx;
                   return (
                     <button
                       key={idx}
                       type="button"
-                      className={`option-btn ${cls}`}
-                      disabled={challengeSubmitted}
+                      className={`option-btn ${isPicked ? 'selected' : ''}`}
                       onClick={() => {
+                        playTap(soundEnabled);
                         setHistRunning(false);
-                        setHistCheckPicked(idx);
-                        recordChallengeOutcome(hq, opt.isCorrect);
+                        const recordedSec =
+                          histElapsedSec > 0 ? histElapsedSec : currentDraft.histElapsedSec;
+                        updateQuestionDraft(hq.id, {
+                          histChoiceIdx: idx,
+                          ...(recordedSec !== undefined ? { histElapsedSec: recordedSec } : {}),
+                        });
                       }}
                     >
                       <span className="kbd-cap">{idx + 1}</span>
@@ -5201,100 +5131,56 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                   );
                 })}
               </div>
-              {challengeSubmitted && (
-                <div className="open-book-reveal-card" data-testid="hist-hunt-reveal">
-                  <div>
-                    <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
-                      <AppIcon name="open-book" size={15} /> 课本标准定位：
-                    </strong>
-                    {hq.unitLesson}（{hq.yearOrPeriod}）
-                  </div>
-                  <div style={{ marginTop: 6 }}>
-                    <strong>核心史实：</strong>
-                    {hq.keyFact}
-                  </div>
-                  <div style={{ marginTop: 6, color: '#92400e' }}>
-                    <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 4 }}>
-                      <AppIcon name="bulb" size={15} /> 开卷防坑提示：
-                    </strong>
-                    {hq.trapNote}
-                  </div>
-                </div>
-              )}
+              <div style={{ marginTop: 10, fontSize: '0.84em', color: 'var(--ink-muted)' }}>
+                选好后可先做下一题，全部交卷后再统一揭晓课本标准定位与防坑要点
+              </div>
             </div>
           );
         })()}
 
-        {/* === 3-TIER HINT KIT (Non-Math, Non-Poetry, Non-English) === */}
+        {/* === 3-TIER HINT KIT (Non-Math, Non-Poetry, Non-English, Non-History) === */}
         {renderHintKit(q)}
 
-        {/* === FEEDBACK BANNER & ADVANCE BUTTON === */}
-        {challengeSubmitted && (
-          <>
-            <div
-              className={`feedback-banner ${challengePassed ? 'ok' : 'info'}`}
-              data-testid="challenge-feedback"
+        {/* === UNIFIED BATCH NAVIGATION & SUBMISSION BAR === */}
+        <div className="batch-action-bar" data-testid="batch-action-bar">
+          {activeChallengeIdx > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="btn-prev-question"
+              onClick={() => jumpToChallengeIndex(activeChallengeIdx - 1)}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <CheckCircle2 size={20} />
-                <strong>
-                  {challengePassed ? (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                      <AppIcon name="sparkle" size={16} />
-                      <span>答对啦！记忆又牢固了一层！</span>
-                    </span>
-                  ) : isRetryRound ? (
-                    '已放进明日顺路复仇星点，明天 30 秒拿下！'
-                  ) : challengeGuidedSkip ? (
-                    '没关系，看懂思路就好，已记入明日顺路复仇！'
-                  ) : (
-                    '先记住这一步，本关末尾顺手稳固 1 次！'
-                  )}
-                </strong>
-              </div>
+              上一题
+            </button>
+          )}
 
-              {q.subject !== 'math' && !challengePassed && (
-                <>
-                  {(q.kind === 'mc' || q.kind === 'multi_mc') && (
-                    <div style={{ marginTop: 6 }}>
-                      正确答案：<strong>{q.answer}</strong>
-                    </div>
-                  )}
-                  {q.kind === 'fill' && (
-                    <div style={{ marginTop: 6 }}>
-                      规范专名：<strong>{q.displayAnswer}</strong>
-                    </div>
-                  )}
-                </>
-              )}
+          <div className="batch-progress-note">
+            已答 {answeredDraftCount} / {activeChallengeList.length} 题
+          </div>
 
-              {q.kind === 'history_hunt' && currentHistoryTrap && (
-                <div style={{ marginTop: 6 }}>{currentHistoryTrap.why}</div>
-              )}
-
-              {q.explanation && q.subject !== 'math' && (
-                <div style={{ marginTop: 6, fontWeight: 500 }}>解析：{q.explanation}</div>
-              )}
-            </div>
-
-            <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+            {activeChallengeIdx + 1 < activeChallengeList.length && (
+              <button
+                type="button"
+                className={`btn ${allChallengeAnswered ? 'btn-ghost' : 'btn-primary quest-btn-3d primary'}`}
+                data-testid="btn-next-draft"
+                onClick={() => jumpToChallengeIndex(activeChallengeIdx + 1)}
+              >
+                下一题 [Enter]
+              </button>
+            )}
+            {(activeChallengeIdx + 1 >= activeChallengeList.length || allChallengeAnswered) && (
               <button
                 type="button"
                 className="btn btn-primary quest-btn-3d primary"
-                data-testid="btn-next-question"
-                onClick={() => handleAdvanceChallenge()}
+                data-testid="btn-submit-batch"
+                onClick={handleSubmitBatch}
               >
-                {isRetryRound
-                  ? retryIndex + 1 < retryQueue.length
-                    ? '下一题 [Enter]'
-                    : '完成本关，点亮星星！'
-                  : stepIndex + 1 < questions.length
-                    ? '下一题 [Enter]'
-                    : '完成本关冲刺 [Enter]'}
+                交卷对答案
               </button>
-            </div>
-          </>
-        )}
+            )}
+          </div>
+        </div>
       </div>
     );
   };
