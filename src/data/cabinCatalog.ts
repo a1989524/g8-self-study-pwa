@@ -30,10 +30,12 @@ export type {
   WardrobeShopCategoryId,
 };
 
-export const MIGA_WORLD_WIDTH = 2640;
-export const MIGA_WORLD_HEIGHT = 1480;
+export const MIGA_WORLD_WIDTH = 3000;
+export const MIGA_WORLD_HEIGHT = 2020;
 
 export type MigaRoomId =
+  | 'room-observatory'
+  | 'room-bakery'
   | 'room-bedroom'
   | 'room-closet'
   | 'room-study'
@@ -46,7 +48,7 @@ export interface MigaRoomMeta {
   name: string;
   fullTitle: string;
   subtitle: string;
-  floor: 1 | 2 | 3;
+  floor: 1 | 2 | 3 | 4;
   side: 'left' | 'right';
   bounds: {
     x: number;
@@ -66,13 +68,47 @@ export interface MigaRoomMeta {
 
 export const MIGA_ROOMS_META: readonly MigaRoomMeta[] = [
   {
+    id: 'room-observatory',
+    name: '星空阁楼',
+    fullTitle: '4F 左 · 星穹阁楼天文台',
+    subtitle: '拱形星空玻璃穹顶、藏书阁楼与望星小角落',
+    floor: 4,
+    side: 'left',
+    bounds: { x: 40, y: 140, width: 1320, height: 440 },
+    floorLinePct: 68,
+    accentColor: '#7C3AED',
+    wallBg: 'linear-gradient(180deg, #EDE9FE 0%, #E0E7FF 64%, #F3E8FF 100%)',
+    wallPattern:
+      'radial-gradient(circle at 22px 22px, rgba(124, 58, 237, 0.08) 2px, transparent 2.5px)',
+    wainscotColor: '#DDD6FE',
+    floorBg: 'linear-gradient(180deg, #E8D5BA 0%, #DEC39F 55%, #CFAF88 100%)',
+    defaultRoomBgAsset: './art/cabin/room-observatory-loft.webp',
+  },
+  {
+    id: 'room-bakery',
+    name: '烘焙游乐阁',
+    fullTitle: '4F 右 · 梦幻烘焙游乐阁',
+    subtitle: '草莓花边烘焙甜点窗、马卡龙彩旗与阳光游乐角',
+    floor: 4,
+    side: 'right',
+    bounds: { x: 1640, y: 140, width: 1320, height: 440 },
+    floorLinePct: 68,
+    accentColor: '#F472B6',
+    wallBg: 'linear-gradient(180deg, #FFF1F2 0%, #FCE7F3 62%, #ECFDF5 100%)',
+    wallPattern:
+      'repeating-linear-gradient(90deg, rgba(244, 114, 182, 0.055) 0 30px, transparent 30px 60px)',
+    wainscotColor: '#FBCFE8',
+    floorBg: 'linear-gradient(180deg, #FDE8D7 0%, #F8D5BD 55%, #EEC3A8 100%)',
+    defaultRoomBgAsset: './art/cabin/room-bakery-playroom.webp',
+  },
+  {
     id: 'room-bedroom',
     name: '甜酷主卧',
     fullTitle: '3F 左 · 甜酷公主主卧',
     subtitle: '蕾丝公主床、云朵软毯与星夜梦境睡眠角',
     floor: 3,
     side: 'left',
-    bounds: { x: 40, y: 136, width: 1160, height: 430 },
+    bounds: { x: 40, y: 600, width: 1320, height: 440 },
     floorLinePct: 68,
     accentColor: '#A855F7',
     wallBg: 'linear-gradient(180deg, #F5EEFF 0%, #FDF2F8 64%, #FCE7F3 100%)',
@@ -89,7 +125,7 @@ export const MIGA_ROOMS_META: readonly MigaRoomMeta[] = [
     subtitle: '紫莓魔镜梳妆台、精品衣架与星夜双开换装衣柜',
     floor: 3,
     side: 'right',
-    bounds: { x: 1440, y: 136, width: 1160, height: 430 },
+    bounds: { x: 1640, y: 600, width: 1320, height: 440 },
     floorLinePct: 68,
     accentColor: '#EC4899',
     wallBg: 'linear-gradient(180deg, #FDF2F8 0%, #FCE7F3 62%, #F5EEFF 100%)',
@@ -106,7 +142,7 @@ export const MIGA_ROOMS_META: readonly MigaRoomMeta[] = [
     subtitle: '专注学习书桌、星轨天文仪与全科荣誉展柜',
     floor: 2,
     side: 'left',
-    bounds: { x: 40, y: 586, width: 1160, height: 430 },
+    bounds: { x: 40, y: 1060, width: 1320, height: 440 },
     floorLinePct: 68,
     accentColor: '#6366F1',
     wallBg: 'linear-gradient(180deg, #EEF2FF 0%, #F5F3FF 68%, #EDE9FE 100%)',
@@ -123,7 +159,7 @@ export const MIGA_ROOMS_META: readonly MigaRoomMeta[] = [
     subtitle: '马卡龙立式钢琴、彩绘灵感画架、甜酷吉他与黑胶留声机',
     floor: 2,
     side: 'right',
-    bounds: { x: 1440, y: 586, width: 1160, height: 430 },
+    bounds: { x: 1640, y: 1060, width: 1320, height: 440 },
     floorLinePct: 68,
     accentColor: '#F59E0B',
     wallBg: 'linear-gradient(180deg, #FFFBEB 0%, #FEF3C7 62%, #FFF7ED 100%)',
@@ -140,7 +176,7 @@ export const MIGA_ROOMS_META: readonly MigaRoomMeta[] = [
     subtitle: '草莓下午茶、暖焰壁炉、波霸甜饮吧与星光扭蛋机台',
     floor: 1,
     side: 'left',
-    bounds: { x: 40, y: 1036, width: 1160, height: 430 },
+    bounds: { x: 40, y: 1520, width: 1320, height: 440 },
     floorLinePct: 68,
     accentColor: '#F43F5E',
     wallBg: 'linear-gradient(180deg, #FFFDF5 0%, #FFF7ED 64%, #FDF2F8 100%)',
@@ -157,7 +193,7 @@ export const MIGA_ROOMS_META: readonly MigaRoomMeta[] = [
     subtitle: '星月藤编秋千、樱花拱门喷泉、云朵猫爬架与萌宠乐园',
     floor: 1,
     side: 'right',
-    bounds: { x: 1440, y: 1036, width: 1160, height: 430 },
+    bounds: { x: 1640, y: 1520, width: 1320, height: 440 },
     floorLinePct: 68,
     accentColor: '#14B8A6',
     wallBg: 'linear-gradient(180deg, #F0FDFA 0%, #ECFEFF 62%, #E0F2FE 100%)',
@@ -170,12 +206,14 @@ export const MIGA_ROOMS_META: readonly MigaRoomMeta[] = [
 ];
 
 export const MIGA_ROOM_BY_ID: Record<MigaRoomId, MigaRoomMeta> = {
-  'room-bedroom': MIGA_ROOMS_META[0]!,
-  'room-closet': MIGA_ROOMS_META[1]!,
-  'room-study': MIGA_ROOMS_META[2]!,
-  'room-studio': MIGA_ROOMS_META[3]!,
-  'room-living': MIGA_ROOMS_META[4]!,
-  'room-garden': MIGA_ROOMS_META[5]!,
+  'room-observatory': MIGA_ROOMS_META[0]!,
+  'room-bakery': MIGA_ROOMS_META[1]!,
+  'room-bedroom': MIGA_ROOMS_META[2]!,
+  'room-closet': MIGA_ROOMS_META[3]!,
+  'room-study': MIGA_ROOMS_META[4]!,
+  'room-studio': MIGA_ROOMS_META[5]!,
+  'room-living': MIGA_ROOMS_META[6]!,
+  'room-garden': MIGA_ROOMS_META[7]!,
 };
 
 export const STARTER_CABIN_ITEM_IDS: readonly string[] = [
@@ -1074,261 +1112,69 @@ export const CABIN_ITEM_BY_ID: Record<string, ExpandedCabinItemDef> = Object.fro
 );
 
 /**
- * Curated spacious unboxing layout across the 3-floor 6-room wide-screen townhouse (2640x1480).
+ * Curated spacious unboxing layout across the 4-floor 8-room wide-screen fairytale mansion (3000x2020).
  * Uses room-local normalized percentages: xPct = center X (0-100), yPct = bottom anchor Y (0-100).
+ * 43 rich starter items & pets so every single room feels warm, lush, and alive from Day 1!
  */
 export const DEFAULT_TOWN_PLACEMENTS: TownPlacement[] = [
+  // 4F Left: 星穹阁楼天文台
+  { instanceId: 'init-obs-rug', itemId: 'rug-galaxy', roomId: 'room-observatory', xPct: 50, yPct: 92, scale: 1.18 },
+  { instanceId: 'init-obs-bed', itemId: 'bed-star', roomId: 'room-observatory', xPct: 22, yPct: 86, scale: 1.05 },
+  { instanceId: 'init-obs-orrery', itemId: 'crystal-orrery', roomId: 'room-observatory', xPct: 50, yPct: 84, scale: 1.08 },
+  { instanceId: 'init-obs-lamp', itemId: 'lamp-planet', roomId: 'room-observatory', xPct: 72, yPct: 84, scale: 1.02 },
+  { instanceId: 'init-obs-pet', itemId: 'pet-fox', roomId: 'room-observatory', xPct: 86, yPct: 89, scale: 1.04 },
+
+  // 4F Right: 梦幻烘焙游乐阁
+  { instanceId: 'init-bak-rug', itemId: 'rug-daisy', roomId: 'room-bakery', xPct: 48, yPct: 92, scale: 1.15 },
+  { instanceId: 'init-bak-boba', itemId: 'cat-dessert-boba-bar', roomId: 'room-bakery', xPct: 20, yPct: 85, scale: 1.06 },
+  { instanceId: 'init-bak-table', itemId: 'table-dessert', roomId: 'room-bakery', xPct: 50, yPct: 88, scale: 1.08 },
+  { instanceId: 'init-bak-sofa', itemId: 'bed-cream', roomId: 'room-bakery', xPct: 78, yPct: 86, scale: 1.02 },
+  { instanceId: 'init-bak-pet', itemId: 'pet-hamster', roomId: 'room-bakery', xPct: 90, yPct: 89, scale: 1.02 },
+
   // 3F Left: 甜酷公主主卧
-  {
-    instanceId: 'init-bed-win',
-    itemId: 'win-sunny',
-    roomId: 'room-bedroom',
-    xPct: 50,
-    yPct: 43,
-    scale: 1.05,
-  },
-  {
-    instanceId: 'init-bed-rug',
-    itemId: 'rug-daisy',
-    roomId: 'room-bedroom',
-    xPct: 48,
-    yPct: 92,
-    scale: 1.1,
-  },
-  {
-    instanceId: 'init-bed-sofa',
-    itemId: 'bed-cream',
-    roomId: 'room-bedroom',
-    xPct: 20,
-    yPct: 86,
-    scale: 1,
-  },
-  {
-    instanceId: 'init-bed-lace',
-    itemId: 'bed-devil-lace',
-    roomId: 'room-bedroom',
-    xPct: 74,
-    yPct: 87,
-    scale: 1.05,
-  },
-  {
-    instanceId: 'init-bed-lamp',
-    itemId: 'lamp-mushroom',
-    roomId: 'room-bedroom',
-    xPct: 91,
-    yPct: 82,
-    scale: 0.92,
-  },
+  { instanceId: 'init-bed-win', itemId: 'win-sunny', roomId: 'room-bedroom', xPct: 50, yPct: 42, scale: 1.08 },
+  { instanceId: 'init-bed-rug', itemId: 'rug-daisy', roomId: 'room-bedroom', xPct: 46, yPct: 92, scale: 1.18 },
+  { instanceId: 'init-bed-sofa', itemId: 'bed-cream', roomId: 'room-bedroom', xPct: 18, yPct: 86, scale: 1.04 },
+  { instanceId: 'init-bed-lace', itemId: 'bed-devil-lace', roomId: 'room-bedroom', xPct: 68, yPct: 87, scale: 1.1 },
+  { instanceId: 'init-bed-lamp', itemId: 'lamp-mushroom', roomId: 'room-bedroom', xPct: 88, yPct: 83, scale: 0.98 },
+  { instanceId: 'init-bed-pet', itemId: 'pet-batcat', roomId: 'room-bedroom', xPct: 37, yPct: 90, scale: 1.04 },
 
   // 3F Right: 梦幻衣帽化妆间
-  {
-    instanceId: 'init-closet-mirror',
-    itemId: 'cat-vanity-heart-wall-mirror',
-    roomId: 'room-closet',
-    xPct: 50,
-    yPct: 43,
-    scale: 1,
-  },
-  {
-    instanceId: 'init-closet-rug',
-    itemId: 'rug-galaxy',
-    roomId: 'room-closet',
-    xPct: 50,
-    yPct: 92,
-    scale: 1.08,
-  },
-  {
-    instanceId: 'init-closet-vanity',
-    itemId: 'vanity-berry',
-    roomId: 'room-closet',
-    xPct: 20,
-    yPct: 85,
-    scale: 1.02,
-  },
-  {
-    instanceId: 'init-closet-rack',
-    itemId: 'cat-vanity-boutique-rack',
-    roomId: 'room-closet',
-    xPct: 53,
-    yPct: 84,
-    scale: 1,
-  },
-  {
-    instanceId: 'init-closet-wardrobe',
-    itemId: 'wardrobe-starry',
-    roomId: 'room-closet',
-    xPct: 83,
-    yPct: 85,
-    scale: 1.04,
-  },
+  { instanceId: 'init-closet-mirror', itemId: 'cat-vanity-heart-wall-mirror', roomId: 'room-closet', xPct: 48, yPct: 42, scale: 1.06 },
+  { instanceId: 'init-closet-rug', itemId: 'rug-galaxy', roomId: 'room-closet', xPct: 50, yPct: 92, scale: 1.16 },
+  { instanceId: 'init-closet-vanity', itemId: 'vanity-berry', roomId: 'room-closet', xPct: 18, yPct: 86, scale: 1.08 },
+  { instanceId: 'init-closet-rack', itemId: 'cat-vanity-boutique-rack', roomId: 'room-closet', xPct: 50, yPct: 85, scale: 1.06 },
+  { instanceId: 'init-closet-wardrobe', itemId: 'wardrobe-starry', roomId: 'room-closet', xPct: 83, yPct: 86, scale: 1.1 },
 
   // 2F Left: 星空学霸书房与荣誉厅
-  {
-    instanceId: 'init-study-win',
-    itemId: 'win-moon',
-    roomId: 'room-study',
-    xPct: 24,
-    yPct: 43,
-    scale: 1.05,
-  },
-  {
-    instanceId: 'init-study-shelf',
-    itemId: 'wall-shelf',
-    roomId: 'room-study',
-    xPct: 54,
-    yPct: 42,
-    scale: 1.02,
-  },
-  {
-    instanceId: 'init-study-desk',
-    itemId: 'desk-oak',
-    roomId: 'room-study',
-    xPct: 24,
-    yPct: 86,
-    scale: 1.04,
-  },
-  {
-    instanceId: 'init-study-orrery',
-    itemId: 'crystal-orrery',
-    roomId: 'room-study',
-    xPct: 56,
-    yPct: 83,
-    scale: 0.98,
-  },
-  {
-    instanceId: 'init-study-cabinet',
-    itemId: 'cabinet-honor-oak',
-    roomId: 'room-study',
-    xPct: 82,
-    yPct: 85,
-    scale: 1.04,
-  },
+  { instanceId: 'init-study-win', itemId: 'win-moon', roomId: 'room-study', xPct: 22, yPct: 42, scale: 1.08 },
+  { instanceId: 'init-study-shelf', itemId: 'wall-shelf', roomId: 'room-study', xPct: 54, yPct: 41, scale: 1.06 },
+  { instanceId: 'init-study-desk', itemId: 'desk-oak', roomId: 'room-study', xPct: 22, yPct: 86, scale: 1.08 },
+  { instanceId: 'init-study-desk2', itemId: 'desk-nebula', roomId: 'room-study', xPct: 54, yPct: 86, scale: 1.04 },
+  { instanceId: 'init-study-cabinet', itemId: 'cabinet-honor-oak', roomId: 'room-study', xPct: 84, yPct: 86, scale: 1.08 },
 
   // 2F Right: 音乐画室与手工角
-  {
-    instanceId: 'init-studio-poster',
-    itemId: 'wall-poster',
-    roomId: 'room-studio',
-    xPct: 48,
-    yPct: 42,
-    scale: 1.02,
-  },
-  {
-    instanceId: 'init-studio-piano',
-    itemId: 'cat-hobby-pastel-piano',
-    roomId: 'room-studio',
-    xPct: 20,
-    yPct: 86,
-    scale: 1.02,
-  },
-  {
-    instanceId: 'init-studio-easel',
-    itemId: 'cat-hobby-artist-easel',
-    roomId: 'room-studio',
-    xPct: 49,
-    yPct: 85,
-    scale: 1.02,
-  },
-  {
-    instanceId: 'init-studio-guitar',
-    itemId: 'guitar-sweetcool',
-    roomId: 'room-studio',
-    xPct: 72,
-    yPct: 83,
-    scale: 0.96,
-  },
-  {
-    instanceId: 'init-studio-gramo',
-    itemId: 'gramophone-retro',
-    roomId: 'room-studio',
-    xPct: 88,
-    yPct: 83,
-    scale: 0.98,
-  },
+  { instanceId: 'init-studio-poster', itemId: 'wall-poster', roomId: 'room-studio', xPct: 46, yPct: 41, scale: 1.08 },
+  { instanceId: 'init-studio-piano', itemId: 'cat-hobby-pastel-piano', roomId: 'room-studio', xPct: 18, yPct: 86, scale: 1.08 },
+  { instanceId: 'init-studio-easel', itemId: 'cat-hobby-artist-easel', roomId: 'room-studio', xPct: 46, yPct: 86, scale: 1.08 },
+  { instanceId: 'init-studio-guitar', itemId: 'guitar-sweetcool', roomId: 'room-studio', xPct: 70, yPct: 84, scale: 1.02 },
+  { instanceId: 'init-studio-gramo', itemId: 'gramophone-retro', roomId: 'room-studio', xPct: 88, yPct: 84, scale: 1.04 },
 
   // 1F Left: 糖果甜品客厅与扭蛋角
-  {
-    instanceId: 'init-living-chandelier',
-    itemId: 'cat-lamp-star-chandelier',
-    roomId: 'room-living',
-    xPct: 48,
-    yPct: 34,
-    scale: 1,
-  },
-  {
-    instanceId: 'init-living-fireplace',
-    itemId: 'fireplace-cozy',
-    roomId: 'room-living',
-    xPct: 16,
-    yPct: 84,
-    scale: 1.04,
-  },
-  {
-    instanceId: 'init-living-dessert',
-    itemId: 'table-dessert',
-    roomId: 'room-living',
-    xPct: 44,
-    yPct: 88,
-    scale: 1.05,
-  },
-  {
-    instanceId: 'init-living-boba',
-    itemId: 'cat-dessert-boba-bar',
-    roomId: 'room-living',
-    xPct: 68,
-    yPct: 85,
-    scale: 1,
-  },
-  {
-    instanceId: 'init-living-gacha',
-    itemId: 'gacha-booth',
-    roomId: 'room-living',
-    xPct: 88,
-    yPct: 86,
-    scale: 1.02,
-  },
+  { instanceId: 'init-living-chandelier', itemId: 'cat-lamp-star-chandelier', roomId: 'room-living', xPct: 48, yPct: 33, scale: 1.06 },
+  { instanceId: 'init-living-fireplace', itemId: 'fireplace-cozy', roomId: 'room-living', xPct: 14, yPct: 85, scale: 1.08 },
+  { instanceId: 'init-living-dessert', itemId: 'table-dessert', roomId: 'room-living', xPct: 42, yPct: 88, scale: 1.08 },
+  { instanceId: 'init-living-pet', itemId: 'pet-cat', roomId: 'room-living', xPct: 58, yPct: 90, scale: 1.04 },
+  { instanceId: 'init-living-boba', itemId: 'cat-dessert-boba-bar', roomId: 'room-living', xPct: 71, yPct: 85, scale: 1.04 },
+  { instanceId: 'init-living-gacha', itemId: 'gacha-booth', roomId: 'room-living', xPct: 89, yPct: 86, scale: 1.06 },
 
   // 1F Right: 萌宠阳光花园露台
-  {
-    instanceId: 'init-garden-swing',
-    itemId: 'swing-star',
-    roomId: 'room-garden',
-    xPct: 18,
-    yPct: 85,
-    scale: 1.04,
-  },
-  {
-    instanceId: 'init-garden-lamp',
-    itemId: 'lamp-planet',
-    roomId: 'room-garden',
-    xPct: 32,
-    yPct: 82,
-    scale: 0.92,
-  },
-  {
-    instanceId: 'init-garden-fountain',
-    itemId: 'cat-garden-sakura-fountain',
-    roomId: 'room-garden',
-    xPct: 49,
-    yPct: 86,
-    scale: 1,
-  },
-  {
-    instanceId: 'init-garden-cattree',
-    itemId: 'cat-tree',
-    roomId: 'room-garden',
-    xPct: 73,
-    yPct: 85,
-    scale: 1.04,
-  },
-  {
-    instanceId: 'init-garden-plant',
-    itemId: 'plant-monstera',
-    roomId: 'room-garden',
-    xPct: 89,
-    yPct: 86,
-    scale: 1.02,
-  },
+  { instanceId: 'init-garden-swing', itemId: 'swing-star', roomId: 'room-garden', xPct: 16, yPct: 86, scale: 1.08 },
+  { instanceId: 'init-garden-pet1', itemId: 'pet-bunny', roomId: 'room-garden', xPct: 33, yPct: 90, scale: 1.04 },
+  { instanceId: 'init-garden-fountain', itemId: 'cat-garden-sakura-fountain', roomId: 'room-garden', xPct: 49, yPct: 86, scale: 1.06 },
+  { instanceId: 'init-garden-pet2', itemId: 'pet-shiba', roomId: 'room-garden', xPct: 62, yPct: 90, scale: 1.04 },
+  { instanceId: 'init-garden-cattree', itemId: 'cat-tree', roomId: 'room-garden', xPct: 76, yPct: 85, scale: 1.08 },
+  { instanceId: 'init-garden-plant', itemId: 'plant-monstera', roomId: 'room-garden', xPct: 90, yPct: 86, scale: 1.06 },
 ];
 
 export function cloneDefaultTownPlacements(): TownPlacement[] {
@@ -1336,7 +1182,7 @@ export function cloneDefaultTownPlacements(): TownPlacement[] {
 }
 
 /**
- * Calibrated base width in 2640x1480 wide-screen world pixels for each furniture/pet item
+ * Calibrated base width in 3000x2020 wide-screen world pixels for each furniture/pet item
  * so beds, desks, lamps, pets, and trophies share cohesive storybook architectural scale.
  */
 export function getTownItemBaseWidthPx(item: CabinItemDef): number {

@@ -907,7 +907,11 @@ export const App: React.FC = () => {
   );
 
   const handleUpdateDollOutfit = useCallback(
-    (dollId: string, outfit: DollOutfitState) => {
+    (
+      dollId: string,
+      outfit: DollOutfitState,
+      options?: { preserveActiveDoll?: boolean }
+    ) => {
       commitState((prev) => {
         const cabin = getSafeStarCabin(prev);
         return {
@@ -915,7 +919,9 @@ export const App: React.FC = () => {
           updatedAt: new Date().toISOString(),
           starCabin: {
             ...cabin,
-            activeDollId: dollId,
+            activeDollId: options?.preserveActiveDoll
+              ? cabin.activeDollId ?? 'berry'
+              : dollId,
             dollOutfits: {
               ...(cabin.dollOutfits ?? {}),
               [dollId]: outfit,
@@ -1696,7 +1702,7 @@ export const App: React.FC = () => {
                 }}
               >
                 <AppIcon name="cabin" size={18} />
-                <span>三层星屋</span>
+                <span>四层星屋</span>
                 {claimableAchievementsCount > 0 && (
                   <span
                     data-testid="nav-stars-ach-badge"

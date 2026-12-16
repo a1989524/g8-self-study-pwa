@@ -14,7 +14,6 @@ import {
   hashParentPin,
   loadState,
   saveState,
-  verifyParentPin,
 } from '../src/core/storage';
 import { QUESTION_BY_ID } from '../src/data/catalog';
 import { ENGLISH_220_WORDS } from '../src/data/english220';
@@ -754,41 +753,15 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
     vi.useRealTimers();
 
-    // Test Forgot-PIN safe reset gate: button disabled until "重置密码" typed, resets PIN to 2026 WITHOUT deleting learning records & writes parentPinResetAt
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-forgot-pin"]')!.click();
-    });
-    const confirmResetBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-confirm-reset-pin"]')!;
-    const confirmResetInput = container.querySelector<HTMLInputElement>('[data-testid="input-reset-pin-confirm"]')!;
-    expect(confirmResetBtn).not.toBeNull();
-    expect(confirmResetInput).not.toBeNull();
-    expect(confirmResetBtn.disabled).toBe(true);
+    // Security hardening: ParentGate MUST NEVER leak default PIN '2026' or expose child-readable '重置密码' reset bypass!
+    const gateModal = container.querySelector('[data-testid="parent-gate-modal"]');
+    expect(gateModal).not.toBeNull();
+    expect(gateModal!.textContent).not.toContain(DEFAULT_PARENT_PIN);
+    expect(gateModal!.textContent).not.toContain('重置密码');
+    expect(gateModal!.querySelector('[data-testid="btn-forgot-pin"]')).toBeNull();
 
-    // Wrong confirmation text keeps button disabled
-    act(() => {
-      setInputValue(confirmResetInput, '重置');
-    });
-    expect(confirmResetBtn.disabled).toBe(true);
-
-    // Exact "重置密码" enables reset button
-    act(() => {
-      setInputValue(confirmResetInput, '重置密码');
-    });
-    expect(confirmResetBtn.disabled).toBe(false);
-    act(() => {
-      confirmResetBtn.click();
-    });
-
-    const afterReset = loadState();
-    expect(verifyParentPin(DEFAULT_PARENT_PIN, afterReset.parentPinHash)).toBe(true);
-    expect(typeof afterReset.parentPinResetAt).toBe('string');
-    expect(afterReset.parentPinResetAt!.length).toBeGreaterThan(10);
-    expect(afterReset.levelProgress?.['bio-sw-k01']?.stars).toBe(3);
-    expect(afterReset.wallet.goldStars).toBe(5);
-    expect(afterReset.wishRequests?.length).toBe(1);
-
-    // Unlock ParentCenter with reset PIN 2026 -> Audit alert banner MUST appear and be dismissible
-    for (const d of ['2', '0', '2', '6']) {
+    // Unlock ParentCenter strictly with parent's custom PIN '8848'
+    for (const d of ['8', '8', '4', '8']) {
       await act(async () => {
         container.querySelector<HTMLButtonElement>(`[data-testid="pin-key-${d}"]`)!.click();
       });
@@ -799,14 +772,9 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       });
     }
     expect(container.querySelector('[data-testid="parent-center"]')).not.toBeNull();
-    const resetAlert = container.querySelector('[data-testid="parent-pin-reset-alert"]');
-    expect(resetAlert).not.toBeNull();
-    expect(resetAlert?.textContent).toContain('被重置为默认码');
-    act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-dismiss-pin-reset-alert"]')!.click();
-    });
-    expect(container.querySelector('[data-testid="parent-pin-reset-alert"]')).toBeNull();
-    expect(loadState().parentPinResetAt).toBeUndefined();
+    expect(loadState().levelProgress?.['bio-sw-k01']?.stars).toBe(3);
+    expect(loadState().wallet.goldStars).toBe(5);
+    expect(loadState().wishRequests?.length).toBe(1);
 
     // Switch to Tab 2 (Wishes & Schedule) -> see pending request -> Approve redemption!
     act(() => {

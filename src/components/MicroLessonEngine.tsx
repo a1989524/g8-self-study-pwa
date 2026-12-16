@@ -1932,20 +1932,30 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
         } else {
           playGentleWrong(soundEnabled);
           setLetterFillErrorSlots(wrongPositions);
-          // Gently clear ONLY the wrong slots so correct slots stay green!
-          const cleanedSlots = { ...nextSlots };
-          const cleanedUsed = { ...nextUsed };
-          for (const wp of wrongPositions) {
-            delete cleanedSlots[wp];
-            delete cleanedUsed[wp];
-          }
           if (letterResetTimerRef.current !== null) {
             window.clearTimeout(letterResetTimerRef.current);
           }
+          const wrongPosSet = new Set(wrongPositions);
           letterResetTimerRef.current = window.setTimeout(() => {
             letterResetTimerRef.current = null;
-            setLetterFillSlots(cleanedSlots);
-            setLetterFillUsedTiles(cleanedUsed);
+            setLetterFillSlots((prev) => {
+              const updated = { ...prev };
+              for (const wp of wrongPosSet) {
+                if (updated[wp] === nextSlots[wp]) {
+                  delete updated[wp];
+                }
+              }
+              return updated;
+            });
+            setLetterFillUsedTiles((prev) => {
+              const updated = { ...prev };
+              for (const wp of wrongPosSet) {
+                if (updated[wp] === nextUsed[wp]) {
+                  delete updated[wp];
+                }
+              }
+              return updated;
+            });
           }, 380);
         }
       }

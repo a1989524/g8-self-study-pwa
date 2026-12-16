@@ -4,6 +4,7 @@ import {
   DEFAULT_STAR_CABIN,
   STARTER_CABIN_ITEM_IDS,
 } from '../data/cabinCatalog';
+import { LEGACY_MASCOT_TO_WARDROBE_MAP } from './dollRig';
 import type {
   AppStateV1,
   BlockSessionResult,
@@ -873,6 +874,12 @@ function getSafeCabin(state: AppStateV1): StarCabinState {
   };
 }
 
+function hasCabinItemOrTwin(ownedItemIds: readonly string[], itemId: string): boolean {
+  if (ownedItemIds.includes(itemId)) return true;
+  const twinDwId = LEGACY_MASCOT_TO_WARDROBE_MAP[itemId];
+  return Boolean(twinDwId && ownedItemIds.includes(twinDwId));
+}
+
 export function buyCabinItem(
   state: AppStateV1,
   itemId: string
@@ -885,7 +892,7 @@ export function buyCabinItem(
     return { ok: false, state, reason: '该物品为专属奖励，不可直接购买。' };
   }
   const cabin = getSafeCabin(state);
-  if (cabin.ownedItemIds.includes(item.id)) {
+  if (hasCabinItemOrTwin(cabin.ownedItemIds, item.id)) {
     return { ok: false, state, reason: '你已经拥有这件物品啦，可以直接装扮！' };
   }
   if (state.wallet.coins < item.priceCoins) {
@@ -979,10 +986,9 @@ export function rollCabinGacha(
   }
 
   const cabin = getSafeCabin(state);
-  const owned = new Set(cabin.ownedItemIds);
   const pool = catalog.filter(
     (item) =>
-      !owned.has(item.id) &&
+      !hasCabinItemOrTwin(cabin.ownedItemIds, item.id) &&
       item.acquireMode !== 'achievement' &&
       item.acquireMode !== 'starter'
   );
@@ -1224,7 +1230,7 @@ export function equipCabinItem(
   if (item.slot !== slot) {
     return { ok: false, state, reason: '该物品与目标装扮槽位不匹配。' };
   }
-  if (!cabin.ownedItemIds.includes(item.id)) {
+  if (!hasCabinItemOrTwin(cabin.ownedItemIds, item.id)) {
     return { ok: false, state, reason: '你还没有解锁这件物品哦。' };
   }
 

@@ -1452,6 +1452,7 @@ export const HorizontalFairytaleMap: React.FC<HorizontalFairytaleMapProps> = ({
                     const bossStars = bossProg?.stars ?? 0;
                     const bossUnlocked = isLevelUnlocked(boss.id, state);
                     const bossRec = boss.id === recommended.id;
+                    const bossMistakes = mistakeSummaryByLevel[boss.id]?.total ?? 0;
 
                     return (
                       <div
@@ -1496,6 +1497,21 @@ export const HorizontalFairytaleMap: React.FC<HorizontalFairytaleMapProps> = ({
                             >
                               <AppIcon name="boss-shield" size={14} />
                               <span>守关 Boss 皇冠城堡</span>
+                              {bossMistakes > 0 && (
+                                <span
+                                  data-testid={`level-mistake-badge-${boss.id}`}
+                                  style={{
+                                    padding: '1px 7px',
+                                    borderRadius: 999,
+                                    background: '#dc2626',
+                                    color: '#ffffff',
+                                    fontSize: '0.78em',
+                                    fontWeight: 900,
+                                  }}
+                                >
+                                  {bossMistakes} 错
+                                </span>
+                              )}
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 3, marginTop: 3 }}>
                               {[1, 2, 3].map((n) => (

@@ -329,8 +329,17 @@ const PauseSlashWidget: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec.rawSentence]);
 
+  const prevValueRef = React.useRef(value);
   useEffect(() => {
-    if (!value) return;
+    const prevVal = prevValueRef.current;
+    prevValueRef.current = value;
+    if (!value) {
+      if (prevVal) {
+        setBreaks([]);
+        setLimitHint(null);
+      }
+      return;
+    }
     const parsed = parsePauseBreaksFromValue(spec.rawSentence, value);
     if (parsed.length > 0 && !arraysEqual(parsed, breaks)) {
       setBreaks(parsed);
@@ -605,8 +614,17 @@ const TranslateBlocksWidget: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec.sourceSentence, spec.slots]);
 
+  const prevValueRef = React.useRef(value);
   useEffect(() => {
-    if (!value) return;
+    const prevVal = prevValueRef.current;
+    prevValueRef.current = value;
+    if (!value) {
+      if (prevVal) {
+        setSlotBankIdx(spec.slots.map(() => null));
+        setActiveSlot(0);
+      }
+      return;
+    }
     const parsed = parseTranslateBlocksFromValue(spec, value);
     if (parsed.some((x) => x !== null) && !nullableArraysEqual(parsed, slotBankIdx)) {
       setSlotBankIdx(parsed);
@@ -914,8 +932,17 @@ const SentenceSurgeryWidget: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec.flawedSentence]);
 
+  const prevValueRef = React.useRef(value);
   useEffect(() => {
-    if (!value) return;
+    const prevVal = prevValueRef.current;
+    prevValueRef.current = value;
+    if (!value) {
+      if (prevVal) {
+        setDiagnosis(null);
+        setFixIndex(null);
+      }
+      return;
+    }
     const parsed = parseSentenceSurgeryFromValue(spec, value);
     if (
       (parsed.diagnosis !== null || parsed.fixIndex !== null) &&
@@ -1185,8 +1212,16 @@ const FormulaSlotsWidget: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec.excerpt]);
 
+  const prevValueRef = React.useRef(value);
   useEffect(() => {
-    if (!value) return;
+    const prevVal = prevValueRef.current;
+    prevValueRef.current = value;
+    if (!value) {
+      if (prevVal) {
+        setPicked([null, null, null]);
+      }
+      return;
+    }
     const parsed = parseFormulaSlotsFromValue(spec, value);
     if (parsed.some((x) => x !== null) && !nullableArraysEqual(parsed, picked)) {
       setPicked(parsed);

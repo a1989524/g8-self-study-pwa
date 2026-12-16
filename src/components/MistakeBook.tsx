@@ -1990,6 +1990,7 @@ export const MistakeBook: React.FC<MistakeBookProps> = ({
         <ParentGate
           storedPinHash={state.parentPinHash}
           soundEnabled={soundEnabled}
+          allowResetPin={false}
           onSuccess={handleMathUnlockSuccess}
           onResetPinToDefault={handleResetPinFallback}
           onClose={() => {

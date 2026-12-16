@@ -99,7 +99,7 @@ export interface MigaTownHouseProps {
 type TownPlayMode = 'play' | 'decorate';
 type SkyMode = 'sunny' | 'sunset' | 'starry';
 type BackpackTab = 'furniture' | 'pet' | 'trophy' | 'dolls';
-type DollActivity = 'idle' | 'sleep' | 'study' | 'eat_drink' | 'swing' | 'pet_play';
+type DollActivity = 'idle' | 'sleep' | 'study' | 'eat_drink' | 'swing' | 'pet_play' | 'dressup';
 
 interface DollStageState {
   dollId: string;
@@ -122,15 +122,19 @@ interface AnchorMatch {
 }
 
 const ROOM_PILL_LABELS: Record<MigaRoomId, string> = {
-  'room-bedroom': '公主主卧',
-  'room-closet': '衣帽间',
-  'room-study': '星空书房',
-  'room-studio': '音乐画室',
-  'room-living': '甜品客厅',
-  'room-garden': '萌宠花园',
+  'room-observatory': '4F 天文台',
+  'room-bakery': '4F 烘焙阁',
+  'room-bedroom': '3F 主卧',
+  'room-closet': '3F 衣帽间',
+  'room-study': '2F 书房',
+  'room-studio': '2F 画室',
+  'room-living': '1F 客厅',
+  'room-garden': '1F 花园',
 };
 
 const ALL_MIGA_ROOM_IDS: readonly MigaRoomId[] = [
+  'room-observatory',
+  'room-bakery',
   'room-bedroom',
   'room-closet',
   'room-study',
@@ -139,7 +143,7 @@ const ALL_MIGA_ROOM_IDS: readonly MigaRoomId[] = [
   'room-garden',
 ];
 
-const AUTO_FILL_MAX_PER_ROOM = 12;
+const AUTO_FILL_MAX_PER_ROOM = 18;
 
 const WALL_CANDIDATE_SLOTS: ReadonlyArray<{ xPct: number; yPct: number }> = [
   { xPct: 14, yPct: 38 },
@@ -179,22 +183,22 @@ const FLOOR_CANDIDATE_SLOTS: ReadonlyArray<{ xPct: number; yPct: number }> = [
 function getPreferredRoomOrder(item: ExpandedCabinItemDef): readonly MigaRoomId[] {
   const cat = item.shopCategoryId;
   if (item.category === 'pet' || cat === 'cat-pet' || cat === 'cat-garden' || item.id === 'swing-star' || item.id === 'cat-tree' || item.id === 'plant-monstera') {
-    return ['room-garden', 'room-living', 'room-bedroom', 'room-studio', 'room-closet', 'room-study'];
+    return ['room-garden', 'room-living', 'room-bakery', 'room-bedroom', 'room-observatory', 'room-studio', 'room-closet', 'room-study'];
   }
   if (cat === 'cat-vanity' || item.interactionKind === 'dressup') {
-    return ['room-closet', 'room-bedroom', 'room-living', 'room-studio', 'room-study', 'room-garden'];
+    return ['room-closet', 'room-bedroom', 'room-observatory', 'room-living', 'room-bakery', 'room-studio', 'room-study', 'room-garden'];
   }
   if (cat === 'cat-bed' || item.slot === 'bed') {
-    return ['room-bedroom', 'room-closet', 'room-living', 'room-garden', 'room-studio', 'room-study'];
+    return ['room-bedroom', 'room-observatory', 'room-closet', 'room-living', 'room-bakery', 'room-garden', 'room-studio', 'room-study'];
   }
   if (cat === 'cat-desk' || item.slot === 'desk' || item.interactionKind === 'study' || item.interactionKind === 'trophy') {
-    return ['room-study', 'room-studio', 'room-bedroom', 'room-living', 'room-closet', 'room-garden'];
+    return ['room-study', 'room-observatory', 'room-studio', 'room-bedroom', 'room-living', 'room-bakery', 'room-closet', 'room-garden'];
   }
   if (cat === 'cat-hobby' || item.interactionKind === 'music') {
-    return ['room-studio', 'room-living', 'room-study', 'room-bedroom', 'room-closet', 'room-garden'];
+    return ['room-studio', 'room-bakery', 'room-living', 'room-study', 'room-observatory', 'room-bedroom', 'room-closet', 'room-garden'];
   }
   if (cat === 'cat-dessert' || cat === 'cat-sofa' || item.id === 'gacha-booth' || item.id === 'fireplace-cozy') {
-    return ['room-living', 'room-garden', 'room-studio', 'room-bedroom', 'room-closet', 'room-study'];
+    return ['room-bakery', 'room-living', 'room-garden', 'room-studio', 'room-bedroom', 'room-observatory', 'room-closet', 'room-study'];
   }
   return ALL_MIGA_ROOM_IDS;
 }
@@ -319,6 +323,8 @@ const DOLL_BOOP_LINES: Record<string, readonly string[]> = {
 
 function isValidMigaRoomId(id: string): id is MigaRoomId {
   return (
+    id === 'room-observatory' ||
+    id === 'room-bakery' ||
     id === 'room-bedroom' ||
     id === 'room-closet' ||
     id === 'room-study' ||
@@ -356,13 +362,14 @@ function findNearestDollAnchor(
       kind !== 'study' &&
       kind !== 'eat_drink' &&
       kind !== 'swing' &&
-      kind !== 'pet_play'
+      kind !== 'pet_play' &&
+      kind !== 'dressup'
     ) {
       continue;
     }
 
     const pos = roomToWorldCoords(p.roomId, p.xPct, p.yPct);
-    const radius = kind === 'sleep' ? 112 : kind === 'pet_play' ? 88 : 102;
+    const radius = kind === 'sleep' ? 116 : kind === 'pet_play' ? 92 : 106;
     const dist = Math.hypot(worldX - pos.worldX, worldY - (pos.worldY - 36));
     if (dist <= radius && dist < bestDist) {
       bestDist = dist;
@@ -373,8 +380,18 @@ function findNearestDollAnchor(
           activity: 'sleep',
           snapWorldX: pos.worldX,
           snapWorldY: pos.worldY - 12,
-          hintLabel: '松手躺入小憩',
+          hintLabel: '松手盖被小憩',
           expression: 'sleep',
+        };
+      } else if (kind === 'dressup') {
+        best = {
+          placement: p,
+          item,
+          activity: 'dressup',
+          snapWorldX: pos.worldX + 24,
+          snapWorldY: pos.worldY + 4,
+          hintLabel: '松手照魔镜换装',
+          expression: 'starry',
         };
       } else if (kind === 'study') {
         best = {
@@ -513,15 +530,15 @@ const CentralSpiralStaircase: React.FC<{ lampOn: boolean; skyMode: SkyMode }> = 
         />
       )}
       <img
-        src="./art/cabin/house-elevator-3floor.webp"
+        src="./art/cabin/house-elevator-4floor.webp"
         alt=""
         className="miga-stair-img"
         draggable={false}
         style={{
           position: 'relative',
           zIndex: 2,
-          width: '234px',
-          height: '1316px',
+          width: '272px',
+          height: '1804px',
           objectFit: 'fill',
           filter: bulbGlow
             ? 'drop-shadow(0 10px 20px rgba(76, 29, 149, 0.22)) brightness(1.03)'
@@ -584,6 +601,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
 
   const [mode, setMode] = useState<TownPlayMode>('play');
   const [skyMode, setSkyMode] = useState<SkyMode>('sunny');
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
   const [backpackOpen, setBackpackOpen] = useState<boolean>(false);
   const [backpackTab, setBackpackTab] = useState<BackpackTab>('furniture');
@@ -608,6 +626,20 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
   const justDraggedTimerRef = useRef<number | null>(null);
   const lastPointerTapAtRef = useRef<{ key: string; at: number } | null>(null);
   const quoteCounterRef = useRef<number>(0);
+
+  // Exit fullscreen cleanly on Escape key ONLY when no upper modal (Shop / Wardrobe / Trophy) is open
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (trophyModalOpen) return;
+        if (typeof document !== 'undefined' && document.querySelector('.modal-backdrop')) return;
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullscreen, trophyModalOpen]);
 
   // Force back to play mode if parent lock engages
   useEffect(() => {
@@ -708,10 +740,19 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
         );
         triggerBounce(anchor.placement.instanceId);
 
-        if (anchor.activity === 'sleep') {
+        if (anchor.activity === 'dressup') {
           showSpeech(
             charName,
-            `钻进「${anchor.item.name}」打个小盹 Zzz……醒来继续精神百倍闯关！`
+            `站到「${anchor.item.name}」前转个圈，快挑一套甜酷新穿搭吧！`
+          );
+          if (unlockInfo.unlocked && onOpenWardrobe) {
+            onSelectDoll?.(dollId);
+            onOpenWardrobe();
+          }
+        } else if (anchor.activity === 'sleep') {
+          showSpeech(
+            charName,
+            `钻进「${anchor.item.name}」盖好小棉被打个小盹 Zzz……醒来继续精神百倍闯关！`
           );
         } else if (anchor.activity === 'study') {
           showSpeech(
@@ -734,7 +775,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
         return;
       }
 
-      // Plain cross-room move onto floor
+      // Plain cross-room move onto floor -> also wake doll if previously persisted asleep
       playDragDrop(soundEnabled);
       setDollsOnStage((prev) =>
         prev.map((d) =>
@@ -751,8 +792,14 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
             : d
         )
       );
+      if (onChangeDollOutfit) {
+        const curOutfit = getDollOutfitForCharacter(cabin.dollOutfits, dollId);
+        if (curOutfit.expression === 'sleep') {
+          onChangeDollOutfit(dollId, { ...curOutfit, expression: 'happy' });
+        }
+      }
       const roomLabel = MIGA_ROOM_BY_ID[commit.roomId].name;
-      showSpeech(charName, `来到了${roomLabel}串门！把我拖到床、书桌或甜品桌试试互动吧。`);
+      showSpeech(charName, `来到了${roomLabel}串门！把我拖到床、书桌、魔镜或甜品桌试试互动吧。`);
     },
     [
       cabin.mascotName,
@@ -786,10 +833,10 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
     }
   }, []);
 
-  // Sync a doll's expression change if parent passes onChangeDollOutfit (keeps prop cleanly wired)
+  // Sync a doll's expression change only for non-transient expressions (never persist temporary bed 'sleep')
   const syncDollExpressionIfNeeded = useCallback(
     (dollId: string, expr: DollExpression) => {
-      if (!onChangeDollOutfit) return;
+      if (!onChangeDollOutfit || expr === 'sleep') return;
       const base = getDollOutfitForCharacter(cabin.dollOutfits, dollId);
       if (base.expression !== expr) {
         onChangeDollOutfit(dollId, { ...base, expression: expr });
@@ -984,6 +1031,17 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
     onDragHoverEnd: handleDragHoverEnd,
   });
 
+  // Re-fit camera cleanly to current focusedRoom whenever fullscreen toggles
+  const prevFullscreenRef = useRef<boolean>(isFullscreen);
+  useEffect(() => {
+    if (prevFullscreenRef.current === isFullscreen) return;
+    prevFullscreenRef.current = isFullscreen;
+    const rafId = window.requestAnimationFrame(() => {
+      focusRoom(focusedRoom);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isFullscreen, focusedRoom, focusRoom]);
+
   // Play tactile lift sound whenever a doll or furniture piece is picked up
   useEffect(() => {
     if (activeDrag?.moved) {
@@ -1095,7 +1153,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
     playPlaceFurniture(soundEnabled);
     commitPlacements(cloneDefaultTownPlacements());
     setSelectedInstanceId(null);
-    showSpeech(cabin.mascotName, '已恢复三层六房推荐温馨布局！');
+    showSpeech(cabin.mascotName, '已恢复四层八房推荐温馨布局！');
   };
 
   const unplacedOwnedItems = useMemo(() => {
@@ -1109,19 +1167,43 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
     );
   }, [ownedSet, placements]);
 
+  const hasEmpty4FRooms = useMemo(
+    () =>
+      placements.length > 0 &&
+      !placements.some(
+        (p) => p.roomId === 'room-observatory' || p.roomId === 'room-bakery'
+      ),
+    [placements]
+  );
+
+  const handlePopulate4FNewRooms = () => {
+    if (!unlockInfo.unlocked) return;
+    const defaults4F = cloneDefaultTownPlacements().filter(
+      (p) => p.roomId === 'room-observatory' || p.roomId === 'room-bakery'
+    );
+    const existingIds = new Set(placements.map((p) => p.instanceId));
+    const toAdd = defaults4F.filter((p) => !existingIds.has(p.instanceId));
+    if (toAdd.length === 0) return;
+    playPlaceFurniture(soundEnabled);
+    commitPlacements([...placements, ...toAdd]);
+    showSpeech(cabin.mascotName, '已为 4F 星空阁楼天文台与梦幻烘焙游乐阁布置好全套温馨软装（原有 1–3F 布局完好保留）！');
+  };
+
   const handleAutoFillOwnedItems = () => {
     if (!unlockInfo.unlocked) return;
     if (unplacedOwnedItems.length === 0) {
       playTap(soundEnabled);
       showSpeech(
         cabin.mascotName,
-        '所有已购家具和萌宠都已经在 6 间大屋里摆好啦，去好物商店或星光扭蛋机逛逛吧！'
+        '所有已购家具和萌宠都已经在 8 间大屋里摆好啦，去好物商店或星光扭蛋机逛逛吧！'
       );
       return;
     }
 
     const working: TownPlacement[] = placements.map((p) => ({ ...p }));
     const countByRoom: Record<MigaRoomId, number> = {
+      'room-observatory': 0,
+      'room-bakery': 0,
       'room-bedroom': 0,
       'room-closet': 0,
       'room-study': 0,
@@ -1159,7 +1241,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
       }
 
       if (!targetRoom) {
-        // All 6 rooms reached AUTO_FILL_MAX_PER_ROOM (72 items total) -> stop cleanly
+        // All 8 rooms reached AUTO_FILL_MAX_PER_ROOM (144 items total) -> stop cleanly
         break;
       }
 
@@ -1183,7 +1265,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
       playTap(soundEnabled);
       showSpeech(
         cabin.mascotName,
-        '6 间大屋已经摆得满满当当啦（每房 12 件），可以收回几件或手动从家具背包摆放！'
+        '8 间大屋已经摆得满满当当啦（每房 18 件），可以收回几件或手动从家具背包摆放！'
       );
       return;
     }
@@ -1195,8 +1277,8 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
     showSpeech(
       cabin.mascotName,
       remaining > 0
-        ? `已一键摆进 ${addedCount} 件已购好物（6 间大屋已铺满），其余 ${remaining} 件仍保存在背包里随时替换！`
-        : `已将 ${addedCount} 件已购好物自动分散摆进 6 间大屋啦，还可以自由拖动微调位置哦！`
+        ? `已一键摆进 ${addedCount} 件已购好物（8 间大屋已铺满），其余 ${remaining} 件仍保存在背包里随时替换！`
+        : `已将 ${addedCount} 件已购好物自动分散摆进 8 间大屋啦，还可以自由拖动微调位置哦！`
     );
   };
 
@@ -1349,23 +1431,37 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
     }
   };
 
-  return (
+    return (
     <section
-      className="card miga-house-card"
+      className={`card miga-house-card ${isFullscreen ? 'is-fullscreen' : ''}`}
       data-testid="miga-town-house"
-      aria-label="三层六房全景星屋"
+      aria-label="四层八房全景星屋"
     >
       <style>{`
         .miga-house-card {
           position: relative;
-          padding: 14px;
+          padding: 12px;
           border-radius: 22px;
           background: linear-gradient(160deg, #FFFDF9 0%, #FAF5FF 55%, #FDF2F8 100%);
           border: 1.5px solid #E9D5FF;
           display: flex;
           flex-direction: column;
-          gap: 10px;
+          gap: 8px;
           overflow: hidden;
+        }
+        .miga-house-card.is-fullscreen {
+          position: fixed;
+          inset: 0;
+          z-index: 85;
+          border-radius: 0;
+          border: none;
+          padding: 10px 12px;
+          background: #F6F0FF;
+        }
+        .miga-house-card.is-fullscreen .miga-viewport {
+          flex: 1 1 auto;
+          height: auto;
+          min-height: 0;
         }
         .miga-hud-top {
           display: flex;
@@ -1536,7 +1632,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
         .miga-viewport {
           position: relative;
           width: 100%;
-          height: clamp(420px, 64vh, 680px);
+          height: clamp(500px, 74vh, 840px);
           border-radius: 20px;
           overflow: hidden;
           touch-action: none;
@@ -1562,22 +1658,37 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
         .miga-mansion-shell {
           position: absolute;
           left: 24px;
-          top: 124px;
-          width: 2592px;
-          height: 1352px;
-          border-radius: 18px;
-          background: linear-gradient(180deg, #F6EEFF 0%, #EFE4FA 50%, #F4E9F6 100%);
-          border: 4px solid #7C5AA8;
-          box-shadow: 0 22px 54px rgba(46, 16, 101, 0.22);
+          top: 126px;
+          width: 2952px;
+          height: 1850px;
+          border-radius: 20px 20px 10px 10px;
+          background: linear-gradient(180deg, #FFF8F0 0%, #F7EEFF 50%, #F4E9F6 100%);
+          border: 5px solid #D8B4FE;
+          box-shadow: 0 26px 60px rgba(46, 16, 101, 0.22);
           pointer-events: none;
           z-index: 1;
+        }
+        .miga-garden-base {
+          position: absolute;
+          left: 0;
+          top: 1962px;
+          width: 3000px;
+          height: 58px;
+          border-radius: 0 0 24px 24px;
+          background:
+            radial-gradient(circle at 120px 26px, #FEF3C7 0 12px, transparent 13px),
+            radial-gradient(circle at 2860px 28px, #FBCFE8 0 12px, transparent 13px),
+            linear-gradient(180deg, #A7F3D0 0%, #6EE7B7 45%, #34D399 100%);
+          border-top: 5px solid #FDE68A;
+          pointer-events: none;
+          z-index: 6;
         }
         .miga-roof-crown {
           position: absolute;
           top: 0;
           left: 16px;
-          width: 2608px;
-          height: 142px;
+          width: 2968px;
+          height: 146px;
           pointer-events: none;
           z-index: 14;
         }
@@ -1585,27 +1696,27 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
           position: absolute;
           left: 8px;
           top: 66px;
-          width: 2592px;
-          height: 70px;
-          border-radius: 26px 26px 8px 8px;
+          width: 2952px;
+          height: 74px;
+          border-radius: 34px 34px 10px 10px;
           background:
             repeating-linear-gradient(
               90deg,
-              rgba(255, 255, 255, 0.16) 0 42px,
-              rgba(139, 92, 246, 0.14) 42px 84px
+              rgba(255, 255, 255, 0.2) 0 48px,
+              rgba(168, 85, 247, 0.12) 48px 96px
             ),
-            linear-gradient(180deg, #BFA2DF 0%, #A98BCE 58%, #9878BE 100%);
+            linear-gradient(180deg, #C4B5FD 0%, #A78BFA 58%, #9333EA 100%);
           border: 3px solid #7C5AA8;
-          border-bottom: 6px solid #F5E2B8;
+          border-bottom: 7px solid #FEF08A;
           box-shadow:
-            inset 0 4px 10px rgba(255, 255, 255, 0.45),
-            0 6px 16px rgba(76, 29, 149, 0.2);
+            inset 0 4px 12px rgba(255, 255, 255, 0.5),
+            0 8px 18px rgba(76, 29, 149, 0.2);
         }
         .miga-roof-attic-img {
           position: absolute;
           left: 50%;
           top: 0;
-          height: 142px;
+          height: 146px;
           width: auto;
           transform: translateX(-50%);
           filter: drop-shadow(0 6px 12px rgba(60, 32, 102, 0.26));
@@ -1613,10 +1724,10 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
         }
         .miga-room-box {
           position: absolute;
-          border-radius: 10px;
+          border-radius: 12px;
           overflow: hidden;
-          border: 2.5px solid rgba(124, 90, 168, 0.62);
-          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+          border: 2px solid rgba(167, 139, 250, 0.45);
+          box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.85);
           pointer-events: none;
           z-index: 2;
         }
@@ -1647,24 +1758,24 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
         .miga-floor-slab {
           position: absolute;
           height: 20px;
-          border-radius: 5px;
-          background: linear-gradient(180deg, #F5E2B8 0%, #DFC8F0 46%, #B494D6 100%);
-          border-top: 2px solid #FFF7D6;
-          border-bottom: 2px solid #8A6BB5;
+          border-radius: 6px;
+          background: linear-gradient(180deg, #FEF3C7 0%, #E9D5FF 48%, #C4B5FD 100%);
+          border-top: 2px solid #FFFDF9;
+          border-bottom: 2px solid #A78BFA;
           z-index: 5;
           pointer-events: none;
         }
         .miga-stair-atrium {
           position: absolute;
-          left: 1200px;
-          top: 136px;
-          width: 240px;
-          height: 1330px;
+          left: 1360px;
+          top: 140px;
+          width: 280px;
+          height: 1820px;
           z-index: 12;
           pointer-events: none;
-          border-left: 3px solid #A788CE;
-          border-right: 3px solid #A788CE;
-          box-shadow: 0 0 24px rgba(139, 92, 246, 0.16);
+          border-left: 3px solid #C4B5FD;
+          border-right: 3px solid #C4B5FD;
+          box-shadow: 0 0 26px rgba(139, 92, 246, 0.16);
         }
         .miga-night-veil {
           position: absolute;
@@ -1683,6 +1794,20 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
           cursor: pointer;
           touch-action: none;
           user-select: none;
+          z-index: 20;
+        }
+        .miga-bed-quilt-fg {
+          position: absolute;
+          left: 50%;
+          bottom: 4px;
+          width: 96%;
+          height: 46%;
+          transform: translateX(-50%);
+          border-radius: 18px 18px 14px 14px;
+          background: linear-gradient(135deg, #FBCFE8 0%, #DDD6FE 55%, #C4B5FD 100%);
+          border: 2.5px solid #FFFDF9;
+          box-shadow: 0 4px 12px rgba(76, 29, 149, 0.24);
+          pointer-events: none;
         }
         .miga-entity.can-drag {
           cursor: grab;
@@ -1747,7 +1872,13 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
           20% { opacity: 1; }
           100% { transform: translate(-50%, -38px) scale(1.1); opacity: 0; }
         }
-        @keyframes migaBouncePop {
+        @keyframes migaBouncePopA {
+          0% { transform: scale(1); }
+          35% { transform: scale(1.08, 0.94); }
+          70% { transform: scale(0.97, 1.04); }
+          100% { transform: scale(1); }
+        }
+        @keyframes migaBouncePopB {
           0% { transform: scale(1); }
           35% { transform: scale(1.08, 0.94); }
           70% { transform: scale(0.97, 1.04); }
@@ -1757,8 +1888,11 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
           0%, 100% { transform: rotate(-4deg); }
           50% { transform: rotate(4deg); }
         }
-        .miga-bounce-pop {
-          animation: migaBouncePop 380ms ease-out;
+        .miga-bounce-pop-a {
+          animation: migaBouncePopA 380ms ease-out;
+        }
+        .miga-bounce-pop-b {
+          animation: migaBouncePopB 380ms ease-out;
         }
         .miga-doll-swinging {
           transform-origin: 50% 10%;
@@ -1996,7 +2130,8 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
         }
         @media (prefers-reduced-motion: reduce) {
           .miga-float-notes,
-          .miga-bounce-pop,
+          .miga-bounce-pop-a,
+          .miga-bounce-pop-b,
           .miga-doll-swinging {
             animation: none !important;
           }
@@ -2195,6 +2330,20 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
           <button
             type="button"
             className="miga-cta-btn sky"
+            data-testid="btn-toggle-fullscreen"
+            aria-pressed={isFullscreen}
+            onClick={() => {
+              playTap(soundEnabled);
+              setIsFullscreen((v) => !v);
+            }}
+          >
+            <Maximize2 size={15} />
+            <span>{isFullscreen ? '退出全屏' : '全屏大屋'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="miga-cta-btn sky"
             data-testid="btn-toggle-backpack"
             onClick={() => {
               playTap(soundEnabled);
@@ -2210,6 +2359,18 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
 
       {/* Mode Hint & Decorate Quick-Fill Toolbar */}
       <div className="miga-mode-hint-row">
+        {hasEmpty4FRooms && unlockInfo.unlocked && (
+          <button
+            type="button"
+            className="miga-cta-btn autofill"
+            style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.78rem' }}
+            data-testid="btn-populate-4f-rooms"
+            onClick={handlePopulate4FNewRooms}
+          >
+            <Sparkles size={14} />
+            <span>一键布置 4F 新房（保留 1–3F）</span>
+          </button>
+        )}
         {mode === 'decorate' && unlockInfo.unlocked && (
           <button
             type="button"
@@ -2227,8 +2388,8 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
         )}
         <div className="miga-mode-hint-chip" data-testid="miga-mode-hint-chip">
           {mode === 'decorate'
-            ? '装修模式：拖拽家具跨 6 房摆放 · 点击弹出调整环'
-            : '互动模式：单指漫游 · 双指缩放 · 拖角色到床/书桌/甜品桌'}
+            ? '装修模式：拖拽家具跨 8 房摆放 · 点击弹出调整环'
+            : '互动模式：单指漫游 · 双指缩放 · 拖角色到床/书桌/魔镜/甜品桌'}
         </div>
       </div>
 
@@ -2354,29 +2515,18 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
             );
           })}
 
-          {/* Split Between-Floor Moldings (Left & Right Wings ONLY; z-index 5 < elevator z-index 12) */}
-          <div
-            className="miga-floor-slab"
-            style={{ left: '34px', top: '566px', width: '1170px' }}
-            aria-hidden="true"
-          />
-          <div
-            className="miga-floor-slab"
-            style={{ left: '1436px', top: '566px', width: '1170px' }}
-            aria-hidden="true"
-          />
-          <div
-            className="miga-floor-slab"
-            style={{ left: '34px', top: '1016px', width: '1170px' }}
-            aria-hidden="true"
-          />
-          <div
-            className="miga-floor-slab"
-            style={{ left: '1436px', top: '1016px', width: '1170px' }}
-            aria-hidden="true"
-          />
+          {/* Split Between-Floor Moldings across 4 Floors (z-index 5 < elevator z-index 12) */}
+          <div className="miga-floor-slab" style={{ left: '34px', top: '580px', width: '1328px' }} aria-hidden="true" />
+          <div className="miga-floor-slab" style={{ left: '1638px', top: '580px', width: '1328px' }} aria-hidden="true" />
+          <div className="miga-floor-slab" style={{ left: '34px', top: '1040px', width: '1328px' }} aria-hidden="true" />
+          <div className="miga-floor-slab" style={{ left: '1638px', top: '1040px', width: '1328px' }} aria-hidden="true" />
+          <div className="miga-floor-slab" style={{ left: '34px', top: '1500px', width: '1328px' }} aria-hidden="true" />
+          <div className="miga-floor-slab" style={{ left: '1638px', top: '1500px', width: '1328px' }} aria-hidden="true" />
 
-          {/* Continuous 3-Floor Central Star-Moon Glass Elevator Atrium (z-index 12) */}
+          {/* Storybook Garden Lawn Foundation Base */}
+          <div className="miga-garden-base" aria-hidden="true" />
+
+          {/* Continuous 4-Floor Central Star-Moon Glass Elevator Atrium (z-index 12) */}
           <div className="miga-stair-atrium" aria-hidden="true">
             <CentralSpiralStaircase lampOn={cabin.lampOn} skyMode={skyMode} />
           </div>
@@ -2393,7 +2543,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
             const baseWidth = getTownItemBaseWidthPx(item);
             const scale = placement.scale ?? 1;
             const widthPx = Math.round(baseWidth * scale);
-            const zIndex = getPlacementZIndex(placement, item);
+            const baseZIndex = getPlacementZIndex(placement, item);
             const isSelected =
               mode === 'decorate' && selectedInstanceId === placement.instanceId;
             const isDraggingThis =
@@ -2403,6 +2553,7 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
               hoveredAnchor?.placement.instanceId === placement.instanceId;
             const isLampGlow =
               item.interactionKind === 'lamp' && cabin.lampOn;
+            const zIndex = isLampGlow ? Math.max(baseZIndex, 268) : baseZIndex;
             const isMusicPlaying = Boolean(playingMusicIds[placement.instanceId]);
             const bounceKey = bouncingIds[placement.instanceId] ?? 0;
 
@@ -2446,8 +2597,13 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
                   </span>
                 )}
                 <span
-                  key={bounceKey}
-                  className={`miga-entity-inner ${bounceKey > 0 ? 'miga-bounce-pop' : ''}`}
+                  className={`miga-entity-inner ${
+                    bounceKey > 0
+                      ? bounceKey % 2 === 1
+                        ? 'miga-bounce-pop-a'
+                        : 'miga-bounce-pop-b'
+                      : ''
+                  }`}
                   style={{
                     transform: placement.flipped ? 'scaleX(-1)' : undefined,
                   }}
@@ -2574,6 +2730,13 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
                     animateIdle={!isDraggingThis}
                     showShadow={!isSleeping}
                   />
+                  {isSleeping && (
+                    <span
+                      className="miga-bed-quilt-fg"
+                      data-testid={`doll-quilt-fg-${doll.dollId}`}
+                      aria-hidden="true"
+                    />
+                  )}
                 </span>
                 <span className="miga-doll-nametag">{charDef.name}</span>
               </button>
@@ -2635,12 +2798,12 @@ export const MigaTownHouse: React.FC<MigaTownHouseProps> = ({
               </div>
             )}
 
-          {/* Soft Night Ambience Veil when Lamps Off or Starry Sky */}
+          {/* Soft Night Ambience Veil when Lamps Off or Starry Sky (lit lamps sit above at z-index 268) */}
           {(!cabin.lampOn || skyMode === 'starry') && (
             <div
               className="miga-night-veil"
               style={{
-                opacity: !cabin.lampOn && skyMode === 'starry' ? 0.9 : 0.45,
+                opacity: !cabin.lampOn && skyMode === 'starry' ? 0.42 : 0.24,
               }}
               aria-hidden="true"
             />

@@ -72,7 +72,11 @@ export interface StarHouseProps {
   onToggleCabinLamp: () => void;
   notice?: string | null;
   onUpdateTownPlacements?: (placements: TownPlacement[]) => void;
-  onUpdateDollOutfit?: (dollId: string, outfit: DollOutfitState) => void;
+  onUpdateDollOutfit?: (
+    dollId: string,
+    outfit: DollOutfitState,
+    options?: { preserveActiveDoll?: boolean }
+  ) => void;
   onBuyWardrobeItem?: (
     itemId: string,
     priceCoins: number
@@ -174,6 +178,10 @@ function pickDefaultRoomForItem(itemId: string): MigaRoomId {
   }
   if (item.interactionKind === 'music' || item.shopCategoryId === 'cat-hobby') {
     return 'room-studio';
+  }
+  if (item.shopCategoryId === 'cat-dessert') return 'room-bakery';
+  if (item.id === 'crystal-orrery' || item.id === 'bed-star' || item.id === 'lamp-planet') {
+    return 'room-observatory';
   }
   if (item.slot === 'bed' || item.shopCategoryId === 'cat-bed') return 'room-bedroom';
   if (
@@ -313,22 +321,45 @@ export const StarHouse: React.FC<StarHouseProps> = ({
     [onBuyWardrobeItem, onUnlockDollCharacter]
   );
 
+  const handleSelectActiveDoll = useCallback(
+    (dollId: string) => {
+      if (!DOLL_CHARACTER_BY_ID[dollId]) return;
+      setLocalActiveDollId(dollId);
+      // Persist activeDollId into AppStateV1 via onUpdateDollOutfit so page reload keeps chosen doll
+      if (onUpdateDollOutfit) {
+        const current = getDollOutfitForCharacter(effectiveState.starCabin?.dollOutfits, dollId);
+        onUpdateDollOutfit(dollId, current);
+      }
+    },
+    [effectiveState.starCabin?.dollOutfits, onUpdateDollOutfit]
+  );
+
   const handleEquipWardrobeFromShop = useCallback(
     (slot: DollLayerSlot, itemId: string): { ok: boolean; reason?: string } => {
       const targetDollId = DOLL_CHARACTER_BY_ID[localActiveDollId]
         ? localActiveDollId
         : 'berry';
       const charDef = DOLL_CHARACTER_BY_ID[targetDollId]!;
-      const equipDollId = charDef.supportedSlots.includes(slot) ? targetDollId : 'berry';
+      if (!charDef.supportedSlots.includes(slot)) {
+        // Equip onto berry without hijacking the user's currently selected mascot, and explain clearly
+        const berryOutfit = getDollOutfitForCharacter(effectiveState.starCabin?.dollOutfits, 'berry');
+        const nextBerry = equipDollLayer(berryOutfit, itemId, slot);
+        setLocalDollOutfits((prev) => ({ ...prev, berry: nextBerry }));
+        onUpdateDollOutfit?.('berry', nextBerry, { preserveActiveDoll: true });
+        return {
+          ok: true,
+          reason: `已为「紫莓酱」穿戴该单品（${charDef.name}暂不支持此部位服饰）`,
+        };
+      }
       const current = getDollOutfitForCharacter(
         effectiveState.starCabin?.dollOutfits,
-        equipDollId
+        targetDollId
       );
       const next = equipDollLayer(current, itemId, slot);
-      handleUpdateDollOutfit(equipDollId, next);
+      handleUpdateDollOutfit(targetDollId, next);
       return { ok: true };
     },
-    [effectiveState.starCabin?.dollOutfits, handleUpdateDollOutfit, localActiveDollId]
+    [effectiveState.starCabin?.dollOutfits, handleUpdateDollOutfit, localActiveDollId, onUpdateDollOutfit]
   );
 
   const handleEquipCabinItemSynced = useCallback(
@@ -831,45 +862,78 @@ export const StarHouse: React.FC<StarHouseProps> = ({
       `}</style>
 
       {/* Compact Wallet & Exploration Overview */}
-      <section className="card star-hero-card">
-        <div className="star-hero-top">
-          <div>
-            <div className="star-eyebrow">
-              <AppIcon name="cabin" size={18} />
-              <span>我的探险星屋</span>
-            </div>
-            <h2 className="star-hero-title">
-              已攻克 {standardStats.standardCleared} / {standardStats.totalStandard} 个微关
-            </h2>
-            <p className="star-hero-sub">
-              历史累计赚取 {state.wallet.lifetimeCoins} 能量币 · {state.wallet.lifetimeStars} 颗真懂金星 · 连续打卡 {fullStreakDays} 天
-            </p>
+      {/* Compact Hero Strip on House Tab (frees ~190px for 4-Floor 8-Room Mansion!) / Full Card on Achievements & Wishes */}
+      {activeSubTab === 'house' ? (
+        <div
+          className="card"
+          style={{
+            padding: '10px 16px',
+            borderRadius: 16,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            background: 'linear-gradient(135deg, #fffdf8 0%, #f5f3ff 65%, #fdf2f8 100%)',
+            border: '1.5px solid #e9d5ff',
+          }}
+        >
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <AppIcon name="cabin" size={20} />
+            <strong style={{ fontSize: '0.96em', color: '#1e1b2e' }}>四层八房探险大洋房</strong>
+            <span style={{ fontSize: '0.82em', color: '#64748b', fontWeight: 700 }}>
+              已攻克 {standardStats.standardCleared} / {standardStats.totalStandard} 个微关 · 连续 {fullStreakDays} 天
+            </span>
           </div>
-          <div className="star-wallet-pills">
-            <div className="star-wallet-chip coins">
-              <span className="star-wallet-num">
-                <AppIcon name="coin" size={20} />
-                <span>{state.wallet.coins}</span>
-              </span>
-              <span className="star-wallet-lbl">当前能量币</span>
-            </div>
-            <div className="star-wallet-chip stars">
-              <span className="star-wallet-num">
-                <AppIcon name="star" size={20} />
-                <span>{state.wallet.goldStars}</span>
-              </span>
-              <span className="star-wallet-lbl">当前真懂金星</span>
-            </div>
-            <div className="star-wallet-chip gacha">
-              <span className="star-wallet-num">
-                <AppIcon name="gacha" size={20} />
-                <span>{gachaTokens}</span>
-              </span>
-              <span className="star-wallet-lbl">当前扭蛋币</span>
-            </div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="wallet-chip coins"><AppIcon name="coin" size={16} /> {state.wallet.coins} 币</span>
+            <span className="wallet-chip stars"><AppIcon name="star" size={16} /> {state.wallet.goldStars} 星</span>
+            <span className="wallet-chip" style={{ background: '#f0fdfa', borderColor: '#99f6e4', color: '#0f766e' }}>
+              <AppIcon name="gacha" size={16} /> {gachaTokens} 蛋
+            </span>
           </div>
         </div>
-      </section>
+      ) : (
+        <section className="card star-hero-card">
+          <div className="star-hero-top">
+            <div>
+              <div className="star-eyebrow">
+                <AppIcon name="cabin" size={18} />
+                <span>我的探险星屋</span>
+              </div>
+              <h2 className="star-hero-title">
+                已攻克 {standardStats.standardCleared} / {standardStats.totalStandard} 个微关
+              </h2>
+              <p className="star-hero-sub">
+                历史累计赚取 {state.wallet.lifetimeCoins} 能量币 · {state.wallet.lifetimeStars} 颗真懂金星 · 连续打卡 {fullStreakDays} 天
+              </p>
+            </div>
+            <div className="star-wallet-pills">
+              <div className="star-wallet-chip coins">
+                <span className="star-wallet-num">
+                  <AppIcon name="coin" size={20} />
+                  <span>{state.wallet.coins}</span>
+                </span>
+                <span className="star-wallet-lbl">当前能量币</span>
+              </div>
+              <div className="star-wallet-chip stars">
+                <span className="star-wallet-num">
+                  <AppIcon name="star" size={20} />
+                  <span>{state.wallet.goldStars}</span>
+                </span>
+                <span className="star-wallet-lbl">当前真懂金星</span>
+              </div>
+              <div className="star-wallet-chip gacha">
+                <span className="star-wallet-num">
+                  <AppIcon name="gacha" size={20} />
+                  <span>{gachaTokens}</span>
+                </span>
+                <span className="star-wallet-lbl">当前扭蛋币</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Clean 3-Subtab Navigation Bar (eliminates long waterfall scroll bloat) */}
       <nav
@@ -891,7 +955,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
           }}
         >
           <Home size={16} />
-          <span>三层星屋</span>
+          <span>四层星屋</span>
         </button>
 
         <button
@@ -1000,7 +1064,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
             dateKey={dateKey}
             onUpdatePlacements={onUpdateTownPlacements}
             onEquipCabinItem={handleEquipCabinItemSynced}
-            onSelectDoll={(dollId) => setLocalActiveDollId(dollId)}
+            onSelectDoll={handleSelectActiveDoll}
             onChangeDollOutfit={handleUpdateDollOutfit}
             onToggleCabinLamp={onToggleCabinLamp}
             onOpenShop={(tab) => setShopModalTab(tab)}
@@ -1594,7 +1658,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
           activeDollId={localActiveDollId}
           dollOutfits={effectiveState.starCabin?.dollOutfits}
           soundEnabled={soundEnabled}
-          onSelectDoll={(dollId) => setLocalActiveDollId(dollId)}
+          onSelectDoll={handleSelectActiveDoll}
           onChangeOutfit={handleUpdateDollOutfit}
           onBuyWardrobeItem={
             onBuyWardrobeItem || onUnlockDollCharacter

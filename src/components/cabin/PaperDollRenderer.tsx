@@ -1104,10 +1104,10 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
     shoesId
   );
 
-  // Berry's 3D sprite already has her signature pink star cheek bandage painted on her face,
-  // so avoid covering her eyes with glasses when only her default star bandage is equipped.
-  const isNativeBerryStarBandage =
-    safeDollId === 'berry' && eyewearId === 'dw-eye-star-bandage';
+  // Render a dedicated glossy 3D star cheek bandage whenever star-bandage eyewear is equipped (on ANY doll)
+  const isStarBandageEyewear =
+    eyewearId === 'dw-eye-star-bandage' ||
+    (eyewearId ? DOLL_WARDROBE_BY_ID[eyewearId]?.styleVariant === 'star_bandage' : false);
 
   const activeLayerList = [
     auraId,
@@ -1210,15 +1210,35 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
             renderAcc3dImage('back_wing', backWingId, backWingKey, anchor.backWing[backWingKey], uid)}
         </g>
 
-        {/* Layer 3: Hair Back semantic layer (integrated cleanly into 3D clay figurine) */}
+        {/* Layer 3: Hair Back ribbon / celestial tie accents behind 3D clay body */}
         <g data-render-layer="3">
-          {hairBackId && (
-            <g
-              data-layer="hair_back"
-              data-item-id={hairBackId}
-              data-hood-tucked={isHoodActive ? 'true' : 'false'}
-            />
-          )}
+          {hairBackId && (() => {
+            const pal = getItemPalette(hairBackId);
+            const ry = anchor.headTopY + 122;
+            return (
+              <g
+                data-layer="hair_back"
+                data-item-id={hairBackId}
+                data-hood-tucked={isHoodActive ? 'true' : 'false'}
+                opacity={isHoodActive ? 0.5 : 0.92}
+              >
+                <path
+                  d={`M 142 ${ry} C 110 ${ry - 18}, 100 ${ry + 18}, 126 ${ry + 44} C 138 ${ry + 30}, 144 ${ry + 16}, 148 ${ry + 4} Z`}
+                  fill={pal.c1}
+                  stroke={pal.c2}
+                  strokeWidth="3"
+                />
+                <path
+                  d={`M 370 ${ry} C 402 ${ry - 18}, 412 ${ry + 18}, 386 ${ry + 44} C 374 ${ry + 30}, 368 ${ry + 16}, 364 ${ry + 4} Z`}
+                  fill={pal.c1}
+                  stroke={pal.c2}
+                  strokeWidth="3"
+                />
+                <circle cx="134" cy={ry + 6} r="7" fill={pal.c3} opacity="0.9" />
+                <circle cx="378" cy={ry + 6} r="7" fill={pal.c3} opacity="0.9" />
+              </g>
+            );
+          })()}
         </g>
 
         {/* Layer 4: Permanent 3D Clay Figurine Base (1:1 aligned to 512x512 coordinate space) */}
@@ -1241,23 +1261,75 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
           {renderClayExpressionFx(effectiveExpression, anchor, uid)}
         </g>
 
-        {/* Layer 6: Shoes semantic layer */}
+        {/* Layer 6: Shoes 3D glossy ankle bow & charm accents */}
         <g data-render-layer="6">
-          {shoesId && <g data-layer="shoes" data-item-id={shoesId} />}
+          {shoesId && (() => {
+            const pal = getItemPalette(shoesId);
+            const sy = anchor.shadowCy - 24;
+            return (
+              <g data-layer="shoes" data-item-id={shoesId} filter={`url(#${uid}-soft-shadow)`}>
+                <ellipse cx="222" cy={sy} rx="14" ry="8" fill={pal.c1} stroke="#FFFDF9" strokeWidth="2.2" />
+                <circle cx="222" cy={sy} r="4.2" fill={pal.c3} />
+                <ellipse cx="290" cy={sy} rx="14" ry="8" fill={pal.c1} stroke="#FFFDF9" strokeWidth="2.2" />
+                <circle cx="290" cy={sy} r="4.2" fill={pal.c3} />
+              </g>
+            );
+          })()}
         </g>
 
-        {/* Layer 7: Bottom semantic layer */}
+        {/* Layer 7: Bottom waist ribbon & skirt hem charm accent */}
         <g data-render-layer="7">
-          {effectiveBottomId && <g data-layer="bottom" data-item-id={effectiveBottomId} />}
+          {effectiveBottomId && (() => {
+            const pal = getItemPalette(effectiveBottomId);
+            const by = anchor.neckY + 98;
+            return (
+              <g data-layer="bottom" data-item-id={effectiveBottomId} filter={`url(#${uid}-soft-shadow)`}>
+                <rect x="206" y={by - 7} width="100" height="14" rx="7" fill={pal.c1} stroke="#FFFDF9" strokeWidth="2.2" opacity="0.92" />
+                <path
+                  d={`M 256 ${by - 9} L 260 ${by - 2} L 267 ${by} L 260 ${by + 3} L 256 ${by + 10} L 252 ${by + 3} L 245 ${by} L 252 ${by - 2} Z`}
+                  fill={pal.c3}
+                  stroke="#FFFDF9"
+                  strokeWidth="1.4"
+                />
+              </g>
+            );
+          })()}
         </g>
 
-        {/* Layer 8: Top or Dress semantic layer */}
+        {/* Layer 8: Dress / Top chest brooch & shimmer medallion */}
         <g data-render-layer="8">
-          {dressId ? (
-            <g data-layer="dress" data-item-id={dressId} />
-          ) : topId ? (
-            <g data-layer="top" data-item-id={topId} />
-          ) : null}
+          {(dressId || topId) && (() => {
+            const activeGarmentId = (dressId ?? topId)!;
+            const pal = getItemPalette(activeGarmentId);
+            const cy = anchor.neckY + 56;
+            return (
+              <g
+                data-layer={dressId ? 'dress' : 'top'}
+                data-item-id={activeGarmentId}
+                filter={`url(#${uid}-soft-shadow)`}
+              >
+                <path
+                  d={`M 232 ${cy} Q 244 ${cy - 12} 256 ${cy} Q 268 ${cy - 12} 280 ${cy} Q 268 ${cy + 12} 256 ${cy + 2} Q 244 ${cy + 12} 232 ${cy} Z`}
+                  fill={pal.c1}
+                  stroke="#FFFDF9"
+                  strokeWidth="2.2"
+                  opacity="0.94"
+                />
+                <circle cx="256" cy={cy} r="6.5" fill={pal.c3} stroke="#FFFDF9" strokeWidth="1.8" />
+                {dressId && (
+                  <path
+                    d={`M 192 ${anchor.neckY + 132} Q 256 ${anchor.neckY + 146} 320 ${anchor.neckY + 132}`}
+                    fill="none"
+                    stroke={pal.c3}
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                    strokeDasharray="6 9"
+                    opacity="0.78"
+                  />
+                )}
+              </g>
+            );
+          })()}
         </g>
 
         {/* Layer 9: Neck Accessories (3D clay transparent overlay anchored to neckY) */}
@@ -1265,17 +1337,63 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
           {neckId && renderAcc3dImage('neck', neckId, 'neck_bow', anchor.neck, uid)}
         </g>
 
-        {/* Layer 10: Hair Front semantic layer */}
+        {/* Layer 10: Hair Front glossy star/pearl hairpin clips */}
         <g data-render-layer="10">
-          {hairFrontId && <g data-layer="hair_front" data-item-id={hairFrontId} />}
+          {hairFrontId && (() => {
+            const pal = getItemPalette(hairFrontId);
+            const hy = anchor.headTopY + 96;
+            return (
+              <g data-layer="hair_front" data-item-id={hairFrontId} filter={`url(#${uid}-soft-shadow)`}>
+                <rect
+                  x="170"
+                  y={hy}
+                  width="34"
+                  height="11"
+                  rx="5.5"
+                  transform={`rotate(-14 187 ${hy + 5})`}
+                  fill={pal.c1}
+                  stroke="#FFFDF9"
+                  strokeWidth="2.2"
+                />
+                <circle cx="180" cy={hy + 6} r="4.2" fill={pal.c3} />
+                <circle cx="194" cy={hy + 3} r="3.4" fill={pal.c2} />
+              </g>
+            );
+          })()}
         </g>
 
-        {/* Layer 11: Eyewear (3D clay transparent overlay anchored to eyeY) */}
+        {/* Layer 11: Eyewear (3D star cheek bandage OR 3D clay glasses/goggles overlay) */}
         <g data-render-layer="11">
           {eyewearId &&
-            (isNativeBerryStarBandage ? (
-              <g data-layer="eyewear" data-item-id={eyewearId} />
-            ) : eyewearKey ? (
+            (isStarBandageEyewear ? (() => {
+              const pal = getItemPalette(eyewearId);
+              const bx = 296;
+              const by = anchor.eyeY + 26;
+              return (
+                <g
+                  data-layer="eyewear"
+                  data-item-id={eyewearId}
+                  transform={`rotate(-16 ${bx + 18} ${by + 8})`}
+                  filter={`url(#${uid}-soft-shadow)`}
+                >
+                  <rect
+                    x={bx}
+                    y={by}
+                    width="38"
+                    height="17"
+                    rx="8.5"
+                    fill={pal.c1}
+                    stroke="#FFFDF9"
+                    strokeWidth="2.2"
+                  />
+                  <rect x={bx + 11} y={by + 3} width="16" height="11" rx="3" fill={pal.c2} opacity="0.85" />
+                  <path
+                    d={`M ${bx + 19} ${by + 3.5} L ${bx + 20.8} ${by + 7.2} L ${bx + 24.6} ${by + 7.6} L ${bx + 21.8} ${by + 10.2} L ${bx + 22.5} ${by + 13.8} L ${bx + 19} ${by + 12} L ${bx + 15.5} ${by + 13.8} L ${bx + 16.2} ${by + 10.2} L ${bx + 13.4} ${by + 7.6} L ${bx + 17.2} ${by + 7.2} Z`}
+                    fill={pal.c3}
+                  />
+                </g>
+              );
+            })() : eyewearKey ? (
               renderAcc3dImage('eyewear', eyewearId, eyewearKey, anchor.eyewear[eyewearKey], uid)
             ) : null)}
         </g>

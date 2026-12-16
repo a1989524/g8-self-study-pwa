@@ -28,9 +28,11 @@ import {
 import {
   DOLL_CHARACTER_BY_ID,
   DOLL_SLOT_META_BY_ID,
+  DOLL_WARDROBE_BY_ID,
   DOLL_WARDROBE_CATALOG,
   getDollOutfitForCharacter,
   getStarterWardrobeIds,
+  LEGACY_MASCOT_TO_WARDROBE_MAP,
   mapLegacyMascotItemsToWardrobe,
   type DollLayerSlot,
   type DollWardrobeItemDef,
@@ -238,15 +240,6 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
     };
   }, []);
 
-  const ownedCabinSet = useMemo(
-    () =>
-      new Set([
-        ...STARTER_CABIN_ITEM_IDS,
-        ...(cabin.ownedItemIds ?? []).filter((id) => Boolean(CABIN_ITEM_BY_ID[id])),
-      ]),
-    [cabin.ownedItemIds]
-  );
-
   const ownedWardrobeSet = useMemo(
     () =>
       new Set([
@@ -255,6 +248,20 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
       ]),
     [cabin.ownedItemIds]
   );
+
+  const ownedCabinSet = useMemo(() => {
+    const base = new Set([
+      ...STARTER_CABIN_ITEM_IDS,
+      ...(cabin.ownedItemIds ?? []).filter((id) => Boolean(CABIN_ITEM_BY_ID[id])),
+    ]);
+    // Sync legacy acc-* items with their dw-* wardrobe twins so users never double-buy
+    for (const [legacyId, dwId] of Object.entries(LEGACY_MASCOT_TO_WARDROBE_MAP)) {
+      if (ownedWardrobeSet.has(dwId) && CABIN_ITEM_BY_ID[legacyId]) {
+        base.add(legacyId);
+      }
+    }
+    return base;
+  }, [cabin.ownedItemIds, ownedWardrobeSet]);
 
   // Unified 600-item master catalog (360 cabin + 240 wardrobe)
   const allUnifiedItems = useMemo<UnifiedShopEntry[]>(() => {
@@ -436,6 +443,17 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
     }
   }, [onEquipCabinItem, soundEnabled, wonItem]);
 
+  const equipLegacyTwinIfPresent = useCallback(
+    (itemId: string) => {
+      const twinDwId = LEGACY_MASCOT_TO_WARDROBE_MAP[itemId];
+      const twinDef = twinDwId ? DOLL_WARDROBE_BY_ID[twinDwId] : undefined;
+      if (twinDef && onEquipWardrobeItem) {
+        onEquipWardrobeItem(twinDef.slot, twinDef.id);
+      }
+    },
+    [onEquipWardrobeItem]
+  );
+
   const handleShopBuyAndEquipCabin = (item: ExpandedCabinItemDef) => {
     if (item.acquireMode === 'achievement') {
       setFeedbackMsg('该 5 星限定奖杯由成就馆达成免费解锁，商店不售。');
@@ -447,6 +465,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
       return;
     }
     const equipRes = onEquipCabinItem(item.slot, item.id);
+    equipLegacyTwinIfPresent(item.id);
     playPlaceFurniture(soundEnabled);
     if (equipRes.ok) {
       setFeedbackMsg(`已买下并摆上「${item.name}」！`);
@@ -457,6 +476,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
 
   const handleShopEquipCabin = (item: ExpandedCabinItemDef) => {
     const res = onEquipCabinItem(item.slot, item.id);
+    equipLegacyTwinIfPresent(item.id);
     if (res.ok) {
       playPlaceFurniture(soundEnabled);
       setFeedbackMsg(`已为星屋换上「${item.name}」！`);
@@ -481,8 +501,8 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
     }
     playPlaceFurniture(soundEnabled);
     if (onEquipWardrobeItem) {
-      onEquipWardrobeItem(item.slot, item.id);
-      setFeedbackMsg(`已买下并穿戴「${item.name}」！`);
+      const equipRes = onEquipWardrobeItem(item.slot, item.id);
+      setFeedbackMsg(equipRes.reason ?? `已买下并穿戴「${item.name}」！`);
     } else {
       setFeedbackMsg(`已买下「${item.name}」，可前往魔法换装间换上！`);
     }
@@ -490,9 +510,9 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
 
   const handleShopWearWardrobe = (item: DollWardrobeItemDef) => {
     if (onEquipWardrobeItem) {
-      onEquipWardrobeItem(item.slot, item.id);
+      const equipRes = onEquipWardrobeItem(item.slot, item.id);
       playPlaceFurniture(soundEnabled);
-      setFeedbackMsg(`已为小伙伴穿戴「${item.name}」！`);
+      setFeedbackMsg(equipRes.reason ?? `已为小伙伴穿戴「${item.name}」！`);
     } else if (onOpenWardrobe) {
       onOpenWardrobe();
     }

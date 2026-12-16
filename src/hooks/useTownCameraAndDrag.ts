@@ -10,7 +10,7 @@ import {
 
 export const WORLD_W = MIGA_WORLD_WIDTH;
 export const WORLD_H = MIGA_WORLD_HEIGHT;
-export const MIN_ZOOM = 0.28;
+export const MIN_ZOOM = 0.22;
 export const MAX_ZOOM = 1.5;
 export const EDGE_PAN_THRESHOLD_PX = 56;
 export const TAP_SLOP_PX = 6;
@@ -77,6 +77,7 @@ interface PendingDragState {
   lastClientY: number;
   originWorldX: number;
   originWorldY: number;
+  originZIndex: string;
   currentWorldX: number;
   currentWorldY: number;
   pointerOffsetWorldX: number;
@@ -443,7 +444,7 @@ export function useTownCameraAndDrag(
   const restoreDragVisual = useCallback((drag: PendingDragState) => {
     drag.element.style.left = `${drag.originWorldX.toFixed(1)}px`;
     drag.element.style.top = `${drag.originWorldY.toFixed(1)}px`;
-    drag.element.style.zIndex = '';
+    drag.element.style.zIndex = drag.originZIndex;
   }, []);
 
   const cancelAllGestures = useCallback(() => {
@@ -616,9 +617,14 @@ export function useTownCameraAndDrag(
       const drag = dragRef.current;
       if (drag && drag.pointerId === ev.pointerId) {
         stopEdgePanLoop();
+        const wasMoved = drag.moved;
         restoreDragVisual(drag);
         dragRef.current = null;
         optionsRef.current.onDragHoverEnd?.();
+        if (!wasMoved && ev.type === 'pointerup') {
+          lastDragEndAtRef.current = 0;
+          optionsRef.current.onTapEntity?.(drag.payload);
+        }
         setActiveDrag(null);
         setGestureMode('idle');
         return;
@@ -705,6 +711,7 @@ export function useTownCameraAndDrag(
         lastClientY: e.clientY,
         originWorldX: origin.worldX,
         originWorldY: origin.worldY,
+        originZIndex: e.currentTarget.style.zIndex,
         currentWorldX: origin.worldX,
         currentWorldY: origin.worldY,
         pointerOffsetWorldX: canDrag ? origin.worldX - pointerWorld.worldX : 0,
@@ -901,11 +908,16 @@ export function useTownCameraAndDrag(
       if (drag && drag.pointerId === e.pointerId) {
         stopEdgePanLoop();
         dragRef.current = null;
-        drag.element.style.zIndex = '';
+        // CRITICAL: Never clear inline zIndex to '' (that wipes React's zIndex prop and drops items behind room-bg z-index:2!)
+        if (drag.moved) {
+          drag.element.style.zIndex = drag.originZIndex;
+        }
         optionsRef.current.onDragHoverEnd?.();
 
         if (cancelled) {
-          restoreDragVisual(drag);
+          if (drag.moved) {
+            restoreDragVisual(drag);
+          }
         } else if (drag.moved) {
           lastDragEndAtRef.current = Date.now();
           const mapped = worldToRoomCoords(
@@ -915,8 +927,9 @@ export function useTownCameraAndDrag(
             drag.payload.roomId
           );
           const snappedWorld = roomToWorldCoords(mapped.roomId, mapped.xPct, mapped.yPct);
-          drag.element.style.left = `${snappedWorld.worldX.toFixed(1)}px`;
-          drag.element.style.top = `${snappedWorld.worldY.toFixed(1)}px`;
+          // Reset DOM back to React's last rendered coords before committing state so same-anchor drops never desync!
+          drag.element.style.left = `${drag.originWorldX.toFixed(1)}px`;
+          drag.element.style.top = `${drag.originWorldY.toFixed(1)}px`;
           optionsRef.current.onCommitDrop({
             entity: drag.payload,
             roomId: mapped.roomId,
@@ -986,9 +999,11 @@ export function useTownCameraAndDrag(
     [finishPointer]
   );
 
-  const onWheel = useCallback(
-    (e: React.WheelEvent<HTMLDivElement>) => {
-      // Pinch-to-zoom on trackpads fires ctrlKey wheel events; avoid hijacking normal page scroll
+  // Native non-passive wheel listener for smooth Ctrl/Meta pinch-to-zoom without React passive warnings
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const handleNativeWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const rect = readViewportRect();
@@ -1009,9 +1024,14 @@ export function useTownCameraAndDrag(
         false
       );
       applyCameraToDom(clamped, false);
-    },
-    [applyCameraToDom, readViewportRect]
-  );
+    };
+    vp.addEventListener('wheel', handleNativeWheel, { passive: false });
+    return () => vp.removeEventListener('wheel', handleNativeWheel);
+  }, [applyCameraToDom, readViewportRect]);
+
+  const onWheel = useCallback((_e: React.WheelEvent<HTMLDivElement>) => {
+    // Handled by native non-passive wheel listener on viewportRef
+  }, []);
 
   return {
     viewportRef,

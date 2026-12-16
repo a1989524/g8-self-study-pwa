@@ -9,7 +9,7 @@ import { FAIRYTALE_MAP_THEMES } from '../src/components/map/mapThemes';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SOFTWARE_ROOT = path.resolve(__dirname, '..');
 
-describe('[ZERO-EMOJI & 172-ASSET DISK GATE] 全站源码零 Emoji 与 V4 169 张 WebP + 3 PWA 图标磁盘完整性硬门禁', () => {
+describe('[ZERO-EMOJI & 174-ASSET DISK GATE] 全站源码零 Emoji 与 V5 171 张 WebP + 3 PWA 图标磁盘完整性硬门禁', () => {
   it('全站 src/ 下所有 .ts/.tsx/.css 及 index.html 严格 0 Emoji 字符', () => {
     const srcRoot = path.join(SOFTWARE_ROOT, 'src');
     const files = [];
@@ -41,7 +41,7 @@ describe('[ZERO-EMOJI & 172-ASSET DISK GATE] 全站源码零 Emoji 与 V4 169 �
     expect(hits, `Emoji found:\n${hits.join('\n')}`).toEqual([]);
   });
 
-  it('全部 172 张独立生图资源（169 张 public/art/**/*.webp + 3 个 PWA 图标，含 22 张 V4 新图）磁盘 100% 存在、src 引用 0 断链且体积健康', () => {
+  it('全部 174 张独立生图资源（171 张 public/art/**/*.webp + 3 个 PWA 图标，含 V4/V5 4F 新图）磁盘 100% 存在、src 引用 0 断链且体积健康', () => {
     const publicRoot = path.join(SOFTWARE_ROOT, 'public');
     const artRoot = path.join(publicRoot, 'art');
     const srcRoot = path.join(SOFTWARE_ROOT, 'src');
@@ -91,8 +91,10 @@ describe('[ZERO-EMOJI & 172-ASSET DISK GATE] 全站源码零 Emoji 与 V4 169 �
     ];
 
     const v4NewAssets = [
-      './art/cabin/house-elevator-3floor.webp',
+      './art/cabin/house-elevator-4floor.webp',
       './art/cabin/house-rooftop-attic.webp',
+      './art/cabin/room-observatory-loft.webp',
+      './art/cabin/room-bakery-playroom.webp',
       './art/cabin/room-closet-boutique.webp',
       './art/cabin/room-studio-music.webp',
       './art/dolls/doll-berry-cream.webp',
@@ -114,7 +116,7 @@ describe('[ZERO-EMOJI & 172-ASSET DISK GATE] 全站源码零 Emoji 与 V4 169 �
       './art/dolls/acc3d-wing-angel.webp',
       './art/dolls/acc3d-wing-devil.webp',
     ];
-    expect(v4NewAssets.length).toBe(22);
+    expect(v4NewAssets.length).toBe(24);
 
     const allRegisteredWebp = new Set([
       ...Object.values(ICON_PATHS),
@@ -126,7 +128,7 @@ describe('[ZERO-EMOJI & 172-ASSET DISK GATE] 全站源码零 Emoji 与 V4 169 �
       ...v3HouseAndDollAssets,
       ...v4NewAssets,
     ]);
-    expect(allRegisteredWebp.size).toBe(169);
+    expect(allRegisteredWebp.size).toBe(171);
 
     const allRelativePaths = new Set([
       ...allRegisteredWebp,
@@ -134,7 +136,7 @@ describe('[ZERO-EMOJI & 172-ASSET DISK GATE] 全站源码零 Emoji 与 V4 169 �
       './icon-192.png',
       './icon-512.png',
     ]);
-    expect(allRelativePaths.size).toBe(172);
+    expect(allRelativePaths.size).toBe(174);
 
     for (const rel of [...v2NewAssets, ...v4NewAssets]) {
       expect(allRegisteredWebp.has(rel), `New asset not registered in catalog: ${rel}`).toBe(true);
@@ -170,7 +172,7 @@ describe('[ZERO-EMOJI & 172-ASSET DISK GATE] 全站源码零 Emoji 与 V4 169 �
       }
     };
     walkSrc(srcRoot);
-    expect(srcArtRefs.size).toBe(169);
+    expect(srcArtRefs.size).toBe(171);
     for (const ref of srcArtRefs) {
       const abs = path.resolve(publicRoot, ref.replace(/^\.\//, ''));
       expect(fs.existsSync(abs), `Broken ./art reference in src/: ${ref}`).toBe(true);
@@ -190,14 +192,14 @@ describe('[ZERO-EMOJI & 172-ASSET DISK GATE] 全站源码零 Emoji 与 V4 169 �
       }
     };
     walkArt(artRoot);
-    expect(diskArtPaths.size).toBe(169);
+    expect(diskArtPaths.size).toBe(171);
     for (const diskRel of diskArtPaths) {
       expect(
         srcArtRefs.has(diskRel),
         `Orphan unreferenced art file on disk: ${diskRel}`
       ).toBe(true);
     }
-    // 169 WebP total ~3.32 MB (including 22 new V4 3D clay assets) -> strictly < 4.0 MB
-    expect(totalArtBytes).toBeLessThan(4.0 * 1024 * 1024);
+    // 171 WebP total ~3.38 MB (including 4F rooms & 4-floor elevator) -> strictly < 4.2 MB
+    expect(totalArtBytes).toBeLessThan(4.2 * 1024 * 1024);
   });
 });

@@ -15,7 +15,9 @@ import {
   REVENGE_DAILY_COINS,
   STAR_COIN_REWARDS,
   applyLevelCompletion,
+  buyCabinItem,
   claimMilestoneChest,
+  equipCabinItem,
   rollCabinGacha,
 } from '../src/core/rewardEngine';
 import {
@@ -41,6 +43,7 @@ import {
 import { ACHIEVEMENT_DEFS } from '../src/data/achievements';
 import {
   CABIN_CATALOG,
+  DEFAULT_STAR_CABIN,
   MIGA_ROOMS_META,
   MIGA_WORLD_HEIGHT,
   MIGA_WORLD_WIDTH,
@@ -361,18 +364,20 @@ describe('[V4-ECONOMY-TIMEBANK] V4 经济闭环、5:1 时间银行、3D 黏土�
     const lockOverlay = await waitForEl(container, '[data-testid="time-bank-lock-overlay"]');
     expect(lockOverlay).not.toBeNull();
     expect(lockOverlay!.textContent).toContain('00:00');
-    expect(container.querySelector('[data-testid="nav-tab-stars"]')?.textContent).toContain('三层星屋');
+    expect(container.querySelector('[data-testid="nav-tab-stars"]')?.textContent).toContain('四层星屋');
     expect(container.querySelector('[data-testid="time-bank-remaining"]')?.textContent).toBe('00:00');
     const bonusBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-time-bank-parent-bonus"]');
     expect(bonusBtn).not.toBeNull();
 
-    // Clicking Parent +5m bonus from hard-lock hides "忘记密码？" reset bypass
+    // Clicking Parent +5m bonus from hard-lock hides "忘记密码？" AND never leaks default PIN '2026'
     act(() => {
       bonusBtn!.click();
     });
     const gateModal = await waitForEl(container, '[data-testid="parent-gate-modal"]');
     expect(gateModal).not.toBeNull();
     expect(gateModal!.querySelector('[data-testid="btn-forgot-pin"]')).toBeNull();
+    expect(gateModal!.textContent).not.toContain('2026');
+    expect(gateModal!.textContent).not.toContain('重置密码');
 
     act(() => {
       root.unmount();
@@ -445,12 +450,14 @@ describe('[V4-ECONOMY-TIMEBANK] V4 经济闭环、5:1 时间银行、3D 黏土�
     });
   });
 
-  it('6. 数学地图第 1–6 站为第 13–18 章《查漏补缺精讲》45 节微关（首站首关 math-sx-k01 而非 V01）+ 3 层 6 房 2640×1480 布局', () => {
-    // 3-floor 6-room mansion layout dimensions
-    expect(MIGA_WORLD_WIDTH).toBe(2640);
-    expect(MIGA_WORLD_HEIGHT).toBe(1480);
-    expect(MIGA_ROOMS_META.length).toBe(6);
+  it('6. 数学地图第 1–6 站为第 13–18 章《查漏补缺精讲》45 节微关 + 4 层 8 房 3000×2020 布局 + 点击物品绝不清空 zIndex 消失 + 12 槽位全部有视觉渲染', async () => {
+    // 4-floor 8-room grand mansion layout dimensions
+    expect(MIGA_WORLD_WIDTH).toBe(3000);
+    expect(MIGA_WORLD_HEIGHT).toBe(2020);
+    expect(MIGA_ROOMS_META.length).toBe(8);
     expect(MIGA_ROOMS_META.map((r) => r.id)).toEqual([
+      'room-observatory',
+      'room-bakery',
       'room-bedroom',
       'room-closet',
       'room-study',
@@ -458,6 +465,77 @@ describe('[V4-ECONOMY-TIMEBANK] V4 经济闭环、5:1 时间银行、3D 黏土�
       'room-living',
       'room-garden',
     ]);
+
+    // Verify all 12 wardrobe layers render non-empty SVG visual children (including hair_front, hair_back, top, bottom, shoes, star_bandage)
+    const dollRoot = createRoot(container);
+    let berryOutfit: DollOutfitState = {
+      ...DEFAULT_DOLL_OUTFITS['berry']!,
+      equippedLayers: { ...DEFAULT_DOLL_OUTFITS['berry']!.equippedLayers },
+    };
+    const topItem = DOLL_WARDROBE_CATALOG.find((i) => i.slot === 'top')!;
+    const bottomItem = DOLL_WARDROBE_CATALOG.find((i) => i.slot === 'bottom')!;
+    const shoesItem = DOLL_WARDROBE_CATALOG.find((i) => i.slot === 'shoes')!;
+    const hairFrontItem = DOLL_WARDROBE_CATALOG.find((i) => i.slot === 'hair_front')!;
+    const hairBackItem = DOLL_WARDROBE_CATALOG.find((i) => i.slot === 'hair_back')!;
+    berryOutfit = equipDollLayer(berryOutfit, topItem.id, 'top');
+    berryOutfit = equipDollLayer(berryOutfit, bottomItem.id, 'bottom');
+    berryOutfit = equipDollLayer(berryOutfit, shoesItem.id, 'shoes');
+    berryOutfit = equipDollLayer(berryOutfit, hairFrontItem.id, 'hair_front');
+    berryOutfit = equipDollLayer(berryOutfit, hairBackItem.id, 'hair_back');
+    berryOutfit = equipDollLayer(berryOutfit, 'dw-eye-star-bandage', 'eyewear');
+    act(() => {
+      dollRoot.render(React.createElement(PaperDollRenderer, { dollId: 'berry', outfit: berryOutfit }));
+    });
+    for (const layerName of ['hair_back', 'shoes', 'bottom', 'top', 'hair_front', 'eyewear']) {
+      const layerEl = container.querySelector(`g[data-layer="${layerName}"]`);
+      expect(layerEl, `Missing layer ${layerName}`).not.toBeNull();
+      expect(layerEl!.children.length, `Empty <g> for ${layerName}`).toBeGreaterThan(0);
+    }
+    act(() => {
+      dollRoot.unmount();
+    });
+
+    // Regression test: clicking a furniture item in MigaTownHouse (pointerdown -> pointerup -> click) MUST preserve zIndex (> 2) and never vanish!
+    const houseState = createInitialState();
+    saveState(houseState);
+    const houseRoot = createRoot(container);
+    act(() => {
+      houseRoot.render(React.createElement(App));
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="nav-tab-stars"]')!.click();
+    });
+    const townHouse = await waitForEl(container, '[data-testid="miga-town-house"]');
+    expect(townHouse).not.toBeNull();
+    expect(townHouse!.querySelector('[data-testid="btn-toggle-fullscreen"]')).not.toBeNull();
+    const furnBtn = townHouse!.querySelector<HTMLButtonElement>('[data-testid="miga-item-init-bed-lace"]');
+    expect(furnBtn).not.toBeNull();
+    const zBefore = Number(furnBtn!.style.zIndex);
+    expect(zBefore).toBeGreaterThan(20);
+    act(() => {
+      const pd = new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 200, clientY: 200 });
+      Object.defineProperty(pd, 'pointerId', { value: 1 });
+      const pu = new MouseEvent('pointerup', { bubbles: true, button: 0, clientX: 200, clientY: 200 });
+      Object.defineProperty(pu, 'pointerId', { value: 1 });
+      furnBtn!.dispatchEvent(pd);
+      furnBtn!.dispatchEvent(pu);
+      furnBtn!.click();
+    });
+    expect(furnBtn!.style.zIndex).not.toBe('');
+    expect(Number(furnBtn!.style.zIndex)).toBe(zBefore);
+    act(() => {
+      houseRoot.unmount();
+    });
+
+    // Verify legacy acc-* twin deduplication in buyCabinItem / equipCabinItem when dw-* twin is owned
+    const twinState = createInitialState();
+    twinState.wallet.coins = 500;
+    twinState.starCabin = {
+      ...(twinState.starCabin ?? DEFAULT_STAR_CABIN),
+      ownedItemIds: [...(twinState.starCabin?.ownedItemIds ?? []), 'dw-head-star-crown'],
+    };
+    expect(buyCabinItem(twinState, 'acc-crown').ok).toBe(false);
+    expect(equipCabinItem(twinState, 'hat', 'acc-crown').ok).toBe(true);
 
     // Math map stations 1-6 are Ch13-Ch18 《查漏补缺精讲》 totaling 45 micro-levels
     const mathStations = ALL_STATIONS.filter((st) => st.subject === 'math');

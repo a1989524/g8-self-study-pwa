@@ -300,7 +300,7 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
     if (!verifyParentPin(oldPin, state.parentPinHash)) {
       setPinMsg({
         ok: false,
-        text: `当前密码校验未通过（若未修改过，默认初始码为 ${DEFAULT_PARENT_PIN}）。`,
+        text: '当前密码校验未通过，请核对已设置的 4 位家长密码。',
       });
       return;
     }
@@ -1298,8 +1298,17 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
               <KeyRound size={20} color="#0f766e" /> 修改 4 位家长密码
             </h3>
             <p style={{ marginTop: 0, color: 'var(--ink-sub)', fontSize: '0.9em' }}>
-              默认初始码为 <code>{DEFAULT_PARENT_PIN}</code>。密码仅在本地计算不可逆摘要保存，绝不写入明文。
+              密码仅在本地计算不可逆加盐摘要保存，绝不写入明文，也不在界面回显初始码。
             </p>
+            {verifyParentPin(DEFAULT_PARENT_PIN, state.parentPinHash) && (
+              <div
+                className="feedback-banner warn"
+                data-testid="parent-default-pin-warning"
+                style={{ marginBottom: 12 }}
+              >
+                安全提醒：当前仍在使用初始默认家长码，建议立即在下方修改为您的个人专属 4 位数字密码。
+              </div>
+            )}
             <form onSubmit={handlePinSubmit} className="pin-change-form">
               <input
                 type="password"
