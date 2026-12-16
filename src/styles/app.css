@@ -4390,14 +4390,23 @@ textarea {
 .modal-panel.cabin-shop-modal-panel {
   width: min(92vw, 760px);
   max-width: min(92vw, 760px);
-  max-height: 88vh;
+  max-height: 92vh;
+  padding: 16px 20px;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   background: linear-gradient(180deg, #fffdf9 0%, var(--bg-card) 100%);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+}
+
+.modal-panel.cabin-shop-modal-panel > * {
+  flex-shrink: 0;
+}
+
+.modal-panel.cabin-shop-modal-panel .modal-header {
+  margin-bottom: 2px;
 }
 
 .cabin-shop-panel {

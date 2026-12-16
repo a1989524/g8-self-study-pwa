@@ -10,8 +10,8 @@ import {
 
 export const WORLD_W = MIGA_WORLD_WIDTH;
 export const WORLD_H = MIGA_WORLD_HEIGHT;
-export const MIN_ZOOM = 0.55;
-export const MAX_ZOOM = 1.6;
+export const MIN_ZOOM = 0.28;
+export const MAX_ZOOM = 1.5;
 export const EDGE_PAN_THRESHOLD_PX = 56;
 export const TAP_SLOP_PX = 6;
 
@@ -125,19 +125,19 @@ export function clampEntityRoomPct(
 ): { xPct: number; yPct: number } {
   if (roomZone === 'wall') {
     return {
-      xPct: Math.round(clamp(xPct, 10, 90) * 10) / 10,
-      yPct: Math.round(clamp(yPct, 24, 62) * 10) / 10,
+      xPct: Math.round(clamp(xPct, 8, 92) * 10) / 10,
+      yPct: Math.round(clamp(yPct, 22, 62) * 10) / 10,
     };
   }
   if (roomZone === 'rug') {
     return {
-      xPct: Math.round(clamp(xPct, 16, 84) * 10) / 10,
-      yPct: Math.round(clamp(yPct, 78, 96) * 10) / 10,
+      xPct: Math.round(clamp(xPct, 14, 86) * 10) / 10,
+      yPct: Math.round(clamp(yPct, 76, 96) * 10) / 10,
     };
   }
   return {
-    xPct: Math.round(clamp(xPct, 8, 92) * 10) / 10,
-    yPct: Math.round(clamp(yPct, 66, 96) * 10) / 10,
+    xPct: Math.round(clamp(xPct, 6, 94) * 10) / 10,
+    yPct: Math.round(clamp(yPct, 64, 96) * 10) / 10,
   };
 }
 
@@ -241,7 +241,7 @@ export function computeFitTransform(
   const safeVH = Math.max(220, viewportH);
 
   if (target === 'all') {
-    const pad = 12;
+    const pad = 14;
     const fitScale = Math.min((safeVW - pad * 2) / WORLD_W, (safeVH - pad * 2) / WORLD_H);
     const scale = clamp(fitScale, MIN_ZOOM, MAX_ZOOM);
     const tx = (safeVW - WORLD_W * scale) / 2;
@@ -250,7 +250,7 @@ export function computeFitTransform(
   }
 
   const room = MIGA_ROOM_BY_ID[target];
-  const pad = 20;
+  const pad = 18;
   const fitScale = Math.min(
     (safeVW - pad * 2) / room.bounds.width,
     (safeVH - pad * 2) / room.bounds.height
@@ -297,7 +297,7 @@ export function useTownCameraAndDrag(
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const worldLayerRef = useRef<HTMLDivElement | null>(null);
 
-  const cameraRef = useRef<CameraTransform>({ tx: 0, ty: 0, scale: 0.72 });
+  const cameraRef = useRef<CameraTransform>({ tx: 0, ty: 0, scale: 0.42 });
   const viewportSizeRef = useRef<{ w: number; h: number }>({ w: 960, h: 560 });
   const focusedRoomRef = useRef<MigaRoomId | 'all'>('all');
 
@@ -317,7 +317,7 @@ export function useTownCameraAndDrag(
   const [gestureMode, setGestureMode] = useState<TownGestureMode>('idle');
   const [activeDrag, setActiveDrag] = useState<ActiveDragInfo | null>(null);
   const [focusedRoom, setFocusedRoom] = useState<MigaRoomId | 'all'>('all');
-  const [zoomPct, setZoomPct] = useState<number>(72);
+  const [zoomPct, setZoomPct] = useState<number>(42);
 
   const applyCameraToDom = useCallback((next: CameraTransform, animate: boolean) => {
     cameraRef.current = next;
@@ -366,8 +366,8 @@ export function useTownCameraAndDrag(
 
   const syncDraggedElementPosition = useCallback((drag: PendingDragState) => {
     const pt = clientToWorld(drag.lastClientX, drag.lastClientY);
-    const nextWX = clamp(pt.worldX + drag.pointerOffsetWorldX, 18, WORLD_W - 18);
-    const nextWY = clamp(pt.worldY + drag.pointerOffsetWorldY, 56, WORLD_H - 12);
+    const nextWX = clamp(pt.worldX + drag.pointerOffsetWorldX, 24, WORLD_W - 24);
+    const nextWY = clamp(pt.worldY + drag.pointerOffsetWorldY, 128, WORLD_H - 12);
     drag.currentWorldX = nextWX;
     drag.currentWorldY = nextWY;
     drag.element.style.left = `${nextWX.toFixed(1)}px`;
@@ -394,7 +394,7 @@ export function useTownCameraAndDrag(
 
       let panDx = 0;
       let panDy = 0;
-      const speedPxPerMs = 0.42;
+      const speedPxPerMs = 0.58;
 
       if (localX < EDGE_PAN_THRESHOLD_PX) {
         const ratio = clamp((EDGE_PAN_THRESHOLD_PX - localX) / EDGE_PAN_THRESHOLD_PX, 0, 1);
@@ -557,8 +557,8 @@ export function useTownCameraAndDrag(
     [applyCameraToDom, readViewportRect]
   );
 
-  const zoomIn = useCallback(() => zoomBy(0.2), [zoomBy]);
-  const zoomOut = useCallback(() => zoomBy(-0.2), [zoomBy]);
+  const zoomIn = useCallback(() => zoomBy(0.15), [zoomBy]);
+  const zoomOut = useCallback(() => zoomBy(-0.15), [zoomBy]);
   const resetView = useCallback(() => focusRoom('all'), [focusRoom]);
 
   // Fit house cleanly on mount and on viewport resize

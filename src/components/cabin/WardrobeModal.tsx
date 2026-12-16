@@ -559,16 +559,16 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
         .wm-preview-stage {
           position: relative;
           border-radius: 20px;
-          padding: 14px 10px 10px;
+          padding: 38px 10px 10px;
           background:
-            radial-gradient(circle at 50% 42%, rgba(192, 132, 252, 0.34) 0%, rgba(168, 85, 247, 0.12) 48%, rgba(20, 17, 34, 0.55) 100%);
+            radial-gradient(circle at 50% 44%, rgba(192, 132, 252, 0.34) 0%, rgba(168, 85, 247, 0.12) 48%, rgba(20, 17, 34, 0.55) 100%);
           border: 1.5px solid rgba(233, 213, 255, 0.28);
           display: flex;
           flex-direction: column;
           align-items: center;
           justify-content: center;
           overflow: hidden;
-          min-height: 278px;
+          min-height: 296px;
         }
         @keyframes wmSheenSweep {
           0% { transform: translateX(-140%) skewX(-22deg); opacity: 0; }
@@ -814,13 +814,14 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
           border-radius: 999px;
         }
         .wm-swatch-box {
-          height: 82px;
-          border-radius: 12px;
+          height: 88px;
+          border-radius: 14px;
           display: flex;
           align-items: center;
           justify-content: center;
           position: relative;
           overflow: hidden;
+          box-shadow: inset 0 0 0 1px rgba(168, 85, 247, 0.12);
         }
         .wm-card-name {
           font-size: 0.9rem;
@@ -943,7 +944,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
             <div>
               <h3 className="wm-title">甜酷魔法换装间</h3>
               <div className="wm-subtitle">
-                14 层零穿模统一坐标系 · 42 件原创单品自由混搭
+                14 层零穿模统一坐标系 · {DOLL_WARDROBE_CATALOG.length} 件原创 3D 单品自由混搭
               </div>
             </div>
           </div>
@@ -1283,7 +1284,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                           background: `radial-gradient(circle at 50% 45%, ${item.swatchColors[1]}28 0%, ${item.swatchColors[0]}14 100%)`,
                         }}
                       >
-                        <WardrobeItemSwatch itemId={item.id} size={74} />
+                        <WardrobeItemSwatch itemId={item.id} size={78} />
                       </div>
 
                       <div className="wm-card-name">{item.name}</div>

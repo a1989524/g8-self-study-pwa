@@ -1,6 +1,12 @@
 import { ensureCardDates } from './fsrsEngine';
 import { DOLL_CHARACTER_BY_ID, DOLL_WARDROBE_BY_ID } from './dollRig';
 import {
+  DAILY_STARTER_PLAY_SEC,
+  DEFAULT_PLAY_TIME_RATIO,
+  ensureTodayTimeBank,
+  normalizePlayTimeRatio,
+} from './timeBank';
+import {
   CABIN_ITEM_BY_ID,
   DEFAULT_STAR_CABIN,
   STARTER_CABIN_ITEM_IDS,
@@ -14,6 +20,7 @@ import type {
   DollOutfitState,
   LevelProgressRecord,
   MistakeRecord,
+  PlayTimeBankState,
   QuestSubjectTab,
   SavedQuestSession,
   StarCabinState,
@@ -213,6 +220,7 @@ export function createInitialState(now: Date = new Date()): AppStateV1 {
       dailyLevelTarget: 6,
       cabinUnlockAfterLevels: 0,
       minPageDwellSec: 15,
+      playTimeEarnRatio: DEFAULT_PLAY_TIME_RATIO,
     },
     wallet: {
       coins: 0,
@@ -244,6 +252,7 @@ export function createInitialState(now: Date = new Date()): AppStateV1 {
     claimedAchievements: {},
     dailyCabinMinutes: {},
     dailyEyeRestPrompts: {},
+    playTimeBank: ensureTodayTimeBank(undefined, getLocalDateKey(now)),
   };
 }
 
@@ -800,6 +809,29 @@ function sanitizeDailyLevelsCleared(raw: unknown): Record<string, string[]> {
   return out;
 }
 
+function sanitizePlayTimeBank(raw: unknown, todayDateKey: string): PlayTimeBankState {
+  if (!isPlainObject(raw)) {
+    return ensureTodayTimeBank(undefined, todayDateKey);
+  }
+  const rawDateKey = typeof raw['dateKey'] === 'string' ? raw['dateKey'].trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDateKey) || rawDateKey !== todayDateKey) {
+    return ensureTodayTimeBank(undefined, todayDateKey);
+  }
+  return {
+    dateKey: rawDateKey,
+    studyCarrySec: isNonNegFinite(raw['studyCarrySec']) ? Math.floor(raw['studyCarrySec']) : 0,
+    remainingPlaySec: isNonNegFinite(raw['remainingPlaySec'])
+      ? Math.floor(raw['remainingPlaySec'])
+      : DAILY_STARTER_PLAY_SEC,
+    totalEarnedSecToday: isNonNegFinite(raw['totalEarnedSecToday'])
+      ? Math.floor(raw['totalEarnedSecToday'])
+      : 0,
+    totalSpentSecToday: isNonNegFinite(raw['totalSpentSecToday'])
+      ? Math.floor(raw['totalSpentSecToday'])
+      : 0,
+  };
+}
+
 function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
   const cards: Record<string, StoredCardRecord> = {};
   for (const [k, rec] of Object.entries(parsed.fsrsCards ?? {})) {
@@ -855,6 +887,7 @@ function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
     rawMinDwell === 30
       ? rawMinDwell
       : 15;
+  mergedSettings.playTimeEarnRatio = normalizePlayTimeRatio(mergedSettings.playTimeEarnRatio);
 
   const rawWallet: Record<string, unknown> = isPlainObject(parsed.wallet) ? parsed.wallet : {};
   const hasRawGacha = Object.prototype.hasOwnProperty.call(rawWallet, 'gachaTokens');
@@ -935,6 +968,7 @@ function hydrateState(parsed: AppStateV1, now: Date): AppStateV1 {
       : { lastBackupClearedLevels: undefined }),
     dailyCabinMinutes: sanitizeDailyNumberMap(parsed.dailyCabinMinutes, false),
     dailyEyeRestPrompts: sanitizeDailyNumberMap(parsed.dailyEyeRestPrompts, true),
+    playTimeBank: sanitizePlayTimeBank(parsed.playTimeBank, getLocalDateKey(now)),
   };
 }
 

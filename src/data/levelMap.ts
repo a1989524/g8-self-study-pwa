@@ -93,22 +93,24 @@ const MATH_STATION_ACCENTS = [
   '#3730A3',
 ] as const;
 
-const CHEST_COINS = 15;
+const CHEST_COINS_BY_STEP = [8, 10, 12] as const;
 const BOSS_QUESTION_TARGET = 6;
 const MAX_KP_LEVEL_QUESTIONS = 10;
 
 /**
  * Parallel track entry nodes unlocked from day 1 alongside each subject's first node:
  * - English grammar track (`eng-en-k01`) so students can drill grammar alongside vocabulary
- * - Math Ch13-Ch18 L1 zero-foundation track (`math-l1-ch13-1`) for foundation building before V01-V10
- * - Math Q18-Q25 solution decomposition track (`math-sol-cong-1`) for structured-problem mastery
- * - Math Ch13-Ch18 deep mastery track (`math-sx-k01`) for 45-card walkthrough & L1-L3 drills
+ * - Math Ch13-Ch18 deep mastery track (`math-sx-k01`, Station 1) for 45-card walkthrough & L1-L3 drills
+ * - Math Ch13-Ch18 L1 zero-foundation track (`math-l1-ch13-1`, Station 7) for foundation building
+ * - Math Q18-Q25 solution decomposition track (`math-sol-cong-1`, Station 9) for structured-problem mastery
+ * - Math V01-V10 final mock exam track (`math-v01-p1`, Station 11) for comprehensive exam simulation
  */
 const PARALLEL_ENTRY_LEVEL_IDS = new Set<string>([
   'eng-en-k01',
+  'math-sx-k01',
   'math-l1-ch13-1',
   'math-sol-cong-1',
-  'math-sx-k01',
+  'math-v01-p1',
 ]);
 
 const SUBJECT_TO_BLOCK: Record<QuestSubjectTab, StudyBlockId> = {
@@ -191,13 +193,15 @@ function buildChestsForStation(
     if (!anchor) continue;
     const reqLevels = levels.slice(i - 2, i + 1).map((l) => l.id);
     const chestNo = chests.length + 1;
+    const chestCoins =
+      CHEST_COINS_BY_STEP[Math.min(chestNo - 1, CHEST_COINS_BY_STEP.length - 1)] ?? 10;
     chests.push({
       id: `${stationId}-chest-${chestNo}`,
       subject,
       stationId,
       afterLevelId: anchor.id,
       title: `阶段能量宝箱 · 第 ${chestNo} 箱`,
-      coins: CHEST_COINS,
+      coins: chestCoins,
       requiredLevelIds: reqLevels,
     });
   }
@@ -1146,6 +1150,302 @@ function buildChineseStations(): StationGroup[] {
 }
 
 function buildMathStations(): StationGroup[] {
+  const stations: StationGroup[] = [];
+
+  // Stations 1-6 (preserving legacy station IDs math-st-10..math-st-15):
+  // Ch13-Ch18 《查漏补缺精讲》45 Knowledge Cards + 405 L1/L2/L3 Layered Drills
+  const mathDeepByKp = new Map<string, DrillQuestion[]>();
+  for (const q of MATH8A_DEEP_QUESTIONS) {
+    if (!q.kpId) continue;
+    const arr = mathDeepByKp.get(q.kpId) ?? [];
+    arr.push(q);
+    mathDeepByKp.set(q.kpId, arr);
+  }
+
+  const sortedMathKps = [...MATH8A_KNOWLEDGE_POINTS].sort((a, b) => a.order - b.order);
+  const mathChapterOrder: string[] = [];
+  const mathChapterKps = new Map<string, typeof sortedMathKps>();
+  for (const kp of sortedMathKps) {
+    if (!mathChapterKps.has(kp.chapter)) {
+      mathChapterOrder.push(kp.chapter);
+      mathChapterKps.set(kp.chapter, []);
+    }
+    mathChapterKps.get(kp.chapter)!.push(kp);
+  }
+
+  for (let chIdx = 0; chIdx < mathChapterOrder.length; chIdx++) {
+    const chapter = mathChapterOrder[chIdx]!;
+    const stationOrder = stations.length + 1;
+    const stationId = `math-st-${chIdx + 10}`;
+    const accent = MATH_STATION_ACCENTS[(stationOrder - 1) % MATH_STATION_ACCENTS.length] ?? '#1D4ED8';
+    const kpList = mathChapterKps.get(chapter) ?? [];
+    const levels: LevelNode[] = [];
+
+    for (const kp of kpList) {
+      const rawQs = mathDeepByKp.get(kp.id) ?? [];
+      if (rawQs.length === 0) continue;
+      const sortedQs = [...rawQs].sort(
+        (a, b) => questionDifficultyRank(a) - questionDifficultyRank(b)
+      );
+      levels.push({
+        id: `math-${kp.id.toLowerCase()}`,
+        subject: 'math',
+        stationId,
+        stationTitle: `${chapter} · 查漏补缺精讲`,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: kp.title,
+        subtitle: `${kp.section} · ${sortedQs.length} 题（精讲 + L1–L3 分层）`,
+        estMinutes: estimateLessonMinutes(sortedQs.length),
+        kind: 'lesson',
+        kpId: kp.id,
+        questionIds: sortedQs.map((q) => q.id),
+        unitIndex: stationOrder,
+      });
+    }
+
+    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
+    const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
+    stations.push({
+      id: stationId,
+      subject: 'math',
+      order: stationOrder,
+      title: `第 ${stationOrder} 站 · ${chapter}（查漏补缺精讲）`,
+      subtitle: `${levels.length} 张精讲卡 · 共 ${totalQs} 题（L1–L3 分层，草稿纸演算）`,
+      accent,
+      levels,
+      chests: buildChestsForStation('math', stationId, levels),
+      bossLevel: {
+        id: `${stationId}-boss`,
+        subject: 'math',
+        stationId,
+        stationTitle: `${chapter} · 查漏补缺精讲`,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: `${chapter} · 精讲守关 Boss`,
+        subtitle: `跨节 L1–L3 综合抽测 · ${bossQIds.length} 题`,
+        estMinutes: 8,
+        kind: 'boss',
+        questionIds: bossQIds,
+        unitIndex: stationOrder,
+      },
+    });
+  }
+
+  // Stations 7-10 (preserving legacy station IDs math-st-6..math-st-9):
+  // Ch13-Ch18 L1 Foundation & Q18-Q25 Solution Decomposition
+  const mathL1ByChapter = new Map<string, DrillQuestion[]>();
+  for (const q of MATH8A_L1_CHAPTER_QUESTIONS) {
+    const arr = mathL1ByChapter.get(q.chapter) ?? [];
+    arr.push(q);
+    mathL1ByChapter.set(q.chapter, arr);
+  }
+
+  const extraStationSpecs: ReadonlyArray<{
+    stationId: string;
+    order: number;
+    shortTitle: string;
+    bossTitle: string;
+    bossSubtitlePrefix: string;
+    chapters: ReadonlyArray<{
+      chapter: string;
+      idPrefix: string;
+      part1Label: string;
+      part2Label: string;
+      splitAt?: number;
+    }>;
+  }> = [
+    {
+      stationId: 'math-st-6',
+      order: 7,
+      shortTitle: 'Ch13–Ch15 · 几何 L1 零基础扫盲',
+      bossTitle: '几何 L1 扫盲 · 守关 Boss',
+      bossSubtitlePrefix: '三角形与轴对称基础复检',
+      chapters: [
+        {
+          chapter: 'Ch13 · 三角形基础扫盲',
+          idPrefix: 'math-l1-ch13',
+          part1Label: 'Ch13 三角形 · 三边与三线基础',
+          part2Label: 'Ch13 三角形 · 内外角计算扫盲',
+          splitAt: 8,
+        },
+        {
+          chapter: 'Ch14 · 全等三角形基础扫盲',
+          idPrefix: 'math-l1-ch14',
+          part1Label: 'Ch14 全等三角形 · 概念与五判定（上）',
+          part2Label: 'Ch14 全等三角形 · 判定与角平分线（下）',
+          splitAt: 8,
+        },
+        {
+          chapter: 'Ch15 · 轴对称与等腰三角形扫盲',
+          idPrefix: 'math-l1-ch15',
+          part1Label: 'Ch15 轴对称 · 对称坐标与垂平线',
+          part2Label: 'Ch15 轴对称 · 等腰等边与30°角',
+          splitAt: 7,
+        },
+      ],
+    },
+    {
+      stationId: 'math-st-7',
+      order: 8,
+      shortTitle: 'Ch16–Ch18 · 代数 L1 零基础扫盲',
+      bossTitle: '代数 L1 扫盲 · 守关 Boss',
+      bossSubtitlePrefix: '整式、因式与分式基础复检',
+      chapters: [
+        {
+          chapter: 'Ch16 · 整式乘法与公式扫盲',
+          idPrefix: 'math-l1-ch16',
+          part1Label: 'Ch16 整式乘法 · 幂运算与多项式乘',
+          part2Label: 'Ch16 整式乘法 · 平方差与完全平方',
+          splitAt: 8,
+        },
+        {
+          chapter: 'Ch17 · 因式分解基础扫盲',
+          idPrefix: 'math-l1-ch17',
+          part1Label: 'Ch17 因式分解 · 概念与提公因式',
+          part2Label: 'Ch17 因式分解 · 公式法分解扫盲',
+          splitAt: 8,
+        },
+        {
+          chapter: 'Ch18 · 分式基础扫盲',
+          idPrefix: 'math-l1-ch18',
+          part1Label: 'Ch18 分式 · 概念、有意义与约分',
+          part2Label: 'Ch18 分式 · 乘除加减与负指数',
+          splitAt: 8,
+        },
+      ],
+    },
+    {
+      stationId: 'math-st-8',
+      order: 9,
+      shortTitle: 'Q18–Q25 · 几何与整式解答拆解',
+      bossTitle: '几何整式解答 · 守关 Boss',
+      bossSubtitlePrefix: '证明模型、将军饮马与化简综合',
+      chapters: [
+        {
+          chapter: '解答拆解 · 全等几何证明与辅助线',
+          idPrefix: 'math-sol-cong',
+          part1Label: '解答拆解 · 全等隐含条件与经典模型',
+          part2Label: '解答拆解 · 全等辅助线与导角计算',
+        },
+        {
+          chapter: '解答拆解 · 轴对称与将军饮马最值',
+          idPrefix: 'math-sol-sym',
+          part1Label: '解答拆解 · 将军饮马与分类讨论',
+          part2Label: '解答拆解 · 折叠导角与30°角连锁',
+        },
+        {
+          chapter: '解答拆解 · 整式化简求值与因式应用',
+          idPrefix: 'math-sol-poly',
+          part1Label: '解答拆解 · 整式去括号与分组分解',
+          part2Label: '解答拆解 · 整体代换与知二求二',
+        },
+      ],
+    },
+    {
+      stationId: 'math-st-9',
+      order: 10,
+      shortTitle: 'Q18–Q25 · 分式与方程解答拆解',
+      bossTitle: '分式方程解答 · 守关 Boss',
+      bossSubtitlePrefix: '化简避增根与工程行程应用综合',
+      chapters: [
+        {
+          chapter: '解答拆解 · 分式化简求值与避增根',
+          idPrefix: 'math-sol-feval',
+          part1Label: '解答拆解 · 分式通分约分与禁忌值',
+          part2Label: '解答拆解 · 混合化简与规范代值',
+        },
+        {
+          chapter: '解答拆解 · 分式方程去分母与验增根',
+          idPrefix: 'math-sol-feq',
+          part1Label: '解答拆解 · 去分母排雷与含参讨论',
+          part2Label: '解答拆解 · 分式方程精准求解验根',
+        },
+        {
+          chapter: '解答拆解 · 工程与行程分式方程应用',
+          idPrefix: 'math-sol-fapp',
+          part1Label: '解答拆解 · 工程与行程列方程建模',
+          part2Label: '解答拆解 · 顺逆水与提效双检验求解',
+        },
+      ],
+    },
+  ];
+
+  for (const spec of extraStationSpecs) {
+    const stationId = spec.stationId;
+    const accent = MATH_STATION_ACCENTS[(spec.order - 1) % MATH_STATION_ACCENTS.length] ?? '#0284C7';
+    const levels: LevelNode[] = [];
+
+    for (const ch of spec.chapters) {
+      const chQs = mathL1ByChapter.get(ch.chapter) ?? [];
+      if (chQs.length === 0) continue;
+      const cut = ch.splitAt ?? Math.ceil(chQs.length / 2);
+      const part1 = chQs.slice(0, cut);
+      const part2 = chQs.slice(cut);
+
+      levels.push({
+        id: `${ch.idPrefix}-1`,
+        subject: 'math',
+        stationId,
+        stationTitle: spec.shortTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: ch.part1Label,
+        subtitle: `${ch.chapter} · ${part1.length} 题（草稿纸演算）`,
+        estMinutes: estimateLessonMinutes(part1.length),
+        kind: 'lesson',
+        questionIds: part1.map((q) => q.id),
+        unitIndex: spec.order,
+      });
+
+      if (part2.length > 0) {
+        levels.push({
+          id: `${ch.idPrefix}-2`,
+          subject: 'math',
+          stationId,
+          stationTitle: spec.shortTitle,
+          indexInStation: levels.length + 1,
+          globalIndex: 0,
+          title: ch.part2Label,
+          subtitle: `${ch.chapter} · ${part2.length} 题（草稿纸演算）`,
+          estMinutes: estimateLessonMinutes(part2.length),
+          kind: 'lesson',
+          questionIds: part2.map((q) => q.id),
+          unitIndex: spec.order,
+        });
+      }
+    }
+
+    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
+    const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
+    stations.push({
+      id: stationId,
+      subject: 'math',
+      order: spec.order,
+      title: `第 ${spec.order} 站 · ${spec.shortTitle}`,
+      subtitle: `${levels.length} 个微关 · 共 ${totalQs} 题（可与模拟卷并行攻克）`,
+      accent,
+      levels,
+      chests: buildChestsForStation('math', stationId, levels),
+      bossLevel: {
+        id: `${stationId}-boss`,
+        subject: 'math',
+        stationId,
+        stationTitle: spec.shortTitle,
+        indexInStation: levels.length + 1,
+        globalIndex: 0,
+        title: spec.bossTitle,
+        subtitle: `${spec.bossSubtitlePrefix} · ${bossQIds.length} 题`,
+        estMinutes: 8,
+        kind: 'boss',
+        questionIds: bossQIds,
+        unitIndex: spec.order,
+      },
+    });
+  }
+
+  // Stations 11-15 (preserving legacy station IDs math-st-1..math-st-5):
+  // V01-V10 Final Comprehensive Mock Exam Papers
   const stationNames = [
     { title: 'V01–V02 · 排雷扫盲保底（上）', subtitle: '第一阶保底双卷 · 6 个微关（34 题）' },
     { title: 'V03–V04 · 排雷收官 & 仿真入门', subtitle: '基础过渡到南开仿真 · 6 个微关（34 题）' },
@@ -1154,13 +1454,12 @@ function buildMathStations(): StationGroup[] {
     { title: 'V09–V10 · 考前全真押题冲刺', subtitle: '第三阶终极压轴双卷 · 6 个微关（34 题）' },
   ] as const;
 
-  const stations: StationGroup[] = [];
   for (let sIdx = 0; sIdx < 5; sIdx++) {
-    const stationOrder = sIdx + 1;
-    const stationId = `math-st-${stationOrder}`;
+    const stationOrder = stations.length + 1;
+    const stationId = `math-st-${sIdx + 1}`;
     const papers = MATH_PAPERS_META.slice(sIdx * 2, sIdx * 2 + 2);
     const metaInfo = stationNames[sIdx]!;
-    const accent = MATH_STATION_ACCENTS[sIdx % MATH_STATION_ACCENTS.length] ?? '#1D4ED8';
+    const accent = MATH_STATION_ACCENTS[(stationOrder - 1) % MATH_STATION_ACCENTS.length] ?? '#1D4ED8';
     const levels: LevelNode[] = [];
 
     for (const paper of papers) {
@@ -1244,290 +1543,6 @@ function buildMathStations(): StationGroup[] {
       levels,
       chests: buildChestsForStation('math', stationId, levels),
       bossLevel,
-    });
-  }
-
-  // Parallel Tracks: Stations 6-7 (Ch13-Ch18 L1 Foundation) & Stations 8-9 (Q18-Q25 Solution Decomposition)
-  const mathL1ByChapter = new Map<string, DrillQuestion[]>();
-  for (const q of MATH8A_L1_CHAPTER_QUESTIONS) {
-    const arr = mathL1ByChapter.get(q.chapter) ?? [];
-    arr.push(q);
-    mathL1ByChapter.set(q.chapter, arr);
-  }
-
-  const extraStationSpecs: ReadonlyArray<{
-    order: number;
-    shortTitle: string;
-    bossTitle: string;
-    bossSubtitlePrefix: string;
-    chapters: ReadonlyArray<{
-      chapter: string;
-      idPrefix: string;
-      part1Label: string;
-      part2Label: string;
-      splitAt?: number;
-    }>;
-  }> = [
-    {
-      order: 6,
-      shortTitle: 'Ch13–Ch15 · 几何 L1 零基础扫盲',
-      bossTitle: '几何 L1 扫盲 · 守关 Boss',
-      bossSubtitlePrefix: '三角形与轴对称基础复检',
-      chapters: [
-        {
-          chapter: 'Ch13 · 三角形基础扫盲',
-          idPrefix: 'math-l1-ch13',
-          part1Label: 'Ch13 三角形 · 三边与三线基础',
-          part2Label: 'Ch13 三角形 · 内外角计算扫盲',
-          splitAt: 8,
-        },
-        {
-          chapter: 'Ch14 · 全等三角形基础扫盲',
-          idPrefix: 'math-l1-ch14',
-          part1Label: 'Ch14 全等三角形 · 概念与五判定（上）',
-          part2Label: 'Ch14 全等三角形 · 判定与角平分线（下）',
-          splitAt: 8,
-        },
-        {
-          chapter: 'Ch15 · 轴对称与等腰三角形扫盲',
-          idPrefix: 'math-l1-ch15',
-          part1Label: 'Ch15 轴对称 · 对称坐标与垂平线',
-          part2Label: 'Ch15 轴对称 · 等腰等边与30°角',
-          splitAt: 7,
-        },
-      ],
-    },
-    {
-      order: 7,
-      shortTitle: 'Ch16–Ch18 · 代数 L1 零基础扫盲',
-      bossTitle: '代数 L1 扫盲 · 守关 Boss',
-      bossSubtitlePrefix: '整式、因式与分式基础复检',
-      chapters: [
-        {
-          chapter: 'Ch16 · 整式乘法与公式扫盲',
-          idPrefix: 'math-l1-ch16',
-          part1Label: 'Ch16 整式乘法 · 幂运算与多项式乘',
-          part2Label: 'Ch16 整式乘法 · 平方差与完全平方',
-          splitAt: 8,
-        },
-        {
-          chapter: 'Ch17 · 因式分解基础扫盲',
-          idPrefix: 'math-l1-ch17',
-          part1Label: 'Ch17 因式分解 · 概念与提公因式',
-          part2Label: 'Ch17 因式分解 · 公式法分解扫盲',
-          splitAt: 8,
-        },
-        {
-          chapter: 'Ch18 · 分式基础扫盲',
-          idPrefix: 'math-l1-ch18',
-          part1Label: 'Ch18 分式 · 概念、有意义与约分',
-          part2Label: 'Ch18 分式 · 乘除加减与负指数',
-          splitAt: 8,
-        },
-      ],
-    },
-    {
-      order: 8,
-      shortTitle: 'Q18–Q25 · 几何与整式解答拆解',
-      bossTitle: '几何整式解答 · 守关 Boss',
-      bossSubtitlePrefix: '证明模型、将军饮马与化简综合',
-      chapters: [
-        {
-          chapter: '解答拆解 · 全等几何证明与辅助线',
-          idPrefix: 'math-sol-cong',
-          part1Label: '解答拆解 · 全等隐含条件与经典模型',
-          part2Label: '解答拆解 · 全等辅助线与导角计算',
-        },
-        {
-          chapter: '解答拆解 · 轴对称与将军饮马最值',
-          idPrefix: 'math-sol-sym',
-          part1Label: '解答拆解 · 将军饮马与分类讨论',
-          part2Label: '解答拆解 · 折叠导角与30°角连锁',
-        },
-        {
-          chapter: '解答拆解 · 整式化简求值与因式应用',
-          idPrefix: 'math-sol-poly',
-          part1Label: '解答拆解 · 整式去括号与分组分解',
-          part2Label: '解答拆解 · 整体代换与知二求二',
-        },
-      ],
-    },
-    {
-      order: 9,
-      shortTitle: 'Q18–Q25 · 分式与方程解答拆解',
-      bossTitle: '分式方程解答 · 守关 Boss',
-      bossSubtitlePrefix: '化简避增根与工程行程应用综合',
-      chapters: [
-        {
-          chapter: '解答拆解 · 分式化简求值与避增根',
-          idPrefix: 'math-sol-feval',
-          part1Label: '解答拆解 · 分式通分约分与禁忌值',
-          part2Label: '解答拆解 · 混合化简与规范代值',
-        },
-        {
-          chapter: '解答拆解 · 分式方程去分母与验增根',
-          idPrefix: 'math-sol-feq',
-          part1Label: '解答拆解 · 去分母排雷与含参讨论',
-          part2Label: '解答拆解 · 分式方程精准求解验根',
-        },
-        {
-          chapter: '解答拆解 · 工程与行程分式方程应用',
-          idPrefix: 'math-sol-fapp',
-          part1Label: '解答拆解 · 工程与行程列方程建模',
-          part2Label: '解答拆解 · 顺逆水与提效双检验求解',
-        },
-      ],
-    },
-  ];
-
-  for (const spec of extraStationSpecs) {
-    const stationId = `math-st-${spec.order}`;
-    const accent = MATH_STATION_ACCENTS[(spec.order - 1) % MATH_STATION_ACCENTS.length] ?? '#0284C7';
-    const levels: LevelNode[] = [];
-
-    for (const ch of spec.chapters) {
-      const chQs = mathL1ByChapter.get(ch.chapter) ?? [];
-      if (chQs.length === 0) continue;
-      const cut = ch.splitAt ?? Math.ceil(chQs.length / 2);
-      const part1 = chQs.slice(0, cut);
-      const part2 = chQs.slice(cut);
-
-      levels.push({
-        id: `${ch.idPrefix}-1`,
-        subject: 'math',
-        stationId,
-        stationTitle: spec.shortTitle,
-        indexInStation: levels.length + 1,
-        globalIndex: 0,
-        title: ch.part1Label,
-        subtitle: `${ch.chapter} · ${part1.length} 题（草稿纸演算）`,
-        estMinutes: estimateLessonMinutes(part1.length),
-        kind: 'lesson',
-        questionIds: part1.map((q) => q.id),
-        unitIndex: spec.order,
-      });
-
-      if (part2.length > 0) {
-        levels.push({
-          id: `${ch.idPrefix}-2`,
-          subject: 'math',
-          stationId,
-          stationTitle: spec.shortTitle,
-          indexInStation: levels.length + 1,
-          globalIndex: 0,
-          title: ch.part2Label,
-          subtitle: `${ch.chapter} · ${part2.length} 题（草稿纸演算）`,
-          estMinutes: estimateLessonMinutes(part2.length),
-          kind: 'lesson',
-          questionIds: part2.map((q) => q.id),
-          unitIndex: spec.order,
-        });
-      }
-    }
-
-    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
-    const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
-    stations.push({
-      id: stationId,
-      subject: 'math',
-      order: spec.order,
-      title: `第 ${spec.order} 站 · ${spec.shortTitle}`,
-      subtitle: `${levels.length} 个微关 · 共 ${totalQs} 题（可与模拟卷并行攻克）`,
-      accent,
-      levels,
-      chests: buildChestsForStation('math', stationId, levels),
-      bossLevel: {
-        id: `${stationId}-boss`,
-        subject: 'math',
-        stationId,
-        stationTitle: spec.shortTitle,
-        indexInStation: levels.length + 1,
-        globalIndex: 0,
-        title: spec.bossTitle,
-        subtitle: `${spec.bossSubtitlePrefix} · ${bossQIds.length} 题`,
-        estMinutes: 8,
-        kind: 'boss',
-        questionIds: bossQIds,
-        unitIndex: spec.order,
-      },
-    });
-  }
-
-  // Stations 10-15: Ch13-Ch18 《查漏补缺精讲》45 Knowledge Cards + 405 L1/L2/L3 Layered Drills
-  const mathDeepByKp = new Map<string, DrillQuestion[]>();
-  for (const q of MATH8A_DEEP_QUESTIONS) {
-    if (!q.kpId) continue;
-    const arr = mathDeepByKp.get(q.kpId) ?? [];
-    arr.push(q);
-    mathDeepByKp.set(q.kpId, arr);
-  }
-
-  const sortedMathKps = [...MATH8A_KNOWLEDGE_POINTS].sort((a, b) => a.order - b.order);
-  const mathChapterOrder: string[] = [];
-  const mathChapterKps = new Map<string, typeof sortedMathKps>();
-  for (const kp of sortedMathKps) {
-    if (!mathChapterKps.has(kp.chapter)) {
-      mathChapterOrder.push(kp.chapter);
-      mathChapterKps.set(kp.chapter, []);
-    }
-    mathChapterKps.get(kp.chapter)!.push(kp);
-  }
-
-  for (const chapter of mathChapterOrder) {
-    const stationOrder = stations.length + 1;
-    const stationId = `math-st-${stationOrder}`;
-    const accent = MATH_STATION_ACCENTS[(stationOrder - 1) % MATH_STATION_ACCENTS.length] ?? '#1D4ED8';
-    const kpList = mathChapterKps.get(chapter) ?? [];
-    const levels: LevelNode[] = [];
-
-    for (const kp of kpList) {
-      const rawQs = mathDeepByKp.get(kp.id) ?? [];
-      if (rawQs.length === 0) continue;
-      const sortedQs = [...rawQs].sort(
-        (a, b) => questionDifficultyRank(a) - questionDifficultyRank(b)
-      );
-      levels.push({
-        id: `math-${kp.id.toLowerCase()}`,
-        subject: 'math',
-        stationId,
-        stationTitle: `${chapter} · 查漏补缺精讲`,
-        indexInStation: levels.length + 1,
-        globalIndex: 0,
-        title: kp.title,
-        subtitle: `${kp.section} · ${sortedQs.length} 题（精讲 + L1–L3 分层）`,
-        estMinutes: estimateLessonMinutes(sortedQs.length),
-        kind: 'lesson',
-        kpId: kp.id,
-        questionIds: sortedQs.map((q) => q.id),
-        unitIndex: stationOrder,
-      });
-    }
-
-    const bossQIds = pickInterleavedBossQuestions(levels, BOSS_QUESTION_TARGET, true);
-    const totalQs = levels.reduce((sum, l) => sum + l.questionIds.length, 0);
-    stations.push({
-      id: stationId,
-      subject: 'math',
-      order: stationOrder,
-      title: `第 ${stationOrder} 站 · ${chapter}（查漏补缺精讲）`,
-      subtitle: `${levels.length} 张精讲卡 · 共 ${totalQs} 题（L1–L3 分层，草稿纸演算）`,
-      accent,
-      levels,
-      chests: buildChestsForStation('math', stationId, levels),
-      bossLevel: {
-        id: `${stationId}-boss`,
-        subject: 'math',
-        stationId,
-        stationTitle: `${chapter} · 查漏补缺精讲`,
-        indexInStation: levels.length + 1,
-        globalIndex: 0,
-        title: `${chapter} · 精讲守关 Boss`,
-        subtitle: `跨节 L1–L3 综合抽测 · ${bossQIds.length} 题`,
-        estMinutes: 8,
-        kind: 'boss',
-        questionIds: bossQIds,
-        unitIndex: stationOrder,
-      },
     });
   }
 

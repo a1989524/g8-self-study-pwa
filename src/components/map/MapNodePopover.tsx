@@ -352,7 +352,7 @@ export const MapNodePopover: React.FC<MapNodePopoverProps> = ({
                 {completedCount > 1 ? ` · 已刷 ${completedCount} 次` : ''}
               </span>
             ) : (
-              <span>首通 +8 币 · 满 3 星共 +12 币</span>
+              <span>1 星 +6 币 · 2 星 +8 币 · 3 星 +12 币</span>
             )}
           </div>
         </div>

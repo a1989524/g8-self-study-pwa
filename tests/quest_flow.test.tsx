@@ -596,18 +596,25 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     });
   });
 
-  it('4. 数学第 1 关：招式锦囊零原题解 + 第一步思路 + 贴红标签留晚上一起看直接推进并同步写入 mathHelpIds', async () => {
+  it('4. 数学 V01 关：招式锦囊零原题解 + 第一步思路 + 贴红标签留晚上一起看直接推进并同步写入 mathHelpIds', async () => {
+    const seeded = createFastTestState();
+    seeded.settings.freeJumpUnlocked = true;
+    saveState(seeded);
+
     const root = createRoot(container);
     act(() => {
       root.render(React.createElement(App));
     });
 
-    // Switch to Math tab -> Start Math Level 1 (math-v01-p1)
+    // Switch to Math tab -> jump to V01-V02 station (math-st-1, order 11 in V4) -> Start math-v01-p1
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="subject-tab-math"]')!.click();
     });
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-start-recommended"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="station-banner-math-st-1"]')!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="level-node-math-v01-p1"]')!.click();
     });
     expect(await waitForEl(container, '[data-testid="math-learn-card"]')).not.toBeNull();
 
@@ -823,17 +830,24 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
   });
 
   it('6. [防复发回归] 数学关前 5 题全对 + 最后一题贴红标签跳过：必判 1 星（绝不误颁 2 星）并同步写入 mathHelpIds 与 block3_math.firstTryWrongIds', async () => {
+    const seeded = createFastTestState();
+    seeded.settings.freeJumpUnlocked = true;
+    saveState(seeded);
+
     const root = createRoot(container);
     act(() => {
       root.render(React.createElement(App));
     });
 
-    // Switch to Math tab -> Start Math Level 1 (math-v01-p1, 6 MC questions)
+    // Switch to Math tab -> jump to V01 station (math-st-1) -> Start math-v01-p1 (6 MC questions)
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="subject-tab-math"]')!.click();
     });
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-start-recommended"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-testid="station-banner-math-st-1"]')!.click();
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[data-testid="level-node-math-v01-p1"]')!.click();
     });
     expect(await waitForEl(container, '[data-testid="math-learn-card"]')).not.toBeNull();
     for (let guard = 0; guard < 6 && container.querySelector('[data-testid="math-learn-card"]'); guard++) {
@@ -1358,7 +1372,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
 
   it('11. [STAR-CABIN] 互动星屋轻拍冒泡 + 白帽 0 重复扭蛋抽取与摆放 + 商店购买萌宠 + 槽位换装/卸下 + 家长 3 关防分心闸门', async () => {
     const seeded = createFastTestState(new Date('2026-12-15T09:00:00+08:00'));
-    seeded.wallet.coins = 80;
+    seeded.wallet.coins = 130;
     seeded.wallet.goldStars = 2;
     seeded.wallet.gachaTokens = 1;
     saveState(seeded);
@@ -1431,7 +1445,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       container.querySelector<HTMLButtonElement>('[data-testid="btn-equip-gacha-item"]')!.click();
     });
 
-    // Switch to Shop tab -> filter Pets -> buy pet-cat (55 coins) if not already won by gacha, else pet-shiba
+    // Switch to Shop tab -> filter Pets -> buy pet-cat (105 coins in V4) if not already won by gacha, else pet-shiba
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="tab-cabin-shop"]')!.click();
     });
@@ -1443,7 +1457,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
       container.querySelector<HTMLButtonElement>(`[data-testid="btn-buy-item-${targetPet}"]`)!.click();
     });
     const afterBuy = loadState();
-    expect(afterBuy.wallet.coins).toBe(25); // 80 - 55
+    expect(afterBuy.wallet.coins).toBe(25); // 130 - 105
     expect(afterBuy.wallet.goldStars).toBe(2); // Real goldStars 100% untouched!
     expect(afterBuy.starCabin?.equipped.pet).toBe(targetPet);
 

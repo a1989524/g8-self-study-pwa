@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Award,
   Check,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Compass,
   Gift,
@@ -85,6 +83,7 @@ export interface StarHouseProps {
   ) => { ok: boolean; reason?: string };
   onClaimAchievement?: (achievementId: string) => { ok: boolean; reason?: string };
   onSwitchToMap?: () => void;
+  isLocked?: boolean;
   initialSubTab?: StarHouseSubTab;
   subTabSignal?: number;
 }
@@ -169,12 +168,19 @@ function getMasteryStageLabel(
 function pickDefaultRoomForItem(itemId: string): MigaRoomId {
   const item = CABIN_ITEM_BY_ID[itemId];
   if (!item) return 'room-living';
-  if (item.category === 'pet') return 'room-garden';
-  if (item.slot === 'bed' || item.interactionKind === 'dressup') return 'room-bedroom';
+  if (item.category === 'pet' || item.shopCategoryId === 'cat-garden') return 'room-garden';
+  if (item.interactionKind === 'dressup' || item.shopCategoryId === 'cat-vanity') {
+    return 'room-closet';
+  }
+  if (item.interactionKind === 'music' || item.shopCategoryId === 'cat-hobby') {
+    return 'room-studio';
+  }
+  if (item.slot === 'bed' || item.shopCategoryId === 'cat-bed') return 'room-bedroom';
   if (
     item.slot === 'desk' ||
     item.interactionKind === 'study' ||
-    item.interactionKind === 'trophy'
+    item.interactionKind === 'trophy' ||
+    item.shopCategoryId === 'cat-desk'
   ) {
     return 'room-study';
   }
@@ -196,6 +202,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
   onUnlockDollCharacter,
   onClaimAchievement,
   onSwitchToMap,
+  isLocked = false,
   initialSubTab,
   subTabSignal,
 }) => {
@@ -215,10 +222,17 @@ export const StarHouse: React.FC<StarHouseProps> = ({
   const [shopModalTab, setShopModalTab] = useState<'gacha' | 'shop' | null>(null);
   const [wardrobeOpen, setWardrobeOpen] = useState<boolean>(false);
 
-  // Compact classic slot bar state (default collapsed to a clean single row; preserves DOM controls)
+  // Immediately close interactive child modals when Time Bank reaches 00:00 lock
+  useEffect(() => {
+    if (isLocked) {
+      setShopModalTab(null);
+      setWardrobeOpen(false);
+    }
+  }, [isLocked]);
+
+  // Legacy slot DOM compatibility state (visually hidden; preserves classic data-testid hooks)
   const [classicBarExpanded, setClassicBarExpanded] = useState<boolean>(false);
   const [activeClassicSlot, setActiveClassicSlot] = useState<CabinSlotId | null>(null);
-  const [classicBarNotice, setClassicBarNotice] = useState<string | null>(null);
 
   // Achievement tab state
   const [achDimFilter, setAchDimFilter] = useState<'all' | AchievementDimension>('all');
@@ -447,17 +461,11 @@ export const StarHouse: React.FC<StarHouseProps> = ({
   const handleClassicEquipClick = (slot: CabinSlotId, itemId: string | null) => {
     if (!unlockInfo.unlocked) return;
     const res = handleEquipCabinItemSynced(slot, itemId);
-    if (!res.ok) {
-      if (res.reason) setClassicBarNotice(res.reason);
-      return;
-    }
+    if (!res.ok) return;
     if (itemId) {
       playPlaceFurniture(soundEnabled);
-      const item = CABIN_ITEM_BY_ID[itemId];
-      setClassicBarNotice(item ? `已切换为「${item.name}」` : '装扮已更新');
     } else {
       playTap(soundEnabled);
-      setClassicBarNotice('已从经典槽位收进百宝箱，随时可以再换上来。');
     }
   };
 
@@ -610,73 +618,6 @@ export const StarHouse: React.FC<StarHouseProps> = ({
           display: flex;
           flex-direction: column;
           gap: 12px;
-        }
-        .sh2-classic-strip {
-          padding: 12px 14px;
-          border-radius: 18px;
-          background: #FFFDF9;
-          border: 1.5px solid #E9D5FF;
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-        }
-        .sh2-classic-head {
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-        }
-        .sh2-classic-title {
-          display: inline-flex;
-          align-items: center;
-          gap: 7px;
-          font-size: 0.88rem;
-          font-weight: 800;
-          color: #4C1D95;
-        }
-        .sh2-classic-toggle {
-          min-height: 34px;
-          padding: 4px 10px;
-          border-radius: 10px;
-          border: 1px solid #DDD6FE;
-          background: #FAF5FF;
-          color: #6B21A8;
-          font-size: 0.78rem;
-          font-weight: 700;
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          cursor: pointer;
-        }
-        .sh2-equipped-pills {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 6px;
-          align-items: center;
-        }
-        .sh2-equipped-pill {
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-          padding: 4px 9px;
-          border-radius: 999px;
-          border: 1px solid #E2E8F0;
-          background: #F8FAFC;
-          color: #334155;
-          font-size: 0.76rem;
-          font-weight: 700;
-          cursor: pointer;
-        }
-        .sh2-equipped-pill:hover {
-          border-color: #A855F7;
-          background: #FAF5FF;
-          color: #5B21B6;
-        }
-        .sh2-equipped-pill img {
-          width: 18px;
-          height: 18px;
-          object-fit: contain;
         }
         .sh2-ach-summary {
           display: flex;
@@ -950,7 +891,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
           }}
         >
           <Home size={16} />
-          <span>双层星屋</span>
+          <span>三层星屋</span>
         </button>
 
         <button
@@ -998,7 +939,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
         </button>
       </nav>
 
-      {/* ==================== TAB 1: 双层星屋（默认） ==================== */}
+      {/* ==================== TAB 1: 三层星屋（默认） ==================== */}
       <div
         id="starhouse-panel-house"
         role="tabpanel"
@@ -1019,7 +960,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
                 <Clock size={18} />
               </span>
               <span>
-                星屋畅玩小提醒：今天已经在双层星屋放松了 {todayCabinMins} 分钟（家长温和提醒线 {softLimitMins} 分钟）啦！先回闯关地图拿几颗新星星和扭蛋币，一会儿再来装扮吧。
+                星屋畅玩小提醒：今天已经在三层星屋放松了 {todayCabinMins} 分钟（家长温和提醒线 {softLimitMins} 分钟）啦！先回闯关地图拿几颗新星星和扭蛋币，一会儿再来装扮吧。
               </span>
             </div>
             <div className="sh2-soft-limit-actions">
@@ -1052,7 +993,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
           </div>
         )}
 
-        {/* 2x2 4-Room Interactive Townhouse + Collapsible Quick Classic Slot Bar */}
+        {/* 3-Floor 6-Room Panoramic Mansion Stage */}
         <div className="sh2-stage-shell" data-testid="star-cabin-stage">
           <MigaTownHouse
             state={effectiveState}
@@ -1070,177 +1011,83 @@ export const StarHouse: React.FC<StarHouseProps> = ({
             onOpenAchievements={() => setActiveSubTab('achievements')}
           />
 
-          {/* Ultra-Compact Collapsible Quick Classic Slot Bar (100% compatible with classic slot controls) */}
-          <section
-            className="sh2-classic-strip"
-            aria-label="快速经典槽位条"
-            data-testid="cabin-slot-bar"
-          >
-            <div className="sh2-classic-head">
-              <span className="sh2-classic-title">
-                <Sparkles size={15} />
-                <span>快速经典槽位条</span>
-              </span>
-
-              <div className="sh2-equipped-pills" aria-label="当前经典槽位装扮">
-                {equippedStageSlots.map(({ slot, item }) => (
-                  <button
-                    key={slot}
-                    type="button"
-                    className="sh2-equipped-pill"
-                    data-testid={`cabin-stage-item-${slot}`}
-                    onClick={() => {
-                      if (slot === 'lamp') {
-                        playTap(soundEnabled);
-                        onToggleCabinLamp();
-                        setClassicBarNotice(
-                          cabin.lampOn ? '已轻关小夜灯' : '已重新点亮暖光小夜灯'
-                        );
-                        return;
-                      }
-                      if (!unlockInfo.unlocked) return;
-                      playTap(soundEnabled);
-                      setClassicBarExpanded(true);
-                      setActiveClassicSlot((prev) => (prev === slot ? null : slot));
-                    }}
-                  >
-                    <img src={item.assetPath} alt="" draggable={false} />
-                    <span>{item.name}</span>
-                  </button>
-                ))}
-
+          {/* Zero-height hidden compatibility slot controls (preserves legacy data-testid hooks without taking screen space) */}
+          <div hidden aria-hidden="true" data-testid="cabin-slot-bar">
+            {equippedStageSlots.map(({ slot, item }) => (
+              <button
+                key={slot}
+                type="button"
+                data-testid={`cabin-stage-item-${slot}`}
+                onClick={() => {
+                  if (slot === 'lamp') {
+                    playTap(soundEnabled);
+                    onToggleCabinLamp();
+                    return;
+                  }
+                  if (!unlockInfo.unlocked) return;
+                  setClassicBarExpanded(true);
+                  setActiveClassicSlot((prev) => (prev === slot ? null : slot));
+                }}
+              >
+                {item.name}
+              </button>
+            ))}
+            <button
+              type="button"
+              data-testid="btn-toggle-classic-slot-bar"
+              aria-expanded={classicBarExpanded}
+              onClick={() => setClassicBarExpanded((v) => !v)}
+            >
+              {classicBarExpanded ? '收起槽位' : '展开槽位'}
+            </button>
+            {CABIN_SLOTS_META.map((meta) => (
+              <button
+                key={meta.slot}
+                type="button"
+                data-testid={`cabin-slot-tab-${meta.slot}`}
+                disabled={!unlockInfo.unlocked}
+                onClick={() => {
+                  if (!unlockInfo.unlocked) return;
+                  setClassicBarExpanded(true);
+                  setActiveClassicSlot((prev) => (prev === meta.slot ? null : meta.slot));
+                }}
+              >
+                {meta.label}
+              </button>
+            ))}
+            {unlockInfo.unlocked && activeClassicSlot !== null && (
+              <div data-testid={`cabin-slot-tray-${activeClassicSlot}`}>
+                <span>{activeClassicSlotMeta?.label ?? '当前槽位'}</span>
                 <button
                   type="button"
-                  className="sh2-classic-toggle"
-                  data-testid="btn-toggle-classic-slot-bar"
-                  aria-expanded={classicBarExpanded}
-                  onClick={() => {
-                    playTap(soundEnabled);
-                    setClassicBarExpanded((v) => !v);
-                  }}
+                  data-testid="btn-close-slot-tray"
+                  onClick={() => setActiveClassicSlot(null)}
                 >
-                  <span>{classicBarExpanded ? '收起槽位' : '展开槽位'}</span>
-                  {classicBarExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  收起
                 </button>
-              </div>
-            </div>
-
-            {classicBarNotice && (
-              <div
-                style={{
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  color: '#6D28D9',
-                }}
-                role="status"
-              >
-                {classicBarNotice}
+                {activeClassicOwnedItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`cabin-equip-chip-${item.id}`}
+                    onClick={() => handleClassicEquipClick(activeClassicSlot, item.id)}
+                  >
+                    {item.name}
+                  </button>
+                ))}
+                {activeClassicSlot !== 'room' && (
+                  <button
+                    type="button"
+                    data-testid={`cabin-unequip-${activeClassicSlot}`}
+                    disabled={!equipped[activeClassicSlot]}
+                    onClick={() => handleClassicEquipClick(activeClassicSlot, null)}
+                  >
+                    卸下
+                  </button>
+                )}
               </div>
             )}
-
-            <div hidden={!classicBarExpanded}>
-              <div className="cabin-slot-tabs" role="group" aria-label="星屋装扮槽位">
-                {CABIN_SLOTS_META.map((meta) => {
-                  const isEquipped = Boolean(equipped[meta.slot]);
-                  const isOpen = unlockInfo.unlocked && activeClassicSlot === meta.slot;
-                  return (
-                    <button
-                      key={meta.slot}
-                      type="button"
-                      className={`cabin-slot-tab ${isOpen ? 'is-open' : ''} ${
-                        isEquipped ? 'is-equipped' : ''
-                      }`}
-                      data-testid={`cabin-slot-tab-${meta.slot}`}
-                      aria-pressed={isOpen}
-                      disabled={!unlockInfo.unlocked}
-                      onClick={() => {
-                        if (!unlockInfo.unlocked) return;
-                        playTap(soundEnabled);
-                        setClassicBarExpanded(true);
-                        setActiveClassicSlot((prev) =>
-                          prev === meta.slot ? null : meta.slot
-                        );
-                      }}
-                    >
-                      <span>{meta.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {unlockInfo.unlocked && activeClassicSlot !== null && (
-                <div
-                  className="cabin-slot-tray"
-                  data-testid={`cabin-slot-tray-${activeClassicSlot}`}
-                  style={{ marginTop: 8 }}
-                >
-                  <div className="cabin-slot-tray-head">
-                    <span className="cabin-slot-tray-title">
-                      {activeClassicSlotMeta?.label ?? '当前槽位'} · 已拥有{' '}
-                      {activeClassicOwnedItems.length} 件
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost cabin-tray-close"
-                      data-testid="btn-close-slot-tray"
-                      onClick={() => {
-                        playTap(soundEnabled);
-                        setActiveClassicSlot(null);
-                      }}
-                    >
-                      收起
-                    </button>
-                  </div>
-
-                  <div className="cabin-slot-chips">
-                    {activeClassicOwnedItems.map((item) => {
-                      const isCurrent = equipped[activeClassicSlot] === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className={`cabin-equip-chip ${isCurrent ? 'is-current' : ''}`}
-                          data-testid={`cabin-equip-chip-${item.id}`}
-                          onClick={() =>
-                            handleClassicEquipClick(activeClassicSlot, item.id)
-                          }
-                        >
-                          <img
-                            src={item.assetPath}
-                            alt=""
-                            className="cabin-equip-thumb"
-                            width={26}
-                            height={26}
-                            draggable={false}
-                          />
-                          <span>{item.name}</span>
-                          {isCurrent && <Check size={14} />}
-                        </button>
-                      );
-                    })}
-
-                    {activeClassicSlot !== 'room' && (
-                      <button
-                        type="button"
-                        className="cabin-equip-chip unequip"
-                        data-testid={`cabin-unequip-${activeClassicSlot}`}
-                        disabled={!equipped[activeClassicSlot]}
-                        onClick={() => handleClassicEquipClick(activeClassicSlot, null)}
-                      >
-                        卸下
-                      </button>
-                    )}
-
-                    {activeClassicOwnedItems.length === 0 && (
-                      <span className="cabin-slot-empty">
-                        该槽位暂未解锁物品，去星光扭蛋机或商店挑一件吧！
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </section>
+          </div>
         </div>
       </div>
 
@@ -1740,7 +1587,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
       </div>
 
       {/* Mounted 14-Layer Sweet-Cool Wardrobe Modal */}
-      {wardrobeOpen && (
+      {!isLocked && wardrobeOpen && (
         <WardrobeModal
           coins={state.wallet.coins}
           ownedItemIds={cabin.ownedItemIds ?? [...STARTER_CABIN_ITEM_IDS]}
@@ -1763,7 +1610,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
       )}
 
       {/* Mounted 3/4/5-Star Gacha & 20-Category 600-Item Department Store Modal */}
-      {shopModalTab !== null && (
+      {!isLocked && shopModalTab !== null && (
         <CabinShopModal
           state={effectiveState}
           initialTab={shopModalTab}

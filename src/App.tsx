@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, WifiOff, X } from 'lucide-react';
+import { BookOpen, Clock, Compass, KeyRound, Lock, WifiOff, X } from 'lucide-react';
 import type {
   AppStateV1,
   BlockSessionResult,
@@ -59,6 +59,15 @@ import {
   toggleMathHelpId,
   useWeeklyShieldForToday,
 } from './core/rewardEngine';
+import {
+  consumePlaySeconds,
+  ensureTodayTimeBank,
+  formatCountdownMmSs,
+  getSecondsToNextPlayMinute,
+  grantBonusPlayMinutes,
+  normalizePlayTimeRatio,
+  recordActiveStudySeconds,
+} from './core/timeBank';
 import { fireStarConfetti } from './core/confettiCanvas';
 import {
   playAchievementUnlock,
@@ -124,6 +133,11 @@ const DRAFT_SAVE_DEBOUNCE_MS = 400;
 const CABIN_TIMER_INTERVAL_MS = 60_000;
 const CABIN_MINUTES_RETENTION_DAYS = 30;
 const MS_PER_DAY = 86_400_000;
+const STUDY_BANK_TICK_MS = 5_000;
+const STUDY_BANK_STEP_SEC = 5;
+const STUDY_AFK_WINDOW_MS = 90_000;
+const PLAY_BANK_TICK_MS = 1_000;
+const PLAY_BANK_PERSIST_INTERVAL_TICKS = 5;
 const DRAFT_QUOTA_WARNING =
   '本地存储空间接近上限，草稿未能及时写入，请尽快在家长中心导出 JSON 备份。';
 
@@ -235,6 +249,9 @@ export const App: React.FC = () => {
   consecutiveClearsRef.current = consecutiveClearsToday;
 
   const [showParentGate, setShowParentGate] = useState(false);
+  const [parentGatePurpose, setParentGatePurpose] = useState<'open-center' | 'grant-play-5m'>(
+    'open-center'
+  );
   const [parentUnlocked, setParentUnlocked] = useState(false);
   const [parentSubTab, setParentSubTab] = useState<ParentSubTab>('receipt');
   const [parentNotice, setParentNotice] = useState<string | null>(null);
@@ -248,7 +265,8 @@ export const App: React.FC = () => {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
 
-  const dateKey = getLocalDateKey();
+  const [liveDateKey, setLiveDateKey] = useState<string>(() => getLocalDateKey());
+  const dateKey = liveDateKey;
   const currentWeekKey = getIsoWeekKey();
   const activeSubject: QuestSubjectTab = state.lastActiveSubject ?? 'bio';
   const activeSubjectTier: SubjectTier = getSubjectTier(state, activeSubject);
@@ -257,6 +275,14 @@ export const App: React.FC = () => {
   const draftTimerRef = useRef<number | null>(null);
   const pendingDraftRef = useRef<SavedQuestSession | null>(null);
   const hasPendingDraftRef = useRef<boolean>(false);
+
+  // Study-to-Play Time Bank interaction, lock-focus & flush refs
+  const lastInteractionAtRef = useRef<number>(Date.now());
+  const dirtyTimeBankRef = useRef<boolean>(false);
+  const playBankTicksSinceSaveRef = useRef<number>(0);
+  const studyBankTicksSinceSaveRef = useRef<number>(0);
+  const starHouseWrapRef = useRef<HTMLDivElement | null>(null);
+  const lockBackToMapBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const persistDraftWithWarning = useCallback(
     (session: SavedQuestSession | null): boolean => {
@@ -327,12 +353,25 @@ export const App: React.FC = () => {
     }
   }, [mainSaveVersion, persistDraftWithWarning]);
 
-  // Flush debounced draft session on pagehide, tab hidden, or unmount
+  // Flush debounced draft session & unsaved time-bank ticks on pagehide, tab hidden, or unmount
   useEffect(() => {
-    const onPageHide = () => flushPendingDraft();
+    const flushUnsavedTimeBank = () => {
+      if (!dirtyTimeBankRef.current) return;
+      dirtyTimeBankRef.current = false;
+      playBankTicksSinceSaveRef.current = 0;
+      saveStateWithQuotaGuard({
+        ...stateRef.current,
+        savedSession: null,
+      });
+    };
+    const onPageHide = () => {
+      flushPendingDraft();
+      flushUnsavedTimeBank();
+    };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         flushPendingDraft();
+        flushUnsavedTimeBank();
       }
     };
     window.addEventListener('pagehide', onPageHide);
@@ -341,8 +380,53 @@ export const App: React.FC = () => {
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       flushPendingDraft();
+      flushUnsavedTimeBank();
     };
   }, [flushPendingDraft]);
+
+  // Anti-AFK real interaction timestamp tracker (pointerdown / keydown / click + throttled wheel / scroll)
+  useEffect(() => {
+    const markInteraction = () => {
+      lastInteractionAtRef.current = Date.now();
+    };
+    let lastScrollMark = 0;
+    const markScrollInteraction = () => {
+      const now = Date.now();
+      if (now - lastScrollMark >= 1000) {
+        lastScrollMark = now;
+        lastInteractionAtRef.current = now;
+      }
+    };
+    window.addEventListener('pointerdown', markInteraction, { passive: true });
+    window.addEventListener('keydown', markInteraction, { passive: true });
+    window.addEventListener('click', markInteraction, { passive: true });
+    window.addEventListener('wheel', markScrollInteraction, { passive: true });
+    window.addEventListener('scroll', markScrollInteraction, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', markInteraction);
+      window.removeEventListener('keydown', markInteraction);
+      window.removeEventListener('click', markInteraction);
+      window.removeEventListener('wheel', markScrollInteraction);
+      window.removeEventListener('scroll', markScrollInteraction, true);
+    };
+  }, []);
+
+  // Midnight date rollover watcher so leaving the app open across 00:00 refreshes daily time bank & records
+  useEffect(() => {
+    const checkDateRollover = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      const nextKey = getLocalDateKey();
+      setLiveDateKey((prev) => (prev === nextKey ? prev : nextKey));
+    };
+    const timer = window.setInterval(checkDateRollover, 30_000);
+    document.addEventListener('visibilitychange', checkDateRollover);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', checkDateRollover);
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle('large-text', state.settings.largeText);
@@ -609,7 +693,7 @@ export const App: React.FC = () => {
     (payload: LevelCompletionPayload): LevelCompletionOutcome => {
       const outcome = applyLevelCompletion(stateRef.current, payload);
       let finalState = outcome.state;
-      if (!payload.isPracticeOnly) {
+      if (!payload.isPracticeOnly && !payload.isRevenge) {
         const nextConsecutive = consecutiveClearsRef.current + 1;
         consecutiveClearsRef.current = nextConsecutive;
         setConsecutiveClearsToday(nextConsecutive);
@@ -762,13 +846,24 @@ export const App: React.FC = () => {
   );
 
   const handleRollCabinGacha = useCallback(
-    (): { ok: boolean; itemId?: string; starTier?: GachaStarTier; reason?: string } => {
+    (): {
+      ok: boolean;
+      itemId?: string;
+      starTier?: GachaStarTier;
+      paidWithCoins?: number;
+      reason?: string;
+    } => {
       const res = rollCabinGacha(stateRef.current);
       if (res.ok) {
         stateRef.current = res.state;
         setState(res.state);
         setMainSaveVersion((v) => v + 1);
-        return { ok: true, itemId: res.item?.id, starTier: res.starTier };
+        return {
+          ok: true,
+          itemId: res.item?.id,
+          starTier: res.starTier,
+          ...(res.paidWithCoins ? { paidWithCoins: res.paidWithCoins } : {}),
+        };
       }
       return { ok: false, reason: res.reason };
     },
@@ -1022,6 +1117,21 @@ export const App: React.FC = () => {
     [commitState]
   );
 
+  const handleGrantBonusPlayMinutes = useCallback(
+    (mins: number) => {
+      const safeMins = Math.max(1, Math.floor(mins));
+      const todayKey = getLocalDateKey();
+      commitState((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        playTimeBank: grantBonusPlayMinutes(prev.playTimeBank, safeMins, todayKey),
+      }));
+      setParentNotice(`已为今日星屋时间银行临时加时 +${safeMins} 分钟。`);
+      setStarHouseNotice(`家长已通过密码验证，星屋临时加时 +${safeMins} 分钟！`);
+    },
+    [commitState]
+  );
+
   const handleUseShield = useCallback(() => {
     const res = useWeeklyShieldForToday(stateRef.current, dateKey);
     if (res.ok) {
@@ -1128,7 +1238,7 @@ export const App: React.FC = () => {
           : `${SUBJECT_NAMES[revengeSession.subject]} · 顺路复仇星点`,
         subtitle: isPracticeOnly
           ? `${revengeSession.questionIds.length} 题精准巩固（清零错题 · 刷新记忆）`
-          : `${revengeSession.questionIds.length} 题秒清（双倍成长）`,
+          : `${revengeSession.questionIds.length} 题秒清（今日首清 +6 币）`,
         estMinutes: Math.max(3, Math.ceil(revengeSession.questionIds.length * 1.2)),
         kind: 'lesson',
         questionIds: revengeSession.questionIds,
@@ -1149,6 +1259,134 @@ export const App: React.FC = () => {
   }, [activeLevel, revengeSession, state]);
 
   const isZenMode = Boolean(activeLevel);
+  const playTimeRatio = normalizePlayTimeRatio(state.settings.playTimeEarnRatio);
+  const todayTimeBank = ensureTodayTimeBank(state.playTimeBank, dateKey);
+  const isTimeBankLocked = playTimeRatio > 0 && todayTimeBank.remainingPlaySec <= 0;
+  const isActiveStudyView =
+    isZenMode || Boolean(practiceSession) || (parentUnlocked && parentSubTab === 'knowledge');
+
+  // Study-to-Play Time Bank: accumulate focused study time every 5s when active (non-AFK <= 90s),
+  // batching localStorage writes every 5 ticks (25s) or immediately when a new play minute is earned / on exit.
+  useEffect(() => {
+    if (!isActiveStudyView) {
+      return;
+    }
+    lastInteractionAtRef.current = Date.now();
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      if (Date.now() - lastInteractionAtRef.current > STUDY_AFK_WINDOW_MS) {
+        return;
+      }
+      const todayKey = getLocalDateKey();
+      const prev = stateRef.current;
+      const ratio = normalizePlayTimeRatio(prev.settings.playTimeEarnRatio);
+      const nextBank = recordActiveStudySeconds(
+        prev.playTimeBank,
+        STUDY_BANK_STEP_SEC,
+        ratio,
+        todayKey
+      );
+      if (nextBank === prev.playTimeBank) return;
+      const earnedNewPlaySec = nextBank.remainingPlaySec !== (prev.playTimeBank?.remainingPlaySec ?? 0);
+      const nextState: AppStateV1 = {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        playTimeBank: nextBank,
+      };
+      stateRef.current = nextState;
+      setState(nextState);
+      studyBankTicksSinceSaveRef.current += 1;
+      if (earnedNewPlaySec || studyBankTicksSinceSaveRef.current >= PLAY_BANK_PERSIST_INTERVAL_TICKS) {
+        dirtyTimeBankRef.current = false;
+        studyBankTicksSinceSaveRef.current = 0;
+        setMainSaveVersion((v) => v + 1);
+      } else {
+        dirtyTimeBankRef.current = true;
+      }
+    }, STUDY_BANK_TICK_MS);
+    return () => {
+      window.clearInterval(timer);
+      if (dirtyTimeBankRef.current) {
+        dirtyTimeBankRef.current = false;
+        studyBankTicksSinceSaveRef.current = 0;
+        setMainSaveVersion((v) => v + 1);
+      }
+    };
+  }, [isActiveStudyView]);
+
+  // Enforce DOM inertness on wrapped StarHouse & move keyboard focus into hard-lock overlay at 00:00
+  useEffect(() => {
+    const wrap = starHouseWrapRef.current as (HTMLDivElement & { inert?: boolean }) | null;
+    if (wrap) {
+      wrap.inert = isTimeBankLocked;
+    }
+    if (isTimeBankLocked && frontTab === 'stars' && !showParentGate) {
+      lockBackToMapBtnRef.current?.focus();
+    }
+  }, [isTimeBankLocked, frontTab, showParentGate]);
+
+  // Study-to-Play Time Bank: 1s live countdown while playing in Star House / Dress-up / 20-Category Shop
+  useEffect(() => {
+    if (
+      frontTab !== 'stars' ||
+      isZenMode ||
+      parentUnlocked ||
+      practiceSession ||
+      showParentGate ||
+      playTimeRatio === 0 ||
+      isTimeBankLocked
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      const todayKey = getLocalDateKey();
+      const prev = stateRef.current;
+      const ratio = normalizePlayTimeRatio(prev.settings.playTimeEarnRatio);
+      const nextBank = consumePlaySeconds(prev.playTimeBank, 1, ratio, todayKey);
+      if (nextBank === prev.playTimeBank) {
+        return;
+      }
+      const nextState: AppStateV1 = {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        playTimeBank: nextBank,
+      };
+      stateRef.current = nextState;
+      setState(nextState);
+      playBankTicksSinceSaveRef.current += 1;
+      if (
+        nextBank.remainingPlaySec <= 0 ||
+        playBankTicksSinceSaveRef.current >= PLAY_BANK_PERSIST_INTERVAL_TICKS
+      ) {
+        dirtyTimeBankRef.current = false;
+        playBankTicksSinceSaveRef.current = 0;
+        setMainSaveVersion((v) => v + 1);
+      } else {
+        dirtyTimeBankRef.current = true;
+      }
+    }, PLAY_BANK_TICK_MS);
+    return () => {
+      window.clearInterval(timer);
+      if (dirtyTimeBankRef.current) {
+        dirtyTimeBankRef.current = false;
+        playBankTicksSinceSaveRef.current = 0;
+        setMainSaveVersion((v) => v + 1);
+      }
+    };
+  }, [
+    frontTab,
+    isZenMode,
+    parentUnlocked,
+    practiceSession,
+    showParentGate,
+    playTimeRatio,
+    isTimeBankLocked,
+  ]);
 
   // Gentle Star Cabin play time tracking: +1 min every 60s while viewing StarHouse (prunes >30d keys)
   useEffect(() => {
@@ -1221,6 +1459,7 @@ export const App: React.FC = () => {
             style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.88em' }}
             onClick={() => {
               setParentSubTab('settings');
+              setParentGatePurpose('open-center');
               setShowParentGate(true);
             }}
           >
@@ -1367,6 +1606,7 @@ export const App: React.FC = () => {
               setFrontTab('mistakes');
             }}
             onChangeSubjectTier={handleChangeSubjectTier}
+            onGrantBonusPlayMinutes={handleGrantBonusPlayMinutes}
             onChangeParentPin={handleChangeParentPin}
             onDismissPinResetAlert={handleDismissPinResetAlert}
             onStartPractice={handleStartPractice}
@@ -1456,7 +1696,7 @@ export const App: React.FC = () => {
                 }}
               >
                 <AppIcon name="cabin" size={18} />
-                <span>双层星屋</span>
+                <span>三层星屋</span>
                 {claimableAchievementsCount > 0 && (
                   <span
                     data-testid="nav-stars-ach-badge"
@@ -1516,6 +1756,7 @@ export const App: React.FC = () => {
                 aria-label="进入家长中心"
                 onClick={() => {
                   playTap(state.settings.soundEnabled);
+                  setParentGatePurpose('open-center');
                   setShowParentGate(true);
                 }}
               >
@@ -1565,40 +1806,275 @@ export const App: React.FC = () => {
           )}
 
           {frontTab === 'stars' && (
-            <Suspense fallback={<LazyViewSkeleton testId="star-house-skeleton" />}>
-              <StarHouse
-                state={state}
-                dateKey={dateKey}
-                initialSubTab={starHouseInitialSubTab}
-                subTabSignal={starHouseSubTabSignal}
-                onSubmitWishRequest={handleSubmitWishRequest}
-                onBuyCabinItem={handleBuyCabinItem}
-                onRollCabinGacha={handleRollCabinGacha}
-                onEquipCabinItem={handleEquipCabinItem}
-                onToggleCabinLamp={handleToggleCabinLamp}
-                onUpdateTownPlacements={handleUpdateTownPlacements}
-                onUpdateDollOutfit={handleUpdateDollOutfit}
-                onBuyWardrobeItem={handleBuyWardrobeItem}
-                onUnlockDollCharacter={handleUnlockDollCharacter}
-                onClaimAchievement={handleClaimAchievement}
-                onSwitchToMap={() => setFrontTab('map')}
-                notice={starHouseNotice}
-              />
-            </Suspense>
+            <div className="time-bank-starhouse-shell" style={{ position: 'relative' }}>
+              {/* Unified Study-to-Play Time Bank floating countdown bar */}
+              <div
+                data-testid="time-bank-countdown-bar"
+                style={{
+                  position: 'sticky',
+                  top: 8,
+                  zIndex: 45,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '10px 16px',
+                  marginBottom: 12,
+                  borderRadius: 16,
+                  background:
+                    playTimeRatio > 0 && todayTimeBank.remainingPlaySec <= 30
+                      ? 'linear-gradient(135deg, #fff1f2 0%, #fef3c7 100%)'
+                      : 'linear-gradient(135deg, #f0fdfa 0%, #eff6ff 100%)',
+                  border:
+                    playTimeRatio > 0 && todayTimeBank.remainingPlaySec <= 30
+                      ? '2px solid #f59e0b'
+                      : '1.5px solid #99f6e4',
+                  boxShadow: '0 6px 18px rgba(15, 23, 42, 0.08)',
+                  color: '#0f172a',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      fontWeight: 800,
+                      fontSize: '0.96em',
+                      color:
+                        playTimeRatio > 0 && todayTimeBank.remainingPlaySec <= 30
+                          ? '#b45309'
+                          : '#0f766e',
+                    }}
+                  >
+                    <Clock size={18} />
+                    <span>星屋游玩倒计时：</span>
+                    <strong
+                      data-testid="time-bank-remaining"
+                      style={{ fontVariantNumeric: 'tabular-nums', fontSize: '1.12em' }}
+                    >
+                      {playTimeRatio === 0
+                        ? '不限时'
+                        : formatCountdownMmSs(todayTimeBank.remainingPlaySec)}
+                    </strong>
+                  </span>
+                  {playTimeRatio > 0 && (
+                    <span
+                      style={{
+                        fontSize: '0.84em',
+                        color: '#475569',
+                        fontWeight: 600,
+                      }}
+                    >
+                      学 {playTimeRatio} 分钟换 1 分钟 · 再专注学习{' '}
+                      {formatCountdownMmSs(
+                        getSecondsToNextPlayMinute(todayTimeBank, playTimeRatio, dateKey)
+                      )}{' '}
+                      到账 +01:00
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  data-testid="btn-time-bank-go-map"
+                  style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.86em' }}
+                  onClick={() => {
+                    playTap(state.settings.soundEnabled);
+                    setFrontTab('map');
+                  }}
+                >
+                  <Compass size={16} /> 去地图赚时间
+                </button>
+              </div>
+
+              {/* StarHouse, Dress-up Room & 20-Category Shop wrapped under Time Bank */}
+              <div
+                ref={starHouseWrapRef}
+                aria-hidden={isTimeBankLocked}
+                style={
+                  isTimeBankLocked
+                    ? {
+                        pointerEvents: 'none',
+                        userSelect: 'none',
+                        filter: 'blur(5px)',
+                        opacity: 0.45,
+                      }
+                    : undefined
+                }
+              >
+                <Suspense fallback={<LazyViewSkeleton testId="star-house-skeleton" />}>
+                  <StarHouse
+                    state={state}
+                    dateKey={dateKey}
+                    isLocked={isTimeBankLocked}
+                    initialSubTab={starHouseInitialSubTab}
+                    subTabSignal={starHouseSubTabSignal}
+                    onSubmitWishRequest={handleSubmitWishRequest}
+                    onBuyCabinItem={handleBuyCabinItem}
+                    onRollCabinGacha={handleRollCabinGacha}
+                    onEquipCabinItem={handleEquipCabinItem}
+                    onToggleCabinLamp={handleToggleCabinLamp}
+                    onUpdateTownPlacements={handleUpdateTownPlacements}
+                    onUpdateDollOutfit={handleUpdateDollOutfit}
+                    onBuyWardrobeItem={handleBuyWardrobeItem}
+                    onUnlockDollCharacter={handleUnlockDollCharacter}
+                    onClaimAchievement={handleClaimAchievement}
+                    onSwitchToMap={() => setFrontTab('map')}
+                    notice={starHouseNotice}
+                  />
+                </Suspense>
+              </div>
+
+              {/* Hard-lock full-screen overlay when play time reaches 00:00 */}
+              {isTimeBankLocked && (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="星屋游玩时间已用完"
+                  data-testid="time-bank-lock-overlay"
+                  style={{
+                    position: 'fixed',
+                    inset: 0,
+                    zIndex: 1100,
+                    background: 'rgba(15, 23, 42, 0.72)',
+                    backdropFilter: 'blur(8px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: 20,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '100%',
+                      maxWidth: 460,
+                      borderRadius: 24,
+                      background: '#fffdf7',
+                      border: '2px solid #fcd34d',
+                      boxShadow: '0 24px 60px rgba(15, 23, 42, 0.35)',
+                      padding: '28px 24px',
+                      textAlign: 'center',
+                      color: '#0f172a',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 60,
+                        height: 60,
+                        borderRadius: '50%',
+                        background: '#fef3c7',
+                        border: '2px solid #f59e0b',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginBottom: 14,
+                        color: '#b45309',
+                      }}
+                    >
+                      <Lock size={28} />
+                    </div>
+                    <h2 style={{ margin: '0 0 8px', fontSize: '1.35em', fontWeight: 900 }}>
+                      星屋游玩时间已用完（00:00）
+                    </h2>
+                    <p
+                      style={{
+                        margin: '0 0 14px',
+                        fontSize: '0.94em',
+                        lineHeight: 1.65,
+                        color: '#475569',
+                      }}
+                    >
+                      当前防沉迷时间银行规则为「专注学习 <strong>{playTimeRatio} 分钟</strong> 换取{' '}
+                      <strong>1 分钟</strong> 游玩」。回到探险地图继续闯关或刷题，每满 {playTimeRatio}{' '}
+                      分钟自动到账 <strong>+01:00</strong>！
+                    </p>
+                    <div
+                      style={{
+                        padding: '10px 14px',
+                        borderRadius: 14,
+                        background: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        fontSize: '0.86em',
+                        color: '#334155',
+                        marginBottom: 20,
+                      }}
+                    >
+                      今日学赚 <strong>{Math.floor(todayTimeBank.totalEarnedSecToday / 60)}</strong>{' '}
+                      分钟 · 已游玩{' '}
+                      <strong>{Math.floor(todayTimeBank.totalSpentSecToday / 60)}</strong> 分钟 ·
+                      距下次到账还差{' '}
+                      <strong>
+                        {formatCountdownMmSs(
+                          getSecondsToNextPlayMinute(todayTimeBank, playTimeRatio, dateKey)
+                        )}
+                      </strong>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <button
+                        ref={lockBackToMapBtnRef}
+                        type="button"
+                        className="btn btn-primary"
+                        data-testid="btn-time-bank-lock-go-map"
+                        style={{ width: '100%', minHeight: 48, fontSize: '1em', fontWeight: 800 }}
+                        onClick={() => {
+                          playTap(state.settings.soundEnabled);
+                          setFrontTab('map');
+                        }}
+                      >
+                        <Compass size={19} /> 回到探险地图赚时间
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-amber"
+                        data-testid="btn-time-bank-parent-bonus"
+                        style={{ width: '100%', minHeight: 44, fontSize: '0.92em', fontWeight: 700 }}
+                        onClick={() => {
+                          playTap(state.settings.soundEnabled);
+                          setParentGatePurpose('grant-play-5m');
+                          setShowParentGate(true);
+                        }}
+                      >
+                        <KeyRound size={17} /> 家长输密码临时加时 +5 分钟
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </main>
 
         {showParentGate && (
-          <ParentGate
-            storedPinHash={state.parentPinHash}
-            soundEnabled={state.settings.soundEnabled}
-            onSuccess={() => {
-              setShowParentGate(false);
-              setParentUnlocked(true);
-            }}
-            onResetPinToDefault={handleResetPinToDefault}
-            onClose={() => setShowParentGate(false)}
-          />
+          <div style={{ position: 'relative', zIndex: 1300 }}>
+            <ParentGate
+              storedPinHash={state.parentPinHash}
+              soundEnabled={state.settings.soundEnabled}
+              allowResetPin={parentGatePurpose !== 'grant-play-5m'}
+              onSuccess={() => {
+                setShowParentGate(false);
+                if (parentGatePurpose === 'grant-play-5m') {
+                  setParentGatePurpose('open-center');
+                  handleGrantBonusPlayMinutes(5);
+                } else {
+                  setParentUnlocked(true);
+                }
+              }}
+              onResetPinToDefault={handleResetPinToDefault}
+              onClose={() => {
+                setShowParentGate(false);
+                setParentGatePurpose('open-center');
+              }}
+            />
+          </div>
         )}
 
         {twinBlitzSubject && (

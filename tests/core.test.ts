@@ -711,7 +711,7 @@ describe('[STYLE-A-QUEST] 微关星级、防刷币汇总、宝箱幂等、心愿
     expect(replay.state.levelProgress?.['bio-sw-k01']?.completedCount).toBe(2);
     expect(replay.state.dailyRecords[dateKey]?.blockResults.block1_biogeo?.firstTryWrongIds).toContain('BIO-21');
 
-    // Revenge first clear bonus: 8 + 4 (3-star) + 6 (revenge) = 18 coins
+    // Revenge daily cap 1x: +6 coins (0 gacha tokens)
     const rev = applyLevelCompletion(replay.state, {
       levelId: 'revenge-bio-2026-12-14',
       subject: 'bio',
@@ -727,27 +727,30 @@ describe('[STYLE-A-QUEST] 微关星级、防刷币汇总、宝箱幂等、心愿
       skippedCount: 0,
       isRevenge: true,
     });
-    expect(rev.coinsAwarded).toBe(18);
-    expect(rev.state.wallet.coins).toBe(30);
+    expect(rev.coinsAwarded).toBe(6);
+    expect(rev.gachaTokensAwarded).toBe(0);
+    expect(rev.state.wallet.coins).toBe(18);
     expect(verifyReceiptChecksum(buildDailyReceipt(rev.state, dateKey))).toBe(true);
   });
 
-  it('claimMilestoneChest 幂等防重领并同步计入当日总币', () => {
+  it('claimMilestoneChest 幂等防重领、夹紧 8–12 币且 0 扭蛋币并同步计入当日总币', () => {
     const dateKey = '2026-12-14';
     const base = createInitialState(new Date('2026-12-14T09:00:00+08:00'));
 
     const first = claimMilestoneChest(base, 'bio-st-1-chest-1', 15, dateKey);
     expect(first.ok).toBe(true);
-    expect(first.coinsAwarded).toBe(15);
-    expect(first.state.wallet.coins).toBe(15);
-    expect(first.state.wallet.lifetimeCoins).toBe(15);
-    expect(first.state.dailyRecords[dateKey]?.totalCoinsEarned).toBe(15);
+    expect(first.coinsAwarded).toBe(12);
+    expect(first.gachaTokensAwarded).toBe(0);
+    expect(first.state.wallet.coins).toBe(12);
+    expect(first.state.wallet.lifetimeCoins).toBe(12);
+    expect(first.state.dailyRecords[dateKey]?.totalCoinsEarned).toBe(12);
     expect(first.state.claimedChests).toContain('bio-st-1-chest-1');
 
     const dup = claimMilestoneChest(first.state, 'bio-st-1-chest-1', 15, dateKey);
     expect(dup.ok).toBe(false);
     expect(dup.coinsAwarded).toBe(0);
-    expect(dup.state.wallet.coins).toBe(15);
+    expect(dup.gachaTokensAwarded).toBe(0);
+    expect(dup.state.wallet.coins).toBe(12);
     expect(dup.state.claimedChests).toEqual(['bio-st-1-chest-1']);
   });
 
@@ -902,24 +905,24 @@ describe('[STAR-CABIN-GACHA] 互动星屋、白帽 0 重复扭蛋机、防刷币
     base.wallet.coins = 50;
     base.wallet.goldStars = 3;
 
-    // 1) Insufficient coins for pet-cat (55 coins) -> fails without mutating wallet or goldStars
+    // 1) Insufficient coins for pet-cat (105 coins in V4) -> fails without mutating wallet or goldStars
     const failBuy = buyCabinItem(base, 'pet-cat');
     expect(failBuy.ok).toBe(false);
     expect(failBuy.state.wallet.coins).toBe(50);
     expect(failBuy.state.wallet.goldStars).toBe(3);
 
-    // 2) Affordable item: lamp-mushroom (25 coins) -> succeeds, goldStars untouched, does not auto-equip
+    // 2) Affordable item: lamp-mushroom (36 coins in V4) -> succeeds, goldStars untouched, does not auto-equip
     const okBuy = buyCabinItem(base, 'lamp-mushroom');
     expect(okBuy.ok).toBe(true);
     expect(okBuy.item?.id).toBe('lamp-mushroom');
-    expect(okBuy.state.wallet.coins).toBe(25);
+    expect(okBuy.state.wallet.coins).toBe(14);
     expect(okBuy.state.wallet.goldStars).toBe(3);
     expect(okBuy.state.starCabin?.ownedItemIds).toContain('lamp-mushroom');
 
     // 3) Duplicate purchase rejected
     const dupBuy = buyCabinItem(okBuy.state, 'lamp-mushroom');
     expect(dupBuy.ok).toBe(false);
-    expect(dupBuy.state.wallet.coins).toBe(25);
+    expect(dupBuy.state.wallet.coins).toBe(14);
 
     // 4) Equip unowned item rejected; mismatched slot rejected; unequipping 'room' rejected
     expect(equipCabinItem(okBuy.state, 'pet', 'pet-cat').ok).toBe(false);
@@ -1026,7 +1029,7 @@ describe('[STAR-CABIN-GACHA] 互动星屋、白帽 0 重复扭蛋机、防刷币
     expect(bossReplay.gachaTokensAwarded).toBe(0);
     expect(bossReplay.state.wallet.gachaTokens).toBe(2);
 
-    // Revenge first clear -> +1 gachaToken
+    // Revenge first clear -> +6 coins & 0 gachaTokens (V4 tightened gacha economy)
     const revFirst = applyLevelCompletion(bossReplay.state, {
       levelId: 'revenge-bio-2026-12-15',
       subject: 'bio',
@@ -1042,19 +1045,21 @@ describe('[STAR-CABIN-GACHA] 互动星屋、白帽 0 重复扭蛋机、防刷币
       skippedCount: 0,
       isRevenge: true,
     });
-    expect(revFirst.gachaTokensAwarded).toBe(1);
-    expect(revFirst.state.wallet.gachaTokens).toBe(3);
+    expect(revFirst.coinsAwarded).toBe(6);
+    expect(revFirst.gachaTokensAwarded).toBe(0);
+    expect(revFirst.state.wallet.gachaTokens).toBe(2);
 
-    // Milestone chest claim -> +1 gachaToken, second claim -> 0
+    // Milestone chest claim -> 8-12 coins & 0 gachaTokens, second claim -> 0
     const chest1 = claimMilestoneChest(revFirst.state, 'chest-bio-1', 15, dateKey);
     expect(chest1.ok).toBe(true);
-    expect(chest1.gachaTokensAwarded).toBe(1);
-    expect(chest1.state.wallet.gachaTokens).toBe(4);
+    expect(chest1.coinsAwarded).toBe(12);
+    expect(chest1.gachaTokensAwarded).toBe(0);
+    expect(chest1.state.wallet.gachaTokens).toBe(2);
     const chestDup = claimMilestoneChest(chest1.state, 'chest-bio-1', 15, dateKey);
     expect(chestDup.ok).toBe(false);
     expect(chestDup.gachaTokensAwarded).toBe(0);
 
-    // Parent anti-distraction gate: 0 (open), 3 (needs 1 more since 2 cleared today), 6 (needs 4 more)
+    // Parent anti-distraction gate: 0 (open), 3 (needs 2 more since only 1 real Boss level cleared today; revenge does not count)
     const gateState = {
       ...chest1.state,
       settings: { ...chest1.state.settings, cabinUnlockAfterLevels: 3 as const },
@@ -1066,7 +1071,7 @@ describe('[STAR-CABIN-GACHA] 互动星屋、白帽 0 重复扭蛋机、防刷币
     });
     expect(isCabinDecorUnlocked(gateState, dateKey)).toEqual({
       unlocked: false,
-      remainingLevels: 1,
+      remainingLevels: 2,
       required: 3,
     });
 
@@ -1074,7 +1079,7 @@ describe('[STAR-CABIN-GACHA] 互动星屋、白帽 0 重复扭蛋机、防刷币
     const roundTrip = importStateJson(exportStateJson(gateState), now);
     expect(roundTrip.ok).toBe(true);
     if (roundTrip.ok) {
-      expect(roundTrip.state.wallet.gachaTokens).toBe(4);
+      expect(roundTrip.state.wallet.gachaTokens).toBe(2);
       expect(roundTrip.state.settings.cabinUnlockAfterLevels).toBe(3);
       expect(roundTrip.state.starCabin).toEqual(gateState.starCabin);
     }

@@ -326,6 +326,8 @@ export interface DailyRecord {
   usedWeeklyShield: boolean;
   physicsCheckedIds: string[];
   activeMinutes: number;
+  /** Number of rewarded daily revenge completions credited on this dateKey (capped at 1/day) */
+  revengeRewardCount?: number;
 }
 
 export interface DailyReceipt {
@@ -340,6 +342,16 @@ export interface DailyReceipt {
   unlockedEarlyOff: boolean;
   firstTryWrongIds: string[];
   checksum: string;
+}
+
+export type PlayTimeEarnRatio = 0 | 3 | 5 | 8;
+
+export interface PlayTimeBankState {
+  dateKey: string;
+  studyCarrySec: number;
+  remainingPlaySec: number;
+  totalEarnedSecToday: number;
+  totalSpentSecToday: number;
 }
 
 export interface AppSettings {
@@ -363,6 +375,8 @@ export interface AppSettings {
   eyeRestIntervalLevels?: 3 | 4;
   /** Minimum dwell seconds before turning pages on knowledge & quiz screens (default: 15) */
   minPageDwellSec?: 0 | 10 | 15 | 20 | 30;
+  /** Study-to-play time bank earn ratio: study N mins for 1 min of Star House play (0 = unlimited, default: 5) */
+  playTimeEarnRatio?: PlayTimeEarnRatio;
 }
 
 export type QuestSubjectTab =
@@ -626,4 +640,6 @@ export interface AppStateV1 {
   dailyCabinMinutes?: Record<string, number>;
   /** Eye-rest prompt count triggered per local dateKey (YYYY-MM-DD) */
   dailyEyeRestPrompts?: Record<string, number>;
+  /** Study-to-play time bank state for Star House anti-addiction countdown & hard lock */
+  playTimeBank?: PlayTimeBankState;
 }

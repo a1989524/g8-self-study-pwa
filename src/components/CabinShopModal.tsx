@@ -35,6 +35,7 @@ import {
   type DollLayerSlot,
   type DollWardrobeItemDef,
 } from '../core/dollRig';
+import { GACHA_COIN_COST } from '../core/rewardEngine';
 import {
   playGachaShake,
   playPlaceFurniture,
@@ -395,8 +396,12 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
     ? filteredShopItems.slice(0, renderLimit)
     : filteredShopItems;
 
+  const canRollWithToken = gachaTokens >= 1;
+  const canRollWithCoins = !canRollWithToken && state.wallet.coins >= GACHA_COIN_COST;
+  const canRollGacha = unownedGachaItems.length > 0 && (canRollWithToken || canRollWithCoins);
+
   const handleRollGacha = useCallback(() => {
-    if (unownedGachaItems.length === 0 || gachaTokens < 1) {
+    if (!canRollGacha) {
       return;
     }
     const res = onRollCabinGacha();
@@ -418,7 +423,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
       setIsShaking(false);
       shakeTimerRef.current = null;
     }, 320);
-  }, [gachaTokens, onRollCabinGacha, unownedGachaItems.length]);
+  }, [canRollGacha, onRollCabinGacha]);
 
   const handleEquipWonItem = useCallback(() => {
     if (!wonItem) return;
@@ -520,6 +525,21 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
       }}
     >
       <style>{`
+        .csm-economy-guide {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          padding: 7px 12px;
+          border-radius: 12px;
+          background: linear-gradient(135deg, #FEFCE8 0%, #FAF5FF 60%, #F0FDFA 100%);
+          border: 1px solid #E9D5FF;
+          color: #4C1D95;
+          font-size: 0.76rem;
+          font-weight: 700;
+          line-height: 1.4;
+          text-align: center;
+        }
         .csm-pity-card {
           border-radius: 16px;
           padding: 12px 14px;
@@ -921,6 +941,12 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
           </button>
         </div>
 
+        <div className="csm-economy-guide" data-testid="shop-economy-guide">
+          <span>
+            闯关 1 星 6 币 / 2 星 8 币 / 3 星 12 币（升星补差额，不重复刷）｜约 20 分钟换 1 件 3 星好物，1 小时换 1 抽扭蛋
+          </span>
+        </div>
+
         {feedbackMsg && (
           <div className="feedback-banner info cabin-modal-feedback" role="status">
             {feedbackMsg}
@@ -1148,7 +1174,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
                   <AppIcon name="gacha" size={88} />
                   {!allCollected && (
                     <p className="cabin-gacha-idle-hint">
-                      击败守关 Boss、攻克复仇错题、开启阶段宝箱、领取成就或拿每日金星都可得扭蛋币！
+                      首通守关 Boss 或拿到每日金星可得扭蛋币，也可直接花费 {GACHA_COIN_COST} 能量币（约 1 小时学习）开启 1 抽！
                     </p>
                   )}
                 </div>
@@ -1171,9 +1197,9 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
                   isShaking ? 'gacha-shaking' : ''
                 }`}
                 data-testid="btn-roll-gacha"
-                disabled={allCollected || gachaTokens < 1}
+                disabled={!canRollGacha}
                 onPointerDown={() => {
-                  if (!allCollected && gachaTokens >= 1) {
+                  if (canRollGacha) {
                     playGachaShake(soundEnabled);
                   }
                 }}
@@ -1183,9 +1209,11 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
                 <span>
                   {allCollected
                     ? '全扭蛋池已集齐（不扣币）'
-                    : gachaTokens < 1
-                      ? '扭蛋币不足（去闯关获取）'
-                      : '摇一摇开扭蛋'}
+                    : canRollWithToken
+                      ? '使用 1 枚扭蛋币开启'
+                      : canRollWithCoins
+                        ? `花费 ${GACHA_COIN_COST} 能量币开启（约 1 小时学习）`
+                        : `还差 ${Math.max(1, GACHA_COIN_COST - state.wallet.coins)} 币（约 1 小时学习换 1 抽）`}
                 </span>
               </button>
             </div>
@@ -1698,7 +1726,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
           starTier={wonStarTier}
           soundEnabled={soundEnabled}
           remainingTokens={gachaTokens}
-          canRollAgain={!allCollected && gachaTokens >= 1}
+          canRollAgain={canRollGacha}
           isAlreadyApplied={wonItemEquipped}
           revealSeq={revealSeq}
           onPrimaryAction={() => {

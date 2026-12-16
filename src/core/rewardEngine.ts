@@ -41,6 +41,20 @@ const RECEIPT_SALT = 'G8-SELFSTUDY-V1-2026';
 const BLIND_GUESS_MS_THRESHOLD = 1500;
 const DEFAULT_DAILY_LEVEL_TARGET = 6;
 
+/** Strict tiered coin payouts per level star rating (delta-only on star upgrades, 0 on same/lower replay) */
+export const STAR_COIN_REWARDS: Readonly<Record<0 | 1 | 2 | 3, number>> = {
+  0: 0,
+  1: 6,
+  2: 8,
+  3: 12,
+};
+
+/** Daily revenge coin reward (capped at 1 rewarded revenge per local dateKey, 0 gacha tokens) */
+export const REVENGE_DAILY_COINS = 6;
+
+/** Direct coin cost for 1 gacha roll when gachaTokens === 0 (~1 hour focused study = 100 coins = 1 roll) */
+export const GACHA_COIN_COST = 100;
+
 /**
  * Anti-gaming blind-guess detector (anti-frustration edition):
  * NEVER penalizes genuine low accuracy (< 50%) when the student is thinking!
@@ -194,6 +208,7 @@ function createEmptyDailyRecord(dateKey: string): DailyRecord {
     usedWeeklyShield: false,
     physicsCheckedIds: [],
     activeMinutes: 0,
+    revengeRewardCount: 0,
   };
 }
 
@@ -350,39 +365,56 @@ export function applyLevelCompletion(
     };
   }
 
-  // Anti-farming:
-  // - First-ever clear awards base 8 coins (+4 for 3-star, +6 for revenge)
-  // - Upgrading an already-cleared <3-star level to 3-star awards a one-time +4 coin delta
-  // - All other replays award 0 coins
-  const isStarUpgradeToThree = !isFirstClear && prevStars < 3 && starsEarned === 3;
-  const coinsAwarded = isFirstClear
-    ? 8 + (starsEarned === 3 ? 4 : 0) + (payload.isRevenge ? 6 : 0)
-    : isStarUpgradeToThree
-      ? 4
-      : 0;
+  const prevDaily = state.dailyRecords[payload.dateKey] ?? createEmptyDailyRecord(payload.dateKey);
+  const prevRevengeRewardCount = Math.max(0, Math.floor(prevDaily.revengeRewardCount ?? 0));
 
-  const nextLevelRecord: LevelProgressRecord = {
-    levelId: payload.levelId,
-    stars: prevProgress
-      ? (Math.max(prevProgress.stars, starsEarned) as 0 | 1 | 2 | 3)
-      : starsEarned,
-    bestAccuracyPct: prevProgress
-      ? Math.max(prevProgress.bestAccuracyPct, accuracyPct)
-      : accuracyPct,
-    completedCount: (prevProgress?.completedCount ?? 0) + 1,
-    lastPlayedAt: payload.completedAt,
-  };
+  // Anti-farming tiered economy:
+  // - Standard & Boss levels: strict star delta (1-star=6, 2-star=8, 3-star=12); upgrades pay only
+  //   the delta, same-star or lower-star replays always pay 0 coins.
+  // - Daily revenge (isRevenge): capped at 1 rewarded run per day (+6 coins), 0 gacha tokens.
+  let coinsAwarded: number;
+  let nextRevengeRewardCount = prevRevengeRewardCount;
+  if (payload.isRevenge) {
+    const canAwardRevenge = prevRevengeRewardCount < 1;
+    coinsAwarded = canAwardRevenge ? REVENGE_DAILY_COINS : 0;
+    if (canAwardRevenge) {
+      nextRevengeRewardCount = prevRevengeRewardCount + 1;
+    }
+  } else {
+    const bestStars = Math.max(prevStars, starsEarned) as 0 | 1 | 2 | 3;
+    coinsAwarded = Math.max(0, STAR_COIN_REWARDS[bestStars] - STAR_COIN_REWARDS[prevStars]);
+  }
+
+  const nextLevelProgress: Record<string, LevelProgressRecord> = payload.isRevenge
+    ? prevProgressMap
+    : {
+        ...prevProgressMap,
+        [payload.levelId]: {
+          levelId: payload.levelId,
+          stars: prevProgress
+            ? (Math.max(prevProgress.stars, starsEarned) as 0 | 1 | 2 | 3)
+            : starsEarned,
+          bestAccuracyPct: prevProgress
+            ? Math.max(prevProgress.bestAccuracyPct, accuracyPct)
+            : accuracyPct,
+          completedCount: (prevProgress?.completedCount ?? 0) + 1,
+          lastPlayedAt: payload.completedAt,
+        },
+      };
 
   const prevDailyLevelsMap = state.dailyLevelsCleared ?? {};
   const prevDailyLevels = prevDailyLevelsMap[payload.dateKey] ?? [];
-  const alreadyClearedToday = prevDailyLevels.includes(payload.levelId);
-  const nextDailyLevels = alreadyClearedToday
-    ? prevDailyLevels
-    : [...prevDailyLevels, payload.levelId];
+  const alreadyClearedToday = payload.isRevenge
+    ? false
+    : prevDailyLevels.includes(payload.levelId);
+  // Revenge runs never count toward daily level star targets (prevents cross-subject revenge farming)
+  const nextDailyLevels =
+    payload.isRevenge || alreadyClearedToday
+      ? prevDailyLevels
+      : [...prevDailyLevels, payload.levelId];
   const dailyLevelsCount = nextDailyLevels.length;
 
   // Aggregate into dailyRecords[dateKey] so ParentCenter's DailyReceipt & checksum stay 100% live
-  const prevDaily = state.dailyRecords[payload.dateKey] ?? createEmptyDailyRecord(payload.dateKey);
   const prevBlock = prevDaily.blockResults[payload.blockId];
   const safeDuration = Math.max(0, payload.durationSec);
   const incomingWrongIds = Array.from(new Set(payload.firstTryWrongIds)).sort();
@@ -448,10 +480,9 @@ export function applyLevelCompletion(
   const qualifiesForStar = dailyLevelsCount >= dailyTarget;
   const newlyAwardedStar = qualifiesForStar && !prevDaily.goldStarAwarded;
 
+  // Tightened gacha token economy: ONLY first-ever Boss clear or daily first Gold Star grants 1 token.
   const gachaTokensAwarded =
-    (isFirstClear && payload.isBoss ? 1 : 0) +
-    (isFirstClear && payload.isRevenge ? 1 : 0) +
-    (newlyAwardedStar ? 1 : 0);
+    (!payload.isRevenge && isFirstClear && payload.isBoss ? 1 : 0) + (newlyAwardedStar ? 1 : 0);
 
   const nextDaily: DailyRecord = {
     ...prevDaily,
@@ -459,6 +490,7 @@ export function applyLevelCompletion(
     totalCoinsEarned: nextDailyCoins,
     goldStarAwarded: prevDaily.goldStarAwarded || qualifiesForStar,
     activeMinutes: nextActiveMinutes,
+    revengeRewardCount: nextRevengeRewardCount,
   };
 
   const nextState: AppStateV1 = {
@@ -474,10 +506,7 @@ export function applyLevelCompletion(
       gachaTokens: (state.wallet.gachaTokens ?? 0) + gachaTokensAwarded,
       lifetimeGachaTokens: (state.wallet.lifetimeGachaTokens ?? 0) + gachaTokensAwarded,
     },
-    levelProgress: {
-      ...prevProgressMap,
-      [payload.levelId]: nextLevelRecord,
-    },
+    levelProgress: nextLevelProgress,
     dailyLevelsCleared: {
       ...prevDailyLevelsMap,
       [payload.dateKey]: nextDailyLevels,
@@ -508,8 +537,9 @@ export function claimMilestoneChest(
   if (!chestId || claimed.includes(chestId)) {
     return { ok: false, state, coinsAwarded: 0, gachaTokensAwarded: 0 };
   }
-  const safeCoins = Math.max(0, Math.round(coins));
-  const gachaTokensAwarded = 1;
+  const rawCoins = Number.isFinite(coins) ? Math.round(coins) : 8;
+  const safeCoins = Math.min(12, Math.max(8, rawCoins));
+  const gachaTokensAwarded = 0;
   const prevDaily = state.dailyRecords[dateKey] ?? createEmptyDailyRecord(dateKey);
   const nextDaily: DailyRecord = {
     ...prevDaily,
@@ -528,8 +558,6 @@ export function claimMilestoneChest(
         ...state.wallet,
         coins: state.wallet.coins + safeCoins,
         lifetimeCoins: state.wallet.lifetimeCoins + safeCoins,
-        gachaTokens: (state.wallet.gachaTokens ?? 0) + gachaTokensAwarded,
-        lifetimeGachaTokens: (state.wallet.lifetimeGachaTokens ?? 0) + gachaTokensAwarded,
       },
       dailyRecords: {
         ...state.dailyRecords,
@@ -919,6 +947,7 @@ export interface RollCabinGachaResult {
   state: AppStateV1;
   item?: CabinItemDef;
   starTier?: GachaStarTier;
+  paidWithCoins?: number;
   reason?: string;
 }
 
@@ -962,11 +991,13 @@ export function rollCabinGacha(
     return { ok: false, state, reason: '星屋图鉴已全部集齐，没有可抽取的新物品啦！' };
   }
   const tokens = state.wallet.gachaTokens ?? 0;
-  if (tokens < 1) {
+  const useToken = tokens >= 1;
+  const useCoins = !useToken && state.wallet.coins >= GACHA_COIN_COST;
+  if (!useToken && !useCoins) {
     return {
       ok: false,
       state,
-      reason: '扭蛋币不足（击败守关 Boss、复仇错题、开启宝箱或达成每日金星可得）。',
+      reason: `需要 1 枚扭蛋币或 ${GACHA_COIN_COST} 能量币（约 1 小时专注学习）`,
     };
   }
 
@@ -1042,12 +1073,14 @@ export function rollCabinGacha(
     ok: true,
     item: won,
     starTier: wonTier,
+    ...(useCoins ? { paidWithCoins: GACHA_COIN_COST } : {}),
     state: {
       ...state,
       updatedAt: new Date().toISOString(),
       wallet: {
         ...state.wallet,
-        gachaTokens: tokens - 1,
+        gachaTokens: useToken ? tokens - 1 : tokens,
+        coins: useCoins ? state.wallet.coins - GACHA_COIN_COST : state.wallet.coins,
       },
       starCabin: nextCabin,
     },

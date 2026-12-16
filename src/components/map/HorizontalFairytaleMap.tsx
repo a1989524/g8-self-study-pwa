@@ -653,7 +653,7 @@ export const HorizontalFairytaleMap: React.FC<HorizontalFairytaleMapProps> = ({
     if (suppressClickRef.current) return;
     if (isClaimed) {
       playTap(soundEnabled);
-      onNotify?.(`${chest.title} 已开启过啦（+${chest.coins} 能量币 +1 扭蛋币已入账）`, 'info');
+      onNotify?.(`${chest.title} 已开启过啦（+${chest.coins} 能量币已入账）`, 'info');
       return;
     }
     if (!isReady) {
@@ -670,7 +670,7 @@ export const HorizontalFairytaleMap: React.FC<HorizontalFairytaleMapProps> = ({
     burstTimerRef.current = window.setTimeout(() => {
       setBurstChestId(null);
     }, 1050);
-    onNotify?.(`能量宝箱开启！获得 +${chest.coins} 能量币 +1 扭蛋币`, 'gold');
+    onNotify?.(`能量宝箱开启！获得 +${chest.coins} 能量币`, 'gold');
   };
 
   const handleClosePopover = useCallback(() => {

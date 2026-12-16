@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CabinItemDef, GachaStarTier } from '../../core/types';
+import { GACHA_COIN_COST } from '../../core/rewardEngine';
 import { CABIN_SLOTS_META } from '../../data/cabinCatalog';
 import {
   cancelActiveConfetti,
@@ -858,7 +859,7 @@ export const GachaCinemaOverlay: React.FC<GachaCinemaOverlayProps> = ({
                 >
                   <Gift size={16} />
                   <span>
-                    再抽一次{remainingTokens > 0 ? ` (${remainingTokens})` : ''}
+                    再抽一次{remainingTokens > 0 ? ` (${remainingTokens})` : `（${GACHA_COIN_COST} 币）`}
                   </span>
                 </button>
               )}

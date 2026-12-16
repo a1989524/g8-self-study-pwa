@@ -6,6 +6,7 @@ import { playCorrect, playGentleWrong, playTap } from '../core/soundEngine';
 export interface ParentGateProps {
   storedPinHash?: string;
   soundEnabled: boolean;
+  allowResetPin?: boolean;
   onSuccess: () => void;
   onResetPinToDefault: () => void;
   onClose: () => void;
@@ -16,6 +17,7 @@ const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLEAR', '0', 
 export const ParentGate: React.FC<ParentGateProps> = ({
   storedPinHash,
   soundEnabled,
+  allowResetPin = true,
   onSuccess,
   onResetPinToDefault,
   onClose,
@@ -216,6 +218,7 @@ export const ParentGate: React.FC<ParentGateProps> = ({
           })}
         </div>
 
+        {allowResetPin && (
         <div className="pin-forgot-wrap">
           <button
             type="button"
@@ -258,6 +261,7 @@ export const ParentGate: React.FC<ParentGateProps> = ({
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

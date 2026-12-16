@@ -821,18 +821,18 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     });
     expect(container.querySelector('[data-testid="wardrobe-modal"]')).not.toBeNull();
 
-    // Buy a non-starter headwear dw-* item: dw-head-moon-lace (38 coins)
+    // Buy a non-starter headwear dw-* item: dw-head-moon-lace (82 coins in V4)
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="btn-wardrobe-buy-dw-head-moon-lace"]')!.click();
     });
-    // Unlock yuzu (65 coins)
+    // Unlock yuzu (95 coins in V4)
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="wardrobe-char-yuzu"]')!.click();
     });
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="btn-unlock-char-yuzu"]')!.click();
     });
-    // Unlock nightcat (95 coins)
+    // Unlock nightcat (210 coins in V4)
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="wardrobe-char-nightcat"]')!.click();
     });
@@ -846,7 +846,7 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     expect(ownedAfter).toContain('dw-head-moon-lace');
     expect(isDollCharacterUnlocked('yuzu', ownedAfter)).toBe(true);
     expect(isDollCharacterUnlocked('nightcat', ownedAfter)).toBe(true);
-    expect(reloaded.wallet.coins).toBe(400 - 38 - 65 - 95);
+    expect(reloaded.wallet.coins).toBe(400 - 82 - 95 - 210);
 
     // JSON export -> import round-trip also preserves dw-*, yuzu, nightcat 100%
     const roundTripped = importStateJson(exportStateJson(reloaded), new Date('2026-12-15T10:00:00+08:00'));
@@ -882,8 +882,15 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     });
     expect(await waitForEl(container, '[data-testid="miga-town-house"]')).not.toBeNull();
 
-    // 1) All 4 rooms rendered & quick-focus buttons switch rooms cleanly
-    const roomIds = ['room-bedroom', 'room-study', 'room-living', 'room-garden'] as const;
+    // 1) All 6 rooms rendered & quick-focus buttons switch rooms cleanly
+    const roomIds = [
+      'room-bedroom',
+      'room-closet',
+      'room-study',
+      'room-studio',
+      'room-living',
+      'room-garden',
+    ] as const;
     for (const rid of roomIds) {
       expect(container.querySelector(`[data-testid="miga-room-${rid}"]`)).not.toBeNull();
       const focusBtn = container.querySelector<HTMLButtonElement>(`[data-testid="btn-room-focus-${rid}"]`);
@@ -956,8 +963,8 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     // Dessert table interaction
     clickItem('init-living-dessert');
     expect(container.querySelector('[data-testid="cabin-speech-bubble"]')?.textContent).toContain('甜品桌');
-    // Vanity mirror -> opens WardrobeModal
-    clickItem('init-bed-vanity');
+    // Vanity mirror (in 3F right closet) -> opens WardrobeModal
+    clickItem('init-closet-vanity');
     expect(container.querySelector('[data-testid="wardrobe-modal"]')).not.toBeNull();
     act(() => {
       container.querySelector<HTMLButtonElement>('[data-testid="btn-close-wardrobe"]')!.click();
@@ -1132,7 +1139,7 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
       expect(entry?.canClaim, `Expected ${id} claimable`).toBe(true);
     }
 
-    // Pure engine idempotent claim test: first claim grants coins + gachaTokens + 5-star trophy, second claim rejected!
+    // Pure engine idempotent claim test: first claim grants V4 tier-4 coins (60) + gachaTokens (1) + 5-star trophy, second claim rejected!
     const streak30Def = ACHIEVEMENT_DEFS.find((a) => a.id === 'ach-streak-30')!;
     const claim1 = claimAchievementReward(state, {
       id: streak30Def.id,
@@ -1142,10 +1149,10 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
       nowIso: '2026-12-15T10:00:00.000Z',
     });
     expect(claim1.ok).toBe(true);
-    expect(claim1.coinsAwarded).toBe(100);
-    expect(claim1.gachaTokensAwarded).toBe(3);
+    expect(claim1.coinsAwarded).toBe(60);
+    expect(claim1.gachaTokensAwarded).toBe(1);
     expect(claim1.unlockedItemId).toBe('trophy-star-hourglass');
-    expect(claim1.state.wallet.coins).toBe(100);
+    expect(claim1.state.wallet.coins).toBe(60);
     expect(claim1.state.starCabin?.ownedItemIds).toContain('trophy-star-hourglass');
 
     const claimDup = claimAchievementReward(claim1.state, {
@@ -1158,7 +1165,7 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     expect(claimDup.ok).toBe(false);
     expect(claimDup.coinsAwarded).toBe(0);
     expect(claimDup.gachaTokensAwarded).toBe(0);
-    expect(claimDup.state.wallet.coins).toBe(100);
+    expect(claimDup.state.wallet.coins).toBe(60);
 
     // Full App UI test: claim ach-streak-30 inside StarHouse achievements tab -> stamp rendered & persisted
     saveState(state);
@@ -1194,7 +1201,7 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     const persisted = loadState();
     expect(persisted.claimedAchievements?.['ach-streak-30']?.rewardGranted).toBe(true);
     expect(persisted.starCabin?.ownedItemIds).toContain('trophy-star-hourglass');
-    expect(persisted.wallet.coins).toBe(100);
+    expect(persisted.wallet.coins).toBe(60);
     expect(ALL_QUESTIONS.length).toBe(3670);
 
     act(() => {
@@ -1523,7 +1530,7 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     });
 
     const vanityBtn = container.querySelector<HTMLButtonElement>(
-      '[data-testid="miga-item-init-bed-vanity"]'
+      '[data-testid="miga-item-init-closet-vanity"]'
     );
     expect(vanityBtn).not.toBeNull();
 

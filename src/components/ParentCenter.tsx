@@ -24,6 +24,7 @@ import type {
   DrillQuestion,
   FillQuestion,
   MathFormulaTip,
+  PlayTimeEarnRatio,
   QuestSubjectTab,
   SubjectTier,
   WishRewardItem,
@@ -33,6 +34,12 @@ import {
   formatStudentWrongChoice,
 } from '../core/mistakeBook';
 import { DEFAULT_PARENT_PIN, verifyParentPin } from '../core/storage';
+import {
+  ensureTodayTimeBank,
+  formatCountdownMmSs,
+  grantBonusPlayMinutes,
+  normalizePlayTimeRatio,
+} from '../core/timeBank';
 import { getSubjectTier, TIER_META } from '../core/tierEngine';
 import {
   ALL_EXTENDED_KNOWLEDGE_POINTS,
@@ -68,6 +75,7 @@ export interface ParentCenterProps {
   onRecordBackup?: (meta: BackupMetaSnapshot) => void;
   onOpenMistakeBook?: () => void;
   onChangeSubjectTier?: (subject: QuestSubjectTab, tier: SubjectTier) => void;
+  onGrantBonusPlayMinutes?: (mins: number) => void;
   onChangeParentPin: (newPin: string) => void;
   onDismissPinResetAlert?: () => void;
   onStartPractice: (opts: { title: string; paperTip: string; queue: DrillQuestion[] }) => void;
@@ -87,6 +95,12 @@ const CABIN_SOFT_LIMIT_OPTIONS: ReadonlyArray<{ value: 0 | 10 | 15 | 20; label: 
   { value: 10, label: '10 分钟' },
   { value: 15, label: '15 分钟' },
   { value: 20, label: '20 分钟' },
+];
+const PLAY_TIME_RATIO_OPTIONS: ReadonlyArray<{ value: PlayTimeEarnRatio; label: string }> = [
+  { value: 3, label: '3 分钟换 1 分钟' },
+  { value: 5, label: '5 分钟换 1 分钟（默认推荐）' },
+  { value: 8, label: '8 分钟换 1 分钟' },
+  { value: 0, label: '不限时' },
 ];
 const MIN_DWELL_OPTIONS: ReadonlyArray<{ value: 0 | 10 | 15 | 20 | 30; label: string }> = [
   { value: 0, label: '关闭（仅陪学/调试）' },
@@ -167,6 +181,7 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
   onRecordBackup,
   onOpenMistakeBook,
   onChangeSubjectTier,
+  onGrantBonusPlayMinutes,
   onChangeParentPin,
   onDismissPinResetAlert,
   onStartPractice,
@@ -210,6 +225,22 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
       ? rawMinDwell
       : 15;
   const todayCabinMins = Math.max(0, Math.floor(state.dailyCabinMinutes?.[dateKey] ?? 0));
+  const playTimeRatio: PlayTimeEarnRatio = normalizePlayTimeRatio(
+    state.settings.playTimeEarnRatio
+  );
+  const todayTimeBank = ensureTodayTimeBank(state.playTimeBank, dateKey);
+
+  const handleGrantBonus5Mins = () => {
+    if (onGrantBonusPlayMinutes) {
+      onGrantBonusPlayMinutes(5);
+      return;
+    }
+    onRestoreState({
+      ...state,
+      updatedAt: new Date().toISOString(),
+      playTimeBank: grantBonusPlayMinutes(state.playTimeBank, 5, dateKey),
+    });
+  };
 
   const handleChangeTier = (subject: QuestSubjectTab, tier: SubjectTier) => {
     if (onChangeSubjectTier) {
@@ -877,6 +908,67 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                       {opt.label}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              <div className="setting-toggle-row" data-testid="parent-play-time-bank-row">
+                <div>
+                  <div
+                    className="setting-toggle-title"
+                    style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <Clock size={16} color="#0f766e" />
+                    <span>
+                      星屋时间银行兑换比例（当前剩余{' '}
+                      {playTimeRatio === 0
+                        ? '不限时'
+                        : formatCountdownMmSs(todayTimeBank.remainingPlaySec)}
+                      ）
+                    </span>
+                  </div>
+                  <div className="setting-toggle-desc">
+                    专注学习换取星屋 / 换装间 / 20 类商城游玩时长；每日首开赠送 2 分钟体验，归零后硬锁并引导回地图继续学习。今日已学赚{' '}
+                    <strong>{Math.floor(todayTimeBank.totalEarnedSecToday / 60)}</strong> 分钟，已游玩{' '}
+                    <strong>{Math.floor(todayTimeBank.totalSpentSecToday / 60)}</strong> 分钟。
+                  </div>
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 8,
+                    justifyContent: 'flex-end',
+                  }}
+                >
+                  <div
+                    className="target-choice-group"
+                    role="radiogroup"
+                    aria-label="星屋时间银行兑换比例"
+                    data-testid="play-time-ratio-group"
+                  >
+                    {PLAY_TIME_RATIO_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={playTimeRatio === opt.value}
+                        data-testid={`play-time-ratio-${opt.value}`}
+                        className={`btn ${playTimeRatio === opt.value ? 'btn-primary' : 'btn-ghost'}`}
+                        onClick={() => onUpdateSettings({ playTimeEarnRatio: opt.value })}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-amber"
+                    data-testid="btn-parent-grant-play-5m"
+                    onClick={handleGrantBonus5Mins}
+                  >
+                    <Plus size={16} /> 临时加时 +5 分钟
+                  </button>
                 </div>
               </div>
 

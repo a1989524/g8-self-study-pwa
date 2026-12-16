@@ -40,6 +40,7 @@ import type {
 import {
   detectBlindGuessByKinds,
   getMinThinkMsForKind,
+  STAR_COIN_REWARDS,
   type LevelCompletionOutcome,
   type LevelCompletionPayload,
 } from '../core/rewardEngine';
@@ -2937,15 +2938,15 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                 <div
                   style={{
                     fontSize:
-                      !isPracticeOnly && completionOutcome.isFirstClear ? '1.35em' : '1.02em',
+                      !isPracticeOnly && completionOutcome.coinsAwarded > 0 ? '1.35em' : '1.02em',
                     fontWeight: 800,
                     color: '#b45309',
-                    marginTop: !isPracticeOnly && completionOutcome.isFirstClear ? 0 : 4,
+                    marginTop: !isPracticeOnly && completionOutcome.coinsAwarded > 0 ? 0 : 4,
                   }}
                 >
                   {isPracticeOnly ? (
                     '错题清零与 FSRS 刷新完成（0 币巩固）'
-                  ) : completionOutcome.isFirstClear && completionOutcome.coinsAwarded > 0 ? (
+                  ) : completionOutcome.coinsAwarded > 0 ? (
                     <span
                       style={{
                         display: 'inline-flex',
@@ -2955,7 +2956,11 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
                       }}
                     >
                       <AppIcon name="coin" size={20} />
-                      <span>+{completionOutcome.coinsAwarded} 币</span>
+                      <span>
+                        {completionOutcome.isFirstClear
+                          ? `+${completionOutcome.coinsAwarded} 币`
+                          : `升星补领 +${completionOutcome.coinsAwarded} 币`}
+                      </span>
                     </span>
                   ) : (
                     '巩固完成，记忆更稳固！'
@@ -3035,7 +3040,7 @@ export const MicroLessonEngine: React.FC<MicroLessonEngineProps> = ({
               >
                 {stars === 3
                   ? '已达成 3 星最高评级！'
-                  : `冲击 3 星（补领 +4 币）差额：${threeStarGaps.join('；')}`}
+                  : `冲击 3 星（升星可补领 +${Math.max(0, STAR_COIN_REWARDS[3] - STAR_COIN_REWARDS[stars])} 币）差额：${threeStarGaps.join('；')}`}
               </div>
             </div>
 
