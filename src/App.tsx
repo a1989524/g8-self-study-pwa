@@ -233,7 +233,13 @@ export const App: React.FC = () => {
   const [mainSaveVersion, setMainSaveVersion] = useState<number>(0);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
 
-  const [frontTab, setFrontTab] = useState<FrontTab>('map');
+  const [frontTab, setFrontTab] = useState<FrontTab>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('v6house') === '1') return 'stars';
+    }
+    return 'map';
+  });
   const [mistakeLevelFilter, setMistakeLevelFilter] = useState<string | null>(null);
   const [mistakeInitialSubject, setMistakeInitialSubject] = useState<QuestSubjectTab | 'all'>('all');
   const [starHouseInitialSubTab, setStarHouseInitialSubTab] = useState<StarHouseSubTab>('house');
@@ -898,8 +904,22 @@ export const App: React.FC = () => {
           starCabin: {
             ...cabin,
             placements,
-            townLayoutVersion: 2,
+            townLayoutVersion: (cabin.townLayoutVersion ?? 0) >= 6 ? cabin.townLayoutVersion : 2,
           },
+        };
+      });
+    },
+    [commitState]
+  );
+
+  const handleUpdateStarCabin = useCallback(
+    (updater: (prev: StarCabinState) => StarCabinState) => {
+      commitState((prev) => {
+        const cabin = getSafeStarCabin(prev);
+        return {
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          starCabin: updater(cabin),
         };
       });
     },
@@ -1542,6 +1562,7 @@ export const App: React.FC = () => {
               setActiveLevelId(null);
               setRevengeSession(null);
               setStarHouseInitialSubTab('house');
+              setStarHouseSubTabSignal((n) => n + 1);
               setFrontTab('stars');
             }}
             onExitToMap={handleExitToMap}
@@ -1698,6 +1719,7 @@ export const App: React.FC = () => {
                 onClick={() => {
                   playTap(state.settings.soundEnabled);
                   setStarHouseInitialSubTab('house');
+                  setStarHouseSubTabSignal((n) => n + 1);
                   setFrontTab('stars');
                 }}
               >
@@ -1746,6 +1768,7 @@ export const App: React.FC = () => {
                     onClick={() => {
                       playTap(state.settings.soundEnabled);
                       setStarHouseInitialSubTab('house');
+                      setStarHouseSubTabSignal((n) => n + 1);
                       setFrontTab('stars');
                     }}
                   >
@@ -1930,6 +1953,7 @@ export const App: React.FC = () => {
                     onEquipCabinItem={handleEquipCabinItem}
                     onToggleCabinLamp={handleToggleCabinLamp}
                     onUpdateTownPlacements={handleUpdateTownPlacements}
+                    onUpdateStarCabin={handleUpdateStarCabin}
                     onUpdateDollOutfit={handleUpdateDollOutfit}
                     onBuyWardrobeItem={handleBuyWardrobeItem}
                     onUnlockDollCharacter={handleUnlockDollCharacter}

@@ -16,7 +16,9 @@ import type {
   DollOutfitState,
   GachaStarTier,
   QuestSubjectTab,
+  StarCabinState,
   TownPlacement,
+  V6Placement,
 } from '../core/types';
 import type { AppIconName } from '../data/iconManifest';
 import { ALL_LEVEL_NODES, computeSubjectMastery } from '../data/levelMap';
@@ -43,6 +45,13 @@ import {
   type DollLayerSlot,
 } from '../core/dollRig';
 import { isCabinDecorUnlocked } from '../core/rewardEngine';
+import {
+  clampV6PlacementCoords,
+  inferV6LayerForItem,
+  migrateStarCabinToV6,
+  resolveV6ItemDef,
+} from '../core/v6HouseMigration';
+import { resolveV6AssetEntry } from '../data/v6AssetManifest';
 import { fireStarConfetti } from '../core/confettiCanvas';
 import {
   playAchievementUnlock,
@@ -52,6 +61,7 @@ import {
 import { AppIcon } from './AppIcon';
 import { CabinShopModal } from './CabinShopModal';
 import { MigaTownHouse } from './cabin/MigaTownHouse';
+import { V6PanoramicHouse } from './cabin/V6PanoramicHouse';
 import { WardrobeModal } from './cabin/WardrobeModal';
 
 export interface StarHouseProps {
@@ -72,6 +82,7 @@ export interface StarHouseProps {
   onToggleCabinLamp: () => void;
   notice?: string | null;
   onUpdateTownPlacements?: (placements: TownPlacement[]) => void;
+  onUpdateStarCabin?: (updater: (prev: StarCabinState) => StarCabinState) => void;
   onUpdateDollOutfit?: (
     dollId: string,
     outfit: DollOutfitState,
@@ -93,6 +104,54 @@ export interface StarHouseProps {
 }
 
 export type StarHouseSubTab = 'house' | 'achievements' | 'wishes';
+
+export const V6_HOUSE_STORAGE_KEY = 'g8_v6_house_preview_v1';
+
+/**
+ * Resolve C-V6-HOUSE feature flag with deterministic priority:
+ * 1) URL `?v6house=0` -> false (force V5 fallback); `?v6house=1` -> true (force V6)
+ * 2) localStorage['g8_v6_house_preview_v1'] === '0' -> false; '1' -> true
+ * 3) Default -> true (V6 4-floor 3D panoramic house live cutover)
+ */
+export function resolveV6HouseEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const queryFlag = params.get('v6house');
+    if (queryFlag === '0') return false;
+    if (queryFlag === '1') return true;
+  } catch {
+    // ignore malformed URL query
+  }
+  try {
+    const stored = window.localStorage.getItem(V6_HOUSE_STORAGE_KEY);
+    if (stored === '0') return false;
+    if (stored === '1') return true;
+  } catch {
+    // ignore private storage mode errors
+  }
+  return true;
+}
+
+export function writeV6HouseEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(V6_HOUSE_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore private storage mode errors
+  }
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('v6house')) {
+      url.searchParams.delete('v6house');
+      const nextSearch = url.searchParams.toString();
+      const nextUrl = `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}${url.hash}`;
+      window.history.replaceState(window.history.state, '', nextUrl);
+    }
+  } catch {
+    // ignore restricted history API / non-standard URL errors
+  }
+}
 
 const STAGE_FURNITURE_SLOTS: readonly CabinSlotId[] = [
   'window',
@@ -205,6 +264,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
   onToggleCabinLamp,
   notice,
   onUpdateTownPlacements,
+  onUpdateStarCabin,
   onUpdateDollOutfit,
   onBuyWardrobeItem,
   onUnlockDollCharacter,
@@ -229,6 +289,26 @@ export const StarHouse: React.FC<StarHouseProps> = ({
   }, [initialSubTab, subTabSignal]);
   const [shopModalTab, setShopModalTab] = useState<'gacha' | 'shop' | null>(null);
   const [wardrobeOpen, setWardrobeOpen] = useState<boolean>(false);
+
+  // Feature Flag C-V6-HOUSE: defaults ON (V6 4-floor 3D panoramic house) with instant V5 rollback
+  const [v6PreviewEnabled, setV6PreviewEnabled] = useState<boolean>(() => resolveV6HouseEnabled());
+
+  const toggleV6Preview = useCallback((next: boolean) => {
+    setV6PreviewEnabled(next);
+    writeV6HouseEnabled(next);
+  }, []);
+
+  const [localCabinOverride, setLocalCabinOverride] = useState<StarCabinState | null>(null);
+  const handleUpdateStarCabinSynced = useCallback(
+    (updater: (prev: StarCabinState) => StarCabinState) => {
+      if (onUpdateStarCabin) {
+        onUpdateStarCabin(updater);
+      } else {
+        setLocalCabinOverride((prev) => updater(prev ?? cabin));
+      }
+    },
+    [onUpdateStarCabin, cabin]
+  );
 
   // Immediately close interactive child modals when Time Bank reaches 00:00 lock
   useEffect(() => {
@@ -278,11 +358,12 @@ export const StarHouse: React.FC<StarHouseProps> = ({
   }, [cabin.dollOutfits]);
 
   const effectiveState: AppStateV1 = useMemo(() => {
+    const baseCabin = localCabinOverride ?? cabin;
     const mergedCabin = {
-      ...cabin,
+      ...baseCabin,
       activeDollId: localActiveDollId,
       dollOutfits: {
-        ...(cabin.dollOutfits ?? {}),
+        ...(baseCabin.dollOutfits ?? {}),
         ...localDollOutfits,
       },
     };
@@ -290,7 +371,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
       ...state,
       starCabin: mergedCabin,
     };
-  }, [cabin, localActiveDollId, localDollOutfits, state]);
+  }, [cabin, localCabinOverride, localActiveDollId, localDollOutfits, state]);
 
   const handleCloseShopModal = useCallback(() => setShopModalTab(null), []);
 
@@ -365,32 +446,77 @@ export const StarHouse: React.FC<StarHouseProps> = ({
   const handleEquipCabinItemSynced = useCallback(
     (slot: CabinSlotId, itemId: string | null): { ok: boolean; reason?: string } => {
       const res = onEquipCabinItem(slot, itemId);
-      if (res.ok && itemId && onUpdateTownPlacements) {
-        const item = CABIN_ITEM_BY_ID[itemId];
-        if (item && item.slot !== 'room' && item.category !== 'outfit') {
-          const basePlacements =
-            cabin.placements !== undefined
-              ? cabin.placements
-              : cloneDefaultTownPlacements();
-          const alreadyPlaced = basePlacements.some((p) => p.itemId === item.id);
-          if (!alreadyPlaced) {
-            const targetRoom = pickDefaultRoomForItem(item.id);
-            const zone = item.roomZone ?? 'floor';
-            const nextPlacement: TownPlacement = {
-              instanceId: `plc-${item.id}-${Date.now()}`,
-              itemId: item.id,
-              roomId: targetRoom,
-              xPct: 38 + ((basePlacements.length * 13) % 34),
-              yPct: zone === 'wall' ? 44 : zone === 'rug' ? 90 : 85,
-              scale: 1,
-            };
-            onUpdateTownPlacements([...basePlacements, nextPlacement]);
+      if (res.ok && itemId) {
+        const item = resolveV6ItemDef(itemId) ?? CABIN_ITEM_BY_ID[itemId];
+        if (item && item.slot !== 'room' && item.category !== 'outfit' && item.slot !== 'hat') {
+          if (onUpdateTownPlacements) {
+            const basePlacements =
+              cabin.placements !== undefined
+                ? cabin.placements
+                : cloneDefaultTownPlacements();
+            const alreadyPlaced = basePlacements.some((p) => p.itemId === item.id);
+            if (!alreadyPlaced) {
+              const targetRoom = pickDefaultRoomForItem(item.id);
+              const zone = item.roomZone ?? 'floor';
+              const nextPlacement: TownPlacement = {
+                instanceId: `plc-${item.id}-${Date.now()}`,
+                itemId: item.id,
+                roomId: targetRoom,
+                xPct: 38 + ((basePlacements.length * 13) % 34),
+                yPct: zone === 'wall' ? 44 : zone === 'rug' ? 90 : 85,
+                scale: 1,
+              };
+              onUpdateTownPlacements([...basePlacements, nextPlacement]);
+            }
+          }
+
+          if (v6PreviewEnabled && resolveV6AssetEntry(item.assetPath)) {
+            handleUpdateStarCabinSynced((prev) => {
+              const migrated = migrateStarCabinToV6(prev);
+              const activeFloor = migrated.v6ActiveFloorId ?? 'floor-3';
+              const existingAll = migrated.v6Placements ?? [];
+              const alreadyOnActiveFloor = existingAll.some(
+                (p) => p.floorId === activeFloor && p.itemId === item.id
+              );
+              if (alreadyOnActiveFloor) return migrated;
+              const floorCount = existingAll.filter((p) => p.floorId === activeFloor).length;
+              const layer = inferV6LayerForItem(item.id);
+              const rawX = 22 + ((floorCount * 13) % 58);
+              const rawY =
+                layer === 'wall'
+                  ? 34
+                  : layer === 'ceiling'
+                    ? 6
+                    : layer === 'rug'
+                      ? 88
+                      : 74 + (floorCount % 4) * 5;
+              const clamped = clampV6PlacementCoords(layer, rawX, rawY);
+              const nextV6: V6Placement = {
+                instanceId: `v6-shop-${item.id}-${Date.now()}`,
+                itemId: item.id,
+                floorId: activeFloor,
+                xPct: clamped.xPct,
+                yPct: clamped.yPct,
+                layer,
+                scale: 1,
+              };
+              return {
+                ...migrated,
+                v6Placements: [...existingAll, nextV6],
+              };
+            });
           }
         }
       }
       return res;
     },
-    [cabin.placements, onEquipCabinItem, onUpdateTownPlacements]
+    [
+      cabin.placements,
+      handleUpdateStarCabinSynced,
+      onEquipCabinItem,
+      onUpdateTownPlacements,
+      v6PreviewEnabled,
+    ]
   );
 
   const dailyTarget = Math.max(1, state.settings.dailyLevelTarget ?? 6);
@@ -886,6 +1012,29 @@ export const StarHouse: React.FC<StarHouseProps> = ({
             </span>
           </div>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {!v6PreviewEnabled && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                data-testid="v5-btn-return-to-v6"
+                style={{
+                  minHeight: 32,
+                  padding: '4px 10px',
+                  fontSize: '0.78em',
+                  borderRadius: 999,
+                  border: '1px solid #d8b4fe',
+                  background: 'rgba(255, 255, 255, 0.88)',
+                  color: '#6d28d9',
+                }}
+                onClick={() => {
+                  playTap(soundEnabled);
+                  toggleV6Preview(true);
+                }}
+              >
+                <Sparkles size={13} />
+                <span>返回 3D 全景新版</span>
+              </button>
+            )}
             <span className="wallet-chip coins"><AppIcon name="coin" size={16} /> {state.wallet.coins} 币</span>
             <span className="wallet-chip stars"><AppIcon name="star" size={16} /> {state.wallet.goldStars} 星</span>
             <span className="wallet-chip" style={{ background: '#f0fdfa', borderColor: '#99f6e4', color: '#0f766e' }}>
@@ -955,7 +1104,7 @@ export const StarHouse: React.FC<StarHouseProps> = ({
           }}
         >
           <Home size={16} />
-          <span>四层星屋</span>
+          <span>{v6PreviewEnabled ? '四层 3D 星屋' : '四层星屋'}</span>
         </button>
 
         <button
@@ -1057,23 +1206,43 @@ export const StarHouse: React.FC<StarHouseProps> = ({
           </div>
         )}
 
-        {/* 3-Floor 6-Room Panoramic Mansion Stage */}
+        {/* 4-Floor 3D Panoramic House (default C-V6-HOUSE) or V5 8-Room Mansion fallback */}
         <div className="sh2-stage-shell" data-testid="star-cabin-stage">
-          <MigaTownHouse
-            state={effectiveState}
-            dateKey={dateKey}
-            onUpdatePlacements={onUpdateTownPlacements}
-            onEquipCabinItem={handleEquipCabinItemSynced}
-            onSelectDoll={handleSelectActiveDoll}
-            onChangeDollOutfit={handleUpdateDollOutfit}
-            onToggleCabinLamp={onToggleCabinLamp}
-            onOpenShop={(tab) => setShopModalTab(tab)}
-            onOpenWardrobe={() => {
-              if (!unlockInfo.unlocked) return;
-              setWardrobeOpen(true);
-            }}
-            onOpenAchievements={() => setActiveSubTab('achievements')}
-          />
+          {v6PreviewEnabled ? (
+            <V6PanoramicHouse
+              state={effectiveState}
+              dateKey={dateKey}
+              isLocked={isLocked}
+              onUpdateStarCabin={handleUpdateStarCabinSynced}
+              onToggleCabinLamp={onToggleCabinLamp}
+              onOpenShop={(tab) => setShopModalTab(tab)}
+              onOpenWardrobe={() => {
+                if (!unlockInfo.unlocked) return;
+                setWardrobeOpen(true);
+              }}
+              onSelectDoll={handleSelectActiveDoll}
+              onOpenGrowthHub={() => setActiveSubTab('achievements')}
+              growthHubBadgeCount={claimableAchievementCount}
+              onExitToV5={() => toggleV6Preview(false)}
+              onSwitchToMap={onSwitchToMap}
+            />
+          ) : (
+            <MigaTownHouse
+              state={effectiveState}
+              dateKey={dateKey}
+              onUpdatePlacements={onUpdateTownPlacements}
+              onEquipCabinItem={handleEquipCabinItemSynced}
+              onSelectDoll={handleSelectActiveDoll}
+              onChangeDollOutfit={handleUpdateDollOutfit}
+              onToggleCabinLamp={onToggleCabinLamp}
+              onOpenShop={(tab) => setShopModalTab(tab)}
+              onOpenWardrobe={() => {
+                if (!unlockInfo.unlocked) return;
+                setWardrobeOpen(true);
+              }}
+              onOpenAchievements={() => setActiveSubTab('achievements')}
+            />
+          )}
 
           {/* Zero-height hidden compatibility slot controls (preserves legacy data-testid hooks without taking screen space) */}
           <div hidden aria-hidden="true" data-testid="cabin-slot-bar">

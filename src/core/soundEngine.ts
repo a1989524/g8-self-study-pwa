@@ -258,3 +258,112 @@ export function playAchievementUnlock(enabled: boolean): void {
     { freq: 1108.73, durationSec: 0.34, delaySec: 0.21, type: 'sine', peakGain: 0.06 },
   ]);
 }
+
+export type FoleyMaterialKind = 'plush' | 'fabric' | 'paper' | 'wood' | 'ceramic' | 'metal';
+
+const MATERIAL_HARDNESS: Readonly<Record<FoleyMaterialKind, number>> = {
+  plush: 1,
+  fabric: 2,
+  paper: 3,
+  wood: 4,
+  ceramic: 5,
+  metal: 6,
+};
+
+/**
+ * Resolve Unpacking-style dual-surface foley rule: when two materials collide,
+ * the softer material governs the audible impact timbre.
+ */
+export function resolveSoftestMaterial(
+  itemMaterial: FoleyMaterialKind,
+  surfaceMaterial: FoleyMaterialKind
+): FoleyMaterialKind {
+  return MATERIAL_HARDNESS[itemMaterial] <= MATERIAL_HARDNESS[surfaceMaterial]
+    ? itemMaterial
+    : surfaceMaterial;
+}
+
+/** Zero-attack 1-frame tactile lift pop for immediate drag responsiveness. */
+export function playInstantLift(enabled: boolean): void {
+  if (!enabled) return;
+  scheduleTones([
+    { freq: 410, endFreq: 620, durationSec: 0.042, delaySec: 0, type: 'sine', peakGain: 0.058 },
+  ]);
+}
+
+/** Magnetic surface-slot snap micro-chime when an item docks onto a desk/vanity/shelf. */
+export function playSurfaceSnap(enabled: boolean): void {
+  if (!enabled) return;
+  scheduleTones([
+    { freq: 740, endFreq: 988, durationSec: 0.055, delaySec: 0, type: 'triangle', peakGain: 0.06 },
+  ]);
+}
+
+/** Six-material synthesized landing foley following "softest material wins". */
+export function playMaterialSettle(
+  enabled: boolean,
+  itemMaterial: FoleyMaterialKind,
+  surfaceMaterial: FoleyMaterialKind = 'wood'
+): void {
+  if (!enabled) return;
+  const winner = resolveSoftestMaterial(itemMaterial, surfaceMaterial);
+  if (winner === 'plush') {
+    scheduleTones([
+      { freq: 195, endFreq: 135, durationSec: 0.065, delaySec: 0, type: 'sine', peakGain: 0.06 },
+    ]);
+    return;
+  }
+  if (winner === 'fabric') {
+    scheduleTones([
+      { freq: 230, endFreq: 155, durationSec: 0.06, delaySec: 0, type: 'sine', peakGain: 0.068 },
+    ]);
+    return;
+  }
+  if (winner === 'paper') {
+    scheduleTones([
+      { freq: 690, endFreq: 510, durationSec: 0.04, delaySec: 0, type: 'triangle', peakGain: 0.048 },
+    ]);
+    return;
+  }
+  if (winner === 'ceramic') {
+    scheduleTones([
+      { freq: 1180, endFreq: 960, durationSec: 0.06, delaySec: 0, type: 'sine', peakGain: 0.052 },
+      { freq: 1760, durationSec: 0.055, delaySec: 0.015, type: 'sine', peakGain: 0.032 },
+    ]);
+    return;
+  }
+  if (winner === 'metal') {
+    scheduleTones([
+      { freq: 1420, endFreq: 1240, durationSec: 0.065, delaySec: 0, type: 'triangle', peakGain: 0.05 },
+      { freq: 2130, durationSec: 0.07, delaySec: 0.012, type: 'sine', peakGain: 0.03 },
+    ]);
+    return;
+  }
+  // wood
+  scheduleTones([
+    { freq: 330, endFreq: 215, durationSec: 0.055, delaySec: 0, type: 'triangle', peakGain: 0.075 },
+    { freq: 520, endFreq: 420, durationSec: 0.04, delaySec: 0.018, type: 'sine', peakGain: 0.04 },
+  ]);
+}
+
+/** Starlight glass-elevator floor transition chime (ascending when going up, descending when going down). */
+export function playElevatorChime(
+  enabled: boolean,
+  direction: 'up' | 'down' = 'up'
+): void {
+  if (!enabled) return;
+  if (direction === 'down') {
+    scheduleTones([
+      { freq: 783.99, durationSec: 0.09, delaySec: 0, type: 'sine', peakGain: 0.065 },
+      { freq: 659.25, durationSec: 0.1, delaySec: 0.07, type: 'sine', peakGain: 0.068 },
+      { freq: 523.25, durationSec: 0.16, delaySec: 0.14, type: 'triangle', peakGain: 0.072 },
+    ]);
+    return;
+  }
+  scheduleTones([
+    { freq: 523.25, durationSec: 0.085, delaySec: 0, type: 'sine', peakGain: 0.064 },
+    { freq: 659.25, durationSec: 0.095, delaySec: 0.065, type: 'sine', peakGain: 0.07 },
+    { freq: 783.99, durationSec: 0.12, delaySec: 0.13, type: 'triangle', peakGain: 0.074 },
+    { freq: 1046.5, durationSec: 0.18, delaySec: 0.2, type: 'sine', peakGain: 0.06 },
+  ]);
+}

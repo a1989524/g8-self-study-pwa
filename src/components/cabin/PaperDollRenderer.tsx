@@ -96,12 +96,14 @@ const NATIVE_PALETTE_ITEM_IDS = new Set<string>([
 // ============================================================================
 // PER-CHARACTER 512x512 PIXEL ANCHOR TABLE (CALIBRATED FROM #207 MEASURED BBOX)
 // ============================================================================
-interface RectBox {
+export interface RectBox {
   x: number;
   y: number;
   w: number;
   h: number;
   rotate?: number;
+  /** Optional lower Y boundary (in 512x512 stage coords) so headbands tuck cleanly behind the head crown. */
+  clipMaxY?: number;
 }
 
 interface CharacterAnchorSpec {
@@ -129,7 +131,7 @@ interface CharacterAnchorSpec {
  * - dango: headTopY=116 (25..96 is star antenna!), head 136..375 (w=240), eyeY=220, neckY=306, backY=350, rightHand (388, 372)
  * - nightcat: headTopY=66 (crown between ears), head 108..404 (w=296), eyeY=184, neckY=272, backY=285, rightPaw (364, 335)
  */
-const CHARACTER_ANCHORS: Readonly<Record<DollIdKey, CharacterAnchorSpec>> = {
+export const CHARACTER_ANCHORS: Readonly<Record<DollIdKey, CharacterAnchorSpec>> = {
   berry: {
     shadowCy: 482,
     shadowRx: 88,
@@ -145,13 +147,13 @@ const CHARACTER_ANCHORS: Readonly<Record<DollIdKey, CharacterAnchorSpec>> = {
       beret: { x: 148, y: -34, w: 216, h: 216 },
       lace_band: { x: 136, y: -4, w: 240, h: 240 },
       headphones: { x: 122, y: 4, w: 268, h: 268 },
-      goggles: { x: 156, y: 4, w: 200, h: 200 },
+      goggles: { x: 160, y: 6, w: 192, h: 192 },
     },
     eyewear: {
-      heart_shades: { x: 167, y: 82, w: 178, h: 178 },
-      goggles: { x: 170, y: 84, w: 172, h: 172 },
+      heart_shades: { x: 180, y: 102, w: 152, h: 152 },
+      goggles: { x: 182, y: 103, w: 148, h: 148 },
     },
-    neck: { x: 204, y: 222, w: 104, h: 104 },
+    neck: { x: 216, y: 226, w: 80, h: 80 },
     backWing: {
       wing_devil: { x: 86, y: 135, w: 340, h: 340 },
       wing_angel: { x: 84, y: 133, w: 344, h: 344 },
@@ -176,13 +178,13 @@ const CHARACTER_ANCHORS: Readonly<Record<DollIdKey, CharacterAnchorSpec>> = {
       beret: { x: 151, y: -32, w: 210, h: 210 },
       lace_band: { x: 138, y: -2, w: 236, h: 236 },
       headphones: { x: 125, y: 4, w: 262, h: 262 },
-      goggles: { x: 158, y: 4, w: 196, h: 196 },
+      goggles: { x: 162, y: 6, w: 188, h: 188 },
     },
     eyewear: {
-      heart_shades: { x: 169, y: 80, w: 174, h: 174 },
-      goggles: { x: 172, y: 82, w: 168, h: 168 },
+      heart_shades: { x: 181, y: 98, w: 150, h: 150 },
+      goggles: { x: 183, y: 99, w: 146, h: 146 },
     },
-    neck: { x: 206, y: 220, w: 100, h: 100 },
+    neck: { x: 217, y: 222, w: 78, h: 78 },
     backWing: {
       wing_devil: { x: 90, y: 139, w: 332, h: 332 },
       wing_angel: { x: 88, y: 137, w: 336, h: 336 },
@@ -208,13 +210,13 @@ const CHARACTER_ANCHORS: Readonly<Record<DollIdKey, CharacterAnchorSpec>> = {
       beret: { x: 158, y: 34, w: 196, h: 196 },
       lace_band: { x: 142, y: 74, w: 228, h: 228 },
       headphones: { x: 129, y: 92, w: 254, h: 254 },
-      goggles: { x: 163, y: 69, w: 186, h: 186 },
+      goggles: { x: 165, y: 70, w: 182, h: 182 },
     },
     eyewear: {
-      heart_shades: { x: 158, y: 122, w: 196, h: 196 },
-      goggles: { x: 162, y: 126, w: 188, h: 188 },
+      heart_shades: { x: 166, y: 134, w: 180, h: 180 },
+      goggles: { x: 168, y: 136, w: 176, h: 176 },
     },
-    neck: { x: 186, y: 266, w: 140, h: 140 },
+    neck: { x: 210, y: 286, w: 92, h: 92 },
     backWing: {
       wing_devil: { x: 72, y: 166, w: 368, h: 368 },
       wing_angel: { x: 68, y: 162, w: 376, h: 376 },
@@ -234,19 +236,19 @@ const CHARACTER_ANCHORS: Readonly<Record<DollIdKey, CharacterAnchorSpec>> = {
     handX: 364,
     handY: 335,
     headwear: {
-      // Anchored to crown between the two tall cat ears (headTopY=66)
+      // Anchored to crown between the two tall cat ears (headTopY=66), narrowed to w=168 so it never slices ears or cheek fluff
       devil_ears: { x: 134, y: 18, w: 244, h: 244 },
       crown: { x: 187, y: -3, w: 138, h: 138 },
       beret: { x: 157, y: -6, w: 198, h: 198 },
-      lace_band: { x: 130, y: 26, w: 252, h: 252 },
+      lace_band: { x: 172, y: 24, w: 168, h: 168, clipMaxY: 104 },
       headphones: { x: 108, y: 42, w: 296, h: 296 },
-      goggles: { x: 154, y: 20, w: 204, h: 204 },
+      goggles: { x: 156, y: 20, w: 200, h: 200 },
     },
     eyewear: {
-      heart_shades: { x: 148, y: 76, w: 216, h: 216 },
-      goggles: { x: 152, y: 80, w: 208, h: 208 },
+      heart_shades: { x: 157, y: 86, w: 198, h: 198 },
+      goggles: { x: 161, y: 88, w: 190, h: 190 },
     },
-    neck: { x: 184, y: 228, w: 144, h: 144 },
+    neck: { x: 209, y: 260, w: 94, h: 94 },
     backWing: {
       wing_devil: { x: 56, y: 85, w: 400, h: 400 },
       wing_angel: { x: 52, y: 81, w: 408, h: 408 },
@@ -257,6 +259,31 @@ const CHARACTER_ANCHORS: Readonly<Record<DollIdKey, CharacterAnchorSpec>> = {
     },
   },
 };
+
+/**
+ * Resolves the final headwear bounding box in 512x512 stage coordinates.
+ * When forehead goggles are combined with eye-covering eyewear, shifts the forehead goggles
+ * upward and slightly narrower so dual lenses never collide (especially on dango).
+ */
+export function resolveHeadwearBox(
+  dollId: DollIdKey,
+  headwearKey: 'devil_ears' | 'crown' | 'beret' | 'lace_band' | 'headphones' | 'goggles',
+  avoidDualEyewear: boolean
+): RectBox {
+  const base = CHARACTER_ANCHORS[dollId].headwear[headwearKey];
+  if (headwearKey !== 'goggles' || !avoidDualEyewear) {
+    return base;
+  }
+  const dy = dollId === 'dango' || dollId === 'nightcat' ? -18 : -16;
+  const dw = -10;
+  return {
+    ...base,
+    x: base.x - Math.round(dw / 2),
+    y: base.y + dy,
+    w: base.w + dw,
+    h: base.h + dw,
+  };
+}
 
 // ============================================================================
 // COLOR & HARMONIOUS CSS FILTER HELPERS (FOR 240-ITEM PALETTE DIFFERENTIATION)
@@ -931,7 +958,8 @@ function renderAcc3dImage(
   itemId: string,
   accKey: Acc3dKey,
   box: RectBox,
-  uid: string
+  uid: string,
+  gogglesAvoidance = false
 ): React.ReactNode {
   const item = DOLL_WARDROBE_BY_ID[itemId];
   const assetPath = ACC3D_ASSETS[accKey].path;
@@ -939,14 +967,23 @@ function renderAcc3dImage(
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2;
   const rotateTransform = box.rotate ? `rotate(${box.rotate} ${cx} ${cy})` : undefined;
+  const clipId = box.clipMaxY != null ? `${uid}-clip-${layerName}-${accKey}` : undefined;
 
   return (
     <g
       data-layer={layerName}
       data-item-id={itemId}
       data-acc3d-key={accKey}
+      data-goggles-avoidance={gogglesAvoidance ? 'true' : undefined}
       filter={`url(#${uid}-acc-shadow)`}
     >
+      {clipId && box.clipMaxY != null && (
+        <defs>
+          <clipPath id={clipId}>
+            <rect x="0" y="-64" width="512" height={box.clipMaxY + 64} />
+          </clipPath>
+        </defs>
+      )}
       <image
         href={assetPath}
         x={box.x}
@@ -955,6 +992,7 @@ function renderAcc3dImage(
         height={box.h}
         preserveAspectRatio="xMidYMid meet"
         transform={rotateTransform}
+        clipPath={clipId ? `url(#${clipId})` : undefined}
         style={cssFilter ? { filter: cssFilter } : undefined}
       />
     </g>
@@ -1133,6 +1171,10 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
   const eyewearKey = eyewearDef ? resolveEyewearAccKey(eyewearDef) : undefined;
 
   const headwearKey = headwearDef ? resolveHeadwearAccKey(headwearDef, safeDollId) : undefined;
+  const avoidDualEyewear = headwearKey === 'goggles' && Boolean(eyewearId && !isStarBandageEyewear);
+  const headwearBox = headwearKey
+    ? resolveHeadwearBox(safeDollId, headwearKey, avoidDualEyewear)
+    : undefined;
 
   const handDef = handId ? DOLL_WARDROBE_BY_ID[handId] : undefined;
   const handKey = handDef ? resolveHandAccKey(handDef) : undefined;
@@ -1210,35 +1252,16 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
             renderAcc3dImage('back_wing', backWingId, backWingKey, anchor.backWing[backWingKey], uid)}
         </g>
 
-        {/* Layer 3: Hair Back ribbon / celestial tie accents behind 3D clay body */}
+        {/* Layer 3: Hair Back metadata marker (visual rendered natively on 3D clay base; zero flat 2D patches) */}
         <g data-render-layer="3">
-          {hairBackId && (() => {
-            const pal = getItemPalette(hairBackId);
-            const ry = anchor.headTopY + 122;
-            return (
-              <g
-                data-layer="hair_back"
-                data-item-id={hairBackId}
-                data-hood-tucked={isHoodActive ? 'true' : 'false'}
-                opacity={isHoodActive ? 0.5 : 0.92}
-              >
-                <path
-                  d={`M 142 ${ry} C 110 ${ry - 18}, 100 ${ry + 18}, 126 ${ry + 44} C 138 ${ry + 30}, 144 ${ry + 16}, 148 ${ry + 4} Z`}
-                  fill={pal.c1}
-                  stroke={pal.c2}
-                  strokeWidth="3"
-                />
-                <path
-                  d={`M 370 ${ry} C 402 ${ry - 18}, 412 ${ry + 18}, 386 ${ry + 44} C 374 ${ry + 30}, 368 ${ry + 16}, 364 ${ry + 4} Z`}
-                  fill={pal.c1}
-                  stroke={pal.c2}
-                  strokeWidth="3"
-                />
-                <circle cx="134" cy={ry + 6} r="7" fill={pal.c3} opacity="0.9" />
-                <circle cx="378" cy={ry + 6} r="7" fill={pal.c3} opacity="0.9" />
-              </g>
-            );
-          })()}
+          {hairBackId && (
+            <g
+              data-layer="hair_back"
+              data-item-id={hairBackId}
+              data-hood-tucked={isHoodActive ? 'true' : 'false'}
+              data-render-mode="clay-base-integrated"
+            />
+          )}
         </g>
 
         {/* Layer 4: Permanent 3D Clay Figurine Base (1:1 aligned to 512x512 coordinate space) */}
@@ -1261,75 +1284,37 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
           {renderClayExpressionFx(effectiveExpression, anchor, uid)}
         </g>
 
-        {/* Layer 6: Shoes 3D glossy ankle bow & charm accents */}
+        {/* Layer 6: Shoes metadata marker (visual rendered natively on 3D clay base; zero flat 2D patches) */}
         <g data-render-layer="6">
-          {shoesId && (() => {
-            const pal = getItemPalette(shoesId);
-            const sy = anchor.shadowCy - 24;
-            return (
-              <g data-layer="shoes" data-item-id={shoesId} filter={`url(#${uid}-soft-shadow)`}>
-                <ellipse cx="222" cy={sy} rx="14" ry="8" fill={pal.c1} stroke="#FFFDF9" strokeWidth="2.2" />
-                <circle cx="222" cy={sy} r="4.2" fill={pal.c3} />
-                <ellipse cx="290" cy={sy} rx="14" ry="8" fill={pal.c1} stroke="#FFFDF9" strokeWidth="2.2" />
-                <circle cx="290" cy={sy} r="4.2" fill={pal.c3} />
-              </g>
-            );
-          })()}
+          {shoesId && (
+            <g
+              data-layer="shoes"
+              data-item-id={shoesId}
+              data-render-mode="clay-base-integrated"
+            />
+          )}
         </g>
 
-        {/* Layer 7: Bottom waist ribbon & skirt hem charm accent */}
+        {/* Layer 7: Bottom metadata marker (visual rendered natively on 3D clay base; zero flat 2D patches) */}
         <g data-render-layer="7">
-          {effectiveBottomId && (() => {
-            const pal = getItemPalette(effectiveBottomId);
-            const by = anchor.neckY + 98;
-            return (
-              <g data-layer="bottom" data-item-id={effectiveBottomId} filter={`url(#${uid}-soft-shadow)`}>
-                <rect x="206" y={by - 7} width="100" height="14" rx="7" fill={pal.c1} stroke="#FFFDF9" strokeWidth="2.2" opacity="0.92" />
-                <path
-                  d={`M 256 ${by - 9} L 260 ${by - 2} L 267 ${by} L 260 ${by + 3} L 256 ${by + 10} L 252 ${by + 3} L 245 ${by} L 252 ${by - 2} Z`}
-                  fill={pal.c3}
-                  stroke="#FFFDF9"
-                  strokeWidth="1.4"
-                />
-              </g>
-            );
-          })()}
+          {effectiveBottomId && (
+            <g
+              data-layer="bottom"
+              data-item-id={effectiveBottomId}
+              data-render-mode="clay-base-integrated"
+            />
+          )}
         </g>
 
-        {/* Layer 8: Dress / Top chest brooch & shimmer medallion */}
+        {/* Layer 8: Dress / Top metadata marker (visual rendered natively via resolveClayBaseVisual 3D theme swap; zero flat 2D patches) */}
         <g data-render-layer="8">
-          {(dressId || topId) && (() => {
-            const activeGarmentId = (dressId ?? topId)!;
-            const pal = getItemPalette(activeGarmentId);
-            const cy = anchor.neckY + 56;
-            return (
-              <g
-                data-layer={dressId ? 'dress' : 'top'}
-                data-item-id={activeGarmentId}
-                filter={`url(#${uid}-soft-shadow)`}
-              >
-                <path
-                  d={`M 232 ${cy} Q 244 ${cy - 12} 256 ${cy} Q 268 ${cy - 12} 280 ${cy} Q 268 ${cy + 12} 256 ${cy + 2} Q 244 ${cy + 12} 232 ${cy} Z`}
-                  fill={pal.c1}
-                  stroke="#FFFDF9"
-                  strokeWidth="2.2"
-                  opacity="0.94"
-                />
-                <circle cx="256" cy={cy} r="6.5" fill={pal.c3} stroke="#FFFDF9" strokeWidth="1.8" />
-                {dressId && (
-                  <path
-                    d={`M 192 ${anchor.neckY + 132} Q 256 ${anchor.neckY + 146} 320 ${anchor.neckY + 132}`}
-                    fill="none"
-                    stroke={pal.c3}
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                    strokeDasharray="6 9"
-                    opacity="0.78"
-                  />
-                )}
-              </g>
-            );
-          })()}
+          {(dressId || topId) && (
+            <g
+              data-layer={dressId ? 'dress' : 'top'}
+              data-item-id={(dressId ?? topId)!}
+              data-render-mode="clay-base-integrated"
+            />
+          )}
         </g>
 
         {/* Layer 9: Neck Accessories (3D clay transparent overlay anchored to neckY) */}
@@ -1337,29 +1322,15 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
           {neckId && renderAcc3dImage('neck', neckId, 'neck_bow', anchor.neck, uid)}
         </g>
 
-        {/* Layer 10: Hair Front glossy star/pearl hairpin clips */}
+        {/* Layer 10: Hair Front metadata marker (visual rendered natively on 3D clay base; zero flat 2D patches) */}
         <g data-render-layer="10">
-          {hairFrontId && (() => {
-            const pal = getItemPalette(hairFrontId);
-            const hy = anchor.headTopY + 96;
-            return (
-              <g data-layer="hair_front" data-item-id={hairFrontId} filter={`url(#${uid}-soft-shadow)`}>
-                <rect
-                  x="170"
-                  y={hy}
-                  width="34"
-                  height="11"
-                  rx="5.5"
-                  transform={`rotate(-14 187 ${hy + 5})`}
-                  fill={pal.c1}
-                  stroke="#FFFDF9"
-                  strokeWidth="2.2"
-                />
-                <circle cx="180" cy={hy + 6} r="4.2" fill={pal.c3} />
-                <circle cx="194" cy={hy + 3} r="3.4" fill={pal.c2} />
-              </g>
-            );
-          })()}
+          {hairFrontId && (
+            <g
+              data-layer="hair_front"
+              data-item-id={hairFrontId}
+              data-render-mode="clay-base-integrated"
+            />
+          )}
         </g>
 
         {/* Layer 11: Eyewear (3D star cheek bandage OR 3D clay glasses/goggles overlay) */}
@@ -1398,11 +1369,12 @@ export const PaperDollRenderer: React.FC<PaperDollRendererProps> = ({
             ) : null)}
         </g>
 
-        {/* Layer 12: Headwear (3D clay transparent overlay anchored to headTopY) */}
+        {/* Layer 12: Headwear (3D clay transparent overlay anchored to headTopY; auto-shifts forehead goggles above eyewear) */}
         <g data-render-layer="12">
           {headwearId &&
             headwearKey &&
-            renderAcc3dImage('headwear', headwearId, headwearKey, anchor.headwear[headwearKey], uid)}
+            headwearBox &&
+            renderAcc3dImage('headwear', headwearId, headwearKey, headwearBox, uid, avoidDualEyewear)}
         </g>
 
         {/* Layer 13: Hand Props (3D clay transparent overlay anchored to right hand; auto-hidden while sleeping) */}

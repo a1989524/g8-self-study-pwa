@@ -147,6 +147,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
   beforeEach(() => {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
+    window.localStorage.removeItem('g8_v6_house_preview_v1');
     saveState(createFastTestState());
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -156,6 +157,7 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
     container.remove();
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
+    window.localStorage.removeItem('g8_v6_house_preview_v1');
   });
 
   it('1. 生物第 1 关完整 3 步通关 + 能量币/星星写入 + 断点暂停保存与绿卡续传 + 第 2 关点图探秘与气泡识图', async () => {
@@ -1339,6 +1341,8 @@ describe('[STYLE-A-QUEST-FLOW] 风格 A 探险路线图核心端到端集成回�
   });
 
   it('11. [STAR-CABIN] 互动星屋轻拍冒泡 + 白帽 0 重复扭蛋抽取与摆放 + 商店购买萌宠 + 槽位换装/卸下 + 家长 3 关防分心闸门', async () => {
+    // Explicitly opt into V5 compatibility channel to verify legacy StarCabin / MigaTownHouse zero-regression fallback
+    window.localStorage.setItem('g8_v6_house_preview_v1', '0');
     const seeded = createFastTestState(new Date('2026-12-15T09:00:00+08:00'));
     seeded.wallet.coins = 130;
     seeded.wallet.goldStars = 2;

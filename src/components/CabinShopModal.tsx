@@ -4,6 +4,9 @@ import {
   Filter,
   Gift,
   Home,
+  Layers,
+  LayoutGrid,
+  Palette,
   Play,
   Search,
   ShieldCheck,
@@ -53,6 +56,14 @@ import type {
 import { AppIcon } from './AppIcon';
 import { GachaCinemaOverlay } from './cabin/GachaCinemaOverlay';
 import { WardrobeItemSwatch } from './cabin/PaperDollRenderer';
+import {
+  buildAllShopSwatchGroups,
+  isV6ShopSwatchEnabled,
+  resolveCabinPreviewAssetPath,
+  type ShopSwatchGroup,
+  type ShopSwatchVariant,
+} from '../data/v6ShopSwatches';
+import '../styles/v6-shop-swatch.css';
 
 export interface CabinShopModalProps {
   state: AppStateV1;
@@ -181,6 +192,11 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
   const [starFilter, setStarFilter] = useState<StarFilterKey>('all');
   const [onlyUnowned, setOnlyUnowned] = useState<boolean>(false);
   const [renderLimit, setRenderLimit] = useState<number>(INITIAL_ALL_RENDER_LIMIT);
+  const [viewMode, setViewMode] = useState<'swatch' | 'flat'>(() =>
+    isV6ShopSwatchEnabled() ? 'swatch' : 'flat'
+  );
+  const [selectedSwatchByGroup, setSelectedSwatchByGroup] = useState<Record<string, string>>({});
+  const [manualOverrideQuery, setManualOverrideQuery] = useState<Record<string, string>>({});
 
   const [wonItem, setWonItem] = useState<ExpandedCabinItemDef | null>(null);
   const [wonStarTier, setWonStarTier] = useState<GachaStarTier>(3);
@@ -218,6 +234,10 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
   useEffect(() => {
     setRenderLimit(INITIAL_ALL_RENDER_LIMIT);
   }, [activeGroup, activeCategoryId, searchQuery, starFilter, onlyUnowned]);
+
+  useEffect(() => {
+    setManualOverrideQuery({});
+  }, [searchQuery]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -402,6 +422,117 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
   const displayedShopItems = shouldSliceList
     ? filteredShopItems.slice(0, renderLimit)
     : filteredShopItems;
+
+  const allSwatchGroups = useMemo<ShopSwatchGroup[]>(() => buildAllShopSwatchGroups(), []);
+
+  interface ResolvedSwatchCard {
+    group: ShopSwatchGroup;
+    visibleVariants: readonly ShopSwatchVariant[];
+    activeVariant: ShopSwatchVariant;
+    ownedInGroup: number;
+    searchHitIds: ReadonlySet<string>;
+  }
+
+  const filteredSwatchCards = useMemo<ResolvedSwatchCard[]>(() => {
+    const kw = searchQuery.trim().toLowerCase();
+    const narrowedByAttribute =
+      starFilter !== 'all' || onlyUnowned || activeGroup === 'achievement';
+
+    const result: ResolvedSwatchCard[] = [];
+    for (const group of allSwatchGroups) {
+      if (activeGroup === 'cabin' && group.kind !== 'cabin') continue;
+      if (activeGroup === 'wardrobe' && group.kind !== 'wardrobe') continue;
+      if (activeCategoryId && group.shopCategoryId !== activeCategoryId) continue;
+
+      const isVariantOwned = (v: ShopSwatchVariant): boolean =>
+        v.kind === 'cabin' ? ownedCabinSet.has(v.id) : ownedWardrobeSet.has(v.id);
+
+      const eligibleVariants = group.variants.filter((v) => {
+        if (activeGroup === 'achievement' && !v.isAchievementExclusive) return false;
+        if (starFilter !== 'all' && v.starTier !== starFilter) return false;
+        if (onlyUnowned && isVariantOwned(v)) return false;
+        return true;
+      });
+      if (eligibleVariants.length === 0) continue;
+
+      const catLabel = SHOP_CATEGORY_BY_ID[group.shopCategoryId]?.label ?? '';
+      const groupMetaHaystack = `${group.baseTitle} ${catLabel}`.toLowerCase();
+      const groupMetaMatched = kw.length > 0 && groupMetaHaystack.includes(kw);
+
+      const searchHitIds = new Set<string>();
+      if (kw.length > 0) {
+        for (const v of eligibleVariants) {
+          const vHaystack = `${v.name} ${v.description} ${v.swatchLabel} ${v.id}`.toLowerCase();
+          if (vHaystack.includes(kw)) {
+            searchHitIds.add(v.id);
+          }
+        }
+        if (searchHitIds.size === 0 && !groupMetaMatched) {
+          continue;
+        }
+      }
+
+      const visibleVariants = narrowedByAttribute ? eligibleVariants : group.variants;
+
+      const pickedId = selectedSwatchByGroup[group.groupId];
+      const pickStillValidForSearch =
+        kw.length === 0 || manualOverrideQuery[group.groupId] === kw;
+      const pickedVariant =
+        pickedId && pickStillValidForSearch
+          ? visibleVariants.find((v) => v.id === pickedId)
+          : undefined;
+
+      let activeVariant: ShopSwatchVariant;
+      if (pickedVariant) {
+        activeVariant = pickedVariant;
+      } else if (kw.length > 0 && searchHitIds.size > 0) {
+        activeVariant =
+          visibleVariants.find((v) => searchHitIds.has(v.id)) ?? visibleVariants[0]!;
+      } else {
+        activeVariant =
+          visibleVariants.find((v) => v.id === group.defaultVariantId) ?? visibleVariants[0]!;
+      }
+
+      let ownedInGroup = 0;
+      for (const v of group.variants) {
+        if (isVariantOwned(v)) ownedInGroup += 1;
+      }
+
+      result.push({
+        group,
+        visibleVariants,
+        activeVariant,
+        ownedInGroup,
+        searchHitIds,
+      });
+    }
+    return result;
+  }, [
+    activeCategoryId,
+    activeGroup,
+    allSwatchGroups,
+    manualOverrideQuery,
+    onlyUnowned,
+    ownedCabinSet,
+    ownedWardrobeSet,
+    searchQuery,
+    selectedSwatchByGroup,
+    starFilter,
+  ]);
+
+  const handleSelectSwatchVariant = useCallback(
+    (groupId: string, variantId: string) => {
+      playTap(soundEnabled);
+      const kw = searchQuery.trim().toLowerCase();
+      setSelectedSwatchByGroup((prev) =>
+        prev[groupId] === variantId ? prev : { ...prev, [groupId]: variantId }
+      );
+      if (kw.length > 0) {
+        setManualOverrideQuery((prev) => ({ ...prev, [groupId]: kw }));
+      }
+    },
+    [searchQuery, soundEnabled]
+  );
 
   const canRollWithToken = gachaTokens >= 1;
   const canRollWithCoins = !canRollWithToken && state.wallet.coins >= GACHA_COIN_COST;
@@ -1111,7 +1242,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
                   >
                     <div className="cabin-gacha-reveal-media">
                       <img
-                        src={wonItem.assetPath}
+                        src={resolveCabinPreviewAssetPath(wonItem.assetPath)}
                         alt={wonItem.name}
                         className="cabin-gacha-reveal-img"
                         style={
@@ -1239,7 +1370,11 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
             </div>
           </div>
         ) : (
-          <div className="cabin-shop-panel" data-testid="cabin-shop-panel">
+          <div
+            className="cabin-shop-panel"
+            data-testid="cabin-shop-panel"
+            data-shop-view-mode={viewMode}
+          >
             {/* Department Store Header Summary */}
             <div className="csm-dept-summary">
               <span
@@ -1269,6 +1404,27 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
                   <span>打开魔法换装间</span>
                 </button>
               )}
+            </div>
+
+            {/* V6 4-Floor 3D Clay Atmosphere Info Strip */}
+            <div
+              className="csm-v6-atmosphere-bar"
+              data-testid="shop-v6-atmosphere-banner"
+            >
+              <span className="csm-v6-atmosphere-lead">
+                <Layers size={15} />
+                <span>
+                  V6 四层 3D 实景氛围：4 套 3D 黏土实景底图已全部随四层免费开放，买到的家具可直接进入四层任意房间拖放与桌面叠放
+                </span>
+              </span>
+              <span className="csm-v6-atmosphere-pill">
+                <Palette size={12} />
+                <span>
+                  {viewMode === 'swatch'
+                    ? `色卡精选 · ${filteredSwatchCards.length} 款造型`
+                    : `全部展开 · ${filteredShopItems.length} 款`}
+                </span>
+              </span>
             </div>
 
             {/* Top Group Selector */}
@@ -1415,6 +1571,39 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
                   <Filter size={12} />
                   <span>只看未拥有</span>
                 </button>
+
+                <div
+                  className="csm-view-toggle-group"
+                  role="group"
+                  aria-label="商城浏览模式切换"
+                >
+                  <button
+                    type="button"
+                    className={`csm-view-toggle-btn ${viewMode === 'swatch' ? 'active' : ''}`}
+                    data-testid="shop-view-toggle-swatch"
+                    aria-pressed={viewMode === 'swatch'}
+                    onClick={() => {
+                      playTap(soundEnabled);
+                      setViewMode('swatch');
+                    }}
+                  >
+                    <Palette size={12} />
+                    <span>色卡精选</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`csm-view-toggle-btn ${viewMode === 'flat' ? 'active' : ''}`}
+                    data-testid="shop-view-toggle-flat"
+                    aria-pressed={viewMode === 'flat'}
+                    onClick={() => {
+                      playTap(soundEnabled);
+                      setViewMode('flat');
+                    }}
+                  >
+                    <LayoutGrid size={12} />
+                    <span>展开全 600 款</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1427,13 +1616,443 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
               </div>
             )}
 
-            {displayedShopItems.length === 0 ? (
+            {viewMode === 'swatch' ? (
+              filteredSwatchCards.length === 0 ? (
+                <div className="csm-empty-state" data-testid="shop-empty-state">
+                  没有找到符合当前筛选条件的物品，试试切换分类或清空搜索词吧！
+                </div>
+              ) : (
+                <div className="cabin-item-grid" data-testid="shop-swatch-grid">
+                  {filteredSwatchCards.map(
+                    ({ group, visibleVariants, activeVariant, ownedInGroup, searchHitIds }) => {
+                      const tierMeta = getStarTierStyle(activeVariant.starTier);
+                      const catMeta = SHOP_CATEGORY_BY_ID[activeVariant.shopCategoryId];
+                      const isCompleteGroup = ownedInGroup >= group.variants.length;
+
+                      if (activeVariant.kind === 'cabin' && activeVariant.cabinItem) {
+                        const item = activeVariant.cabinItem;
+                        const isOwned = ownedCabinSet.has(item.id);
+                        const isEquipped = equipped[item.slot] === item.id;
+                        const isAchievementExclusive = activeVariant.isAchievementExclusive;
+                        const canAfford =
+                          !isAchievementExclusive && state.wallet.coins >= item.priceCoins;
+                        const missingCoins = Math.max(0, item.priceCoins - state.wallet.coins);
+
+                        return (
+                          <div
+                            key={group.groupId}
+                            className={`cabin-item-card csm-swatch-card ${
+                              isEquipped ? 'is-equipped' : isOwned ? 'is-owned' : ''
+                            } ${activeVariant.starTier === 5 ? 'csm-item-card-tier5' : ''}`}
+                            data-testid={`cabin-item-card-${item.id}`}
+                            data-swatch-group-id={group.groupId}
+                          >
+                            <div className="csm-swatch-top-row">
+                              <span
+                                className={`csm-swatch-progress-pill ${
+                                  isCompleteGroup ? 'is-complete' : ''
+                                }`}
+                                data-testid={`swatch-progress-${group.groupId}`}
+                              >
+                                已集齐 {ownedInGroup} / {group.variants.length} 色
+                              </span>
+                              <span className="csm-swatch-group-label" title={group.baseTitle}>
+                                {group.baseTitle}
+                              </span>
+                            </div>
+
+                            <div className="cabin-item-preview-wrap csm-swatch-preview-stage">
+                              <img
+                                src={activeVariant.previewAssetPath ?? item.assetPath}
+                                alt={item.name}
+                                className="cabin-item-preview csm-swatch-preview-img"
+                                style={
+                                  activeVariant.visualFilter
+                                    ? { filter: activeVariant.visualFilter }
+                                    : undefined
+                                }
+                                loading="lazy"
+                                decoding="async"
+                                draggable={false}
+                              />
+                            </div>
+
+                            <div className="csm-swatch-color-strip">
+                              <div className="csm-swatch-color-meta">
+                                <span className="csm-swatch-active-chip">
+                                  <span
+                                    className="csm-swatch-active-mini-dot"
+                                    style={{ background: activeVariant.swatchPrimary }}
+                                  />
+                                  <span>{activeVariant.swatchLabel}</span>
+                                </span>
+                                {searchHitIds.has(activeVariant.id) && (
+                                  <span className="csm-swatch-search-badge">搜索命中</span>
+                                )}
+                              </div>
+                              <div
+                                className="csm-swatch-dots-row"
+                                role="group"
+                                aria-label={`${group.baseTitle} 配色色卡`}
+                              >
+                                {visibleVariants.map((variant) => {
+                                  const isSelected = variant.id === activeVariant.id;
+                                  const isVariantOwned = ownedCabinSet.has(variant.id);
+                                  const isSearchHit = searchHitIds.has(variant.id);
+                                  return (
+                                    <button
+                                      key={variant.id}
+                                      type="button"
+                                      className={`csm-swatch-dot ${
+                                        isSelected ? 'is-active' : ''
+                                      } ${isSearchHit ? 'is-search-hit' : ''}`}
+                                      data-testid={`swatch-dot-${variant.id}`}
+                                      data-owned={isVariantOwned ? 'true' : 'false'}
+                                      data-search-match={isSearchHit ? 'true' : 'false'}
+                                      aria-pressed={isSelected}
+                                      aria-label={`切换配色：${variant.name}（${variant.swatchLabel}）`}
+                                      title={`${variant.name} · ${variant.swatchLabel}`}
+                                      style={{
+                                        background: `linear-gradient(135deg, ${variant.swatchPrimary} 0%, ${variant.swatchPrimary} 62%, ${variant.swatchSecondary} 100%)`,
+                                      }}
+                                      onClick={() =>
+                                        handleSelectSwatchVariant(group.groupId, variant.id)
+                                      }
+                                    >
+                                      {isVariantOwned && (
+                                        <span className="csm-swatch-dot-owned" aria-hidden="true">
+                                          <Check size={8} strokeWidth={3.2} />
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="cabin-item-badges">
+                              <span
+                                className="csm-tier-badge"
+                                data-testid={`item-star-tier-${item.id}`}
+                                style={{
+                                  background: tierMeta.bg,
+                                  color: tierMeta.color,
+                                  borderColor: tierMeta.border,
+                                }}
+                              >
+                                <Star size={11} fill="currentColor" />
+                                <span>{tierMeta.label}</span>
+                              </span>
+                              <span className="cabin-slot-badge">
+                                {catMeta?.shortLabel ?? SLOT_LABELS[item.slot]}
+                              </span>
+                              <span className={`cabin-rarity-badge ${item.rarity}`}>
+                                {isAchievementExclusive
+                                  ? '成就限定'
+                                  : RARITY_LABELS[item.rarity]}
+                              </span>
+                            </div>
+
+                            <div className="cabin-item-name">{item.name}</div>
+                            <div className="cabin-item-desc">{item.description}</div>
+
+                            <div className="cabin-item-footer">
+                              <span className="cabin-item-price">
+                                {isAchievementExclusive ? (
+                                  <>
+                                    <Trophy size={15} color="#D97706" />
+                                    <span>成就解锁</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <AppIcon name="coin" size={16} />
+                                    <span>
+                                      {item.priceCoins === 0
+                                        ? '初始赠送'
+                                        : `${item.priceCoins} 币`}
+                                    </span>
+                                  </>
+                                )}
+                              </span>
+
+                              {isEquipped ? (
+                                <button
+                                  type="button"
+                                  className="quest-btn-3d sm cabin-item-btn equipped"
+                                  data-testid={`btn-equipped-item-${item.id}`}
+                                  disabled
+                                >
+                                  <Check size={14} />
+                                  <span>已摆上</span>
+                                </button>
+                              ) : isOwned ? (
+                                <button
+                                  type="button"
+                                  className="quest-btn-3d primary sm cabin-item-btn"
+                                  data-testid={`btn-equip-item-${item.id}`}
+                                  onClick={() => handleShopEquipCabin(item)}
+                                >
+                                  <span data-testid={`shop-equip-${item.id}`}>已拥有 · 装扮</span>
+                                </button>
+                              ) : isAchievementExclusive ? (
+                                <div
+                                  className="csm-ach-exclusive-box"
+                                  data-testid={`badge-achievement-exclusive-${item.id}`}
+                                >
+                                  <span className="csm-ach-pill">
+                                    <Trophy size={12} />
+                                    <span>成就馆达成免费解锁（商店不售）</span>
+                                  </span>
+                                  {onOpenAchievements && (
+                                    <button
+                                      type="button"
+                                      className="csm-ach-jump-btn"
+                                      data-testid={`btn-goto-achievements-${item.id}`}
+                                      onClick={() => {
+                                        playTap(soundEnabled);
+                                        onOpenAchievements();
+                                      }}
+                                    >
+                                      前往成就馆查看
+                                    </button>
+                                  )}
+                                </div>
+                              ) : canAfford ? (
+                                <button
+                                  type="button"
+                                  className="quest-btn-3d amber sm cabin-item-btn"
+                                  data-testid={`btn-buy-item-${item.id}`}
+                                  onClick={() => handleShopBuyAndEquipCabin(item)}
+                                >
+                                  <span data-testid={`shop-buy-${item.id}`}>立即购买</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="quest-btn-3d neutral sm cabin-item-btn"
+                                  data-testid={`btn-buy-item-${item.id}`}
+                                  disabled
+                                >
+                                  <span data-testid={`shop-buy-${item.id}`}>
+                                    还差 {missingCoins} 币
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      // Wardrobe swatch card
+                      const item = activeVariant.wardrobeItem!;
+                      const isOwned = ownedWardrobeSet.has(item.id);
+                      const isEquipped = activeDollOutfit.equippedLayers[item.slot] === item.id;
+                      const isAchievementExclusive = activeVariant.isAchievementExclusive;
+                      const canAfford =
+                        !isAchievementExclusive &&
+                        Boolean(onBuyWardrobeItem) &&
+                        state.wallet.coins >= item.priceCoins;
+                      const missingCoins = Math.max(0, item.priceCoins - state.wallet.coins);
+                      const slotLabel = DOLL_SLOT_META_BY_ID[item.slot]?.shortLabel ?? item.slot;
+
+                      return (
+                        <div
+                          key={group.groupId}
+                          className={`cabin-item-card csm-swatch-card ${
+                            isEquipped ? 'is-equipped' : isOwned ? 'is-owned' : ''
+                          } ${activeVariant.starTier === 5 ? 'csm-item-card-tier5' : ''}`}
+                          data-testid={`cabin-item-card-${item.id}`}
+                          data-swatch-group-id={group.groupId}
+                        >
+                          <div className="csm-swatch-top-row">
+                            <span
+                              className={`csm-swatch-progress-pill ${
+                                isCompleteGroup ? 'is-complete' : ''
+                              }`}
+                              data-testid={`swatch-progress-${group.groupId}`}
+                            >
+                              已集齐 {ownedInGroup} / {group.variants.length} 色
+                            </span>
+                            <span className="csm-swatch-group-label" title={group.baseTitle}>
+                              {group.baseTitle}
+                            </span>
+                          </div>
+
+                          <div className="cabin-item-preview-wrap csm-swatch-preview-stage">
+                            <WardrobeItemSwatch itemId={item.id} size={74} />
+                          </div>
+
+                          <div className="csm-swatch-color-strip">
+                            <div className="csm-swatch-color-meta">
+                              <span className="csm-swatch-active-chip">
+                                <span
+                                  className="csm-swatch-active-mini-dot"
+                                  style={{ background: activeVariant.swatchPrimary }}
+                                />
+                                <span>{activeVariant.swatchLabel}</span>
+                              </span>
+                              {searchHitIds.has(activeVariant.id) && (
+                                <span className="csm-swatch-search-badge">搜索命中</span>
+                              )}
+                            </div>
+                            <div
+                              className="csm-swatch-dots-row"
+                              role="group"
+                              aria-label={`${group.baseTitle} 配色色卡`}
+                            >
+                              {visibleVariants.map((variant) => {
+                                const isSelected = variant.id === activeVariant.id;
+                                const isVariantOwned = ownedWardrobeSet.has(variant.id);
+                                const isSearchHit = searchHitIds.has(variant.id);
+                                return (
+                                  <button
+                                    key={variant.id}
+                                    type="button"
+                                    className={`csm-swatch-dot ${
+                                      isSelected ? 'is-active' : ''
+                                    } ${isSearchHit ? 'is-search-hit' : ''}`}
+                                    data-testid={`swatch-dot-${variant.id}`}
+                                    data-owned={isVariantOwned ? 'true' : 'false'}
+                                    data-search-match={isSearchHit ? 'true' : 'false'}
+                                    aria-pressed={isSelected}
+                                    aria-label={`切换配色：${variant.name}（${variant.swatchLabel}）`}
+                                    title={`${variant.name} · ${variant.swatchLabel}`}
+                                    style={{
+                                      background: `linear-gradient(135deg, ${variant.swatchPrimary} 0%, ${variant.swatchPrimary} 62%, ${variant.swatchSecondary} 100%)`,
+                                    }}
+                                    onClick={() =>
+                                      handleSelectSwatchVariant(group.groupId, variant.id)
+                                    }
+                                  >
+                                    {isVariantOwned && (
+                                      <span className="csm-swatch-dot-owned" aria-hidden="true">
+                                        <Check size={8} strokeWidth={3.2} />
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="cabin-item-badges">
+                            <span
+                              className="csm-tier-badge"
+                              data-testid={`item-star-tier-${item.id}`}
+                              style={{
+                                background: tierMeta.bg,
+                                color: tierMeta.color,
+                                borderColor: tierMeta.border,
+                              }}
+                            >
+                              <Star size={11} fill="currentColor" />
+                              <span>{tierMeta.label}</span>
+                            </span>
+                            <span className="cabin-slot-badge">{slotLabel}</span>
+                            <span className="cabin-rarity-badge rare">
+                              {isAchievementExclusive
+                                ? '成就限定'
+                                : catMeta?.shortLabel ?? '穿搭'}
+                            </span>
+                          </div>
+
+                          <div className="cabin-item-name">{item.name}</div>
+                          <div className="cabin-item-desc">{item.description}</div>
+
+                          <div className="cabin-item-footer">
+                            <span className="cabin-item-price">
+                              {isAchievementExclusive ? (
+                                <>
+                                  <Trophy size={15} color="#D97706" />
+                                  <span>成就解锁</span>
+                                </>
+                              ) : (
+                                <>
+                                  <AppIcon name="coin" size={16} />
+                                  <span>
+                                    {item.priceCoins === 0 ? '初始赠送' : `${item.priceCoins} 币`}
+                                  </span>
+                                </>
+                              )}
+                            </span>
+
+                            {isEquipped ? (
+                              <button
+                                type="button"
+                                className="quest-btn-3d sm cabin-item-btn equipped"
+                                data-testid={`btn-equipped-item-${item.id}`}
+                                disabled
+                              >
+                                <Check size={14} />
+                                <span>已穿戴</span>
+                              </button>
+                            ) : isOwned ? (
+                              <button
+                                type="button"
+                                className="quest-btn-3d primary sm cabin-item-btn"
+                                data-testid={`btn-equip-item-${item.id}`}
+                                onClick={() => handleShopWearWardrobe(item)}
+                              >
+                                <span data-testid={`shop-equip-${item.id}`}>已拥有 · 装扮</span>
+                              </button>
+                            ) : isAchievementExclusive ? (
+                              <div
+                                className="csm-ach-exclusive-box"
+                                data-testid={`badge-achievement-exclusive-${item.id}`}
+                              >
+                                <span className="csm-ach-pill">
+                                  <Trophy size={12} />
+                                  <span>成就馆达成免费解锁（商店不售）</span>
+                                </span>
+                                {onOpenAchievements && (
+                                  <button
+                                    type="button"
+                                    className="csm-ach-jump-btn"
+                                    data-testid={`btn-goto-achievements-${item.id}`}
+                                    onClick={() => {
+                                      playTap(soundEnabled);
+                                      onOpenAchievements();
+                                    }}
+                                  >
+                                    前往成就馆查看
+                                  </button>
+                                )}
+                              </div>
+                            ) : canAfford ? (
+                              <button
+                                type="button"
+                                className="quest-btn-3d amber sm cabin-item-btn"
+                                data-testid={`btn-buy-item-${item.id}`}
+                                onClick={() => handleShopBuyAndWearWardrobe(item)}
+                              >
+                                <span data-testid={`shop-buy-${item.id}`}>立即购买</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="quest-btn-3d neutral sm cabin-item-btn"
+                                data-testid={`btn-buy-item-${item.id}`}
+                                disabled
+                              >
+                                <span data-testid={`shop-buy-${item.id}`}>
+                                  还差 {missingCoins} 币
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }
+                  )}
+                </div>
+              )
+            ) : displayedShopItems.length === 0 ? (
               <div className="csm-empty-state" data-testid="shop-empty-state">
                 没有找到符合当前筛选条件的物品，试试切换分类或清空搜索词吧！
               </div>
             ) : (
               <>
-                <div className="cabin-item-grid">
+                <div className="cabin-item-grid" data-testid="shop-flat-grid">
                   {displayedShopItems.map((entry) => {
                     const tierMeta = getStarTierStyle(entry.starTier);
                     const catMeta = SHOP_CATEGORY_BY_ID[entry.shopCategoryId];
@@ -1457,7 +2076,7 @@ export const CabinShopModal: React.FC<CabinShopModalProps> = ({
                         >
                           <div className="cabin-item-preview-wrap">
                             <img
-                              src={item.assetPath}
+                              src={resolveCabinPreviewAssetPath(item.assetPath)}
                               alt={item.name}
                               className="cabin-item-preview"
                               style={

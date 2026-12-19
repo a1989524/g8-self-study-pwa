@@ -3,6 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CABIN_CATALOG, MIGA_ROOMS_META } from '../src/data/cabinCatalog';
+import {
+  V6_ASSET_MANIFEST,
+  V6_BACKDROP_ASSETS,
+  V6_CLEANED_ASSET_PATHS,
+} from '../src/data/v6AssetManifest';
 import { ICON_PATHS, MASCOT_PATHS } from '../src/data/iconManifest';
 import { FAIRYTALE_MAP_THEMES } from '../src/components/map/mapThemes';
 
@@ -127,8 +132,21 @@ describe('[ZERO-EMOJI & 174-ASSET DISK GATE] 全站源码零 Emoji 与 V5 171 �
       ...mapLandmarkPaths,
       ...v3HouseAndDollAssets,
       ...v4NewAssets,
+      ...V6_CLEANED_ASSET_PATHS,
     ]);
-    expect(allRegisteredWebp.size).toBe(171);
+    expect(V6_BACKDROP_ASSETS.length).toBe(4);
+    for (const bg of V6_BACKDROP_ASSETS) {
+      expect(bg.width).toBe(1920);
+      expect(bg.height).toBe(768);
+      expect(bg.horizonYPct).toBe(60);
+    }
+    expect(V6_ASSET_MANIFEST['./art/cabin/win-sunny.webp']).toBeDefined();
+    expect(V6_ASSET_MANIFEST['./art/cabin/win-moon.webp']).toBeDefined();
+    expect(V6_ASSET_MANIFEST['./art/cabin-v6/win-observatory.webp']).toBeDefined();
+    expect(V6_ASSET_MANIFEST['./art/cabin-v6/win-garden.webp']).toBeDefined();
+    // 56 legacy cleaned sprites + 2 G3 3D windows + 4 full-bleed 1920x768 3D backdrops = 62
+    expect(V6_CLEANED_ASSET_PATHS.length).toBe(62);
+    expect(allRegisteredWebp.size).toBe(233);
 
     const allRelativePaths = new Set([
       ...allRegisteredWebp,
@@ -136,7 +154,7 @@ describe('[ZERO-EMOJI & 174-ASSET DISK GATE] 全站源码零 Emoji 与 V5 171 �
       './icon-192.png',
       './icon-512.png',
     ]);
-    expect(allRelativePaths.size).toBe(174);
+    expect(allRelativePaths.size).toBe(236);
 
     for (const rel of [...v2NewAssets, ...v4NewAssets]) {
       expect(allRegisteredWebp.has(rel), `New asset not registered in catalog: ${rel}`).toBe(true);
@@ -172,7 +190,7 @@ describe('[ZERO-EMOJI & 174-ASSET DISK GATE] 全站源码零 Emoji 与 V5 171 �
       }
     };
     walkSrc(srcRoot);
-    expect(srcArtRefs.size).toBe(171);
+    expect(srcArtRefs.size).toBe(233);
     for (const ref of srcArtRefs) {
       const abs = path.resolve(publicRoot, ref.replace(/^\.\//, ''));
       expect(fs.existsSync(abs), `Broken ./art reference in src/: ${ref}`).toBe(true);
@@ -192,14 +210,14 @@ describe('[ZERO-EMOJI & 174-ASSET DISK GATE] 全站源码零 Emoji 与 V5 171 �
       }
     };
     walkArt(artRoot);
-    expect(diskArtPaths.size).toBe(171);
+    expect(diskArtPaths.size).toBe(233);
     for (const diskRel of diskArtPaths) {
       expect(
         srcArtRefs.has(diskRel),
         `Orphan unreferenced art file on disk: ${diskRel}`
       ).toBe(true);
     }
-    // 171 WebP total ~3.38 MB (including 4F rooms & 4-floor elevator) -> strictly < 4.2 MB
-    expect(totalArtBytes).toBeLessThan(4.2 * 1024 * 1024);
+    // 171 V5 WebP (~3.38 MB) + 58 V6 cleaned sprites (~0.90 MB) + 4 full-bleed 1920x768 3D backdrops (~0.32 MB) -> strictly < 5.2 MB
+    expect(totalArtBytes).toBeLessThan(5.2 * 1024 * 1024);
   });
 });

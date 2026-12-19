@@ -28,6 +28,10 @@ import type {
   SubjectKey,
   SubjectTier,
   TownPlacement,
+  V6FloorId,
+  V6FloorSurfaceTheme,
+  V6Placement,
+  V6PlacementLayer,
   WishRequestRecord,
   WishRewardItem,
   WrongChoiceSnapshot,
@@ -86,6 +90,10 @@ const VALID_WISH_STATUSES = new Set<WishRequestRecord['status']>([
   'approved',
   'rejected',
 ]);
+
+const VALID_V6_FLOOR_IDS = new Set<V6FloorId>(['floor-1', 'floor-2', 'floor-3', 'floor-4']);
+
+const VALID_V6_LAYERS = new Set<V6PlacementLayer>(['rug', 'floor', 'surface', 'wall', 'ceiling']);
 
 /**
  * Lossless V1 -> V2 Chinese level ID migration map:
@@ -529,6 +537,105 @@ function sanitizeTownPlacements(raw: unknown): TownPlacement[] | undefined {
   return out;
 }
 
+function sanitizeV6Placements(raw: unknown): V6Placement[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: V6Placement[] = [];
+  const seenIds = new Set<string>();
+  for (const item of raw) {
+    if (!isPlainObject(item)) continue;
+    const instanceId = typeof item['instanceId'] === 'string' ? item['instanceId'].trim() : '';
+    const itemId = typeof item['itemId'] === 'string' ? item['itemId'].trim() : '';
+    const floorId = typeof item['floorId'] === 'string' ? item['floorId'].trim() : '';
+    const layer = typeof item['layer'] === 'string' ? item['layer'].trim() : '';
+    const xPct = item['xPct'];
+    const yPct = item['yPct'];
+    if (
+      !instanceId ||
+      seenIds.has(instanceId) ||
+      !itemId ||
+      !VALID_V6_FLOOR_IDS.has(floorId as V6FloorId) ||
+      !VALID_V6_LAYERS.has(layer as V6PlacementLayer) ||
+      typeof xPct !== 'number' ||
+      !Number.isFinite(xPct) ||
+      typeof yPct !== 'number' ||
+      !Number.isFinite(yPct)
+    ) {
+      continue;
+    }
+    seenIds.add(instanceId);
+    const placement: V6Placement = {
+      instanceId,
+      itemId,
+      floorId: floorId as V6FloorId,
+      xPct: Math.max(0, Math.min(100, xPct)),
+      yPct: Math.max(0, Math.min(100, yPct)),
+      layer: layer as V6PlacementLayer,
+    };
+    if (
+      typeof item['scale'] === 'number' &&
+      Number.isFinite(item['scale']) &&
+      item['scale'] > 0
+    ) {
+      placement.scale = Math.max(0.25, Math.min(2.5, item['scale']));
+    }
+    if (typeof item['flipped'] === 'boolean') {
+      placement.flipped = item['flipped'];
+    }
+    if (typeof item['parentInstanceId'] === 'string' && item['parentInstanceId'].trim().length > 0) {
+      placement.parentInstanceId = item['parentInstanceId'].trim();
+    }
+    if (typeof item['surfaceSlotId'] === 'string' && item['surfaceSlotId'].trim().length > 0) {
+      placement.surfaceSlotId = item['surfaceSlotId'].trim();
+    }
+    if (
+      typeof item['surfaceU'] === 'number' &&
+      Number.isFinite(item['surfaceU'])
+    ) {
+      placement.surfaceU = Math.max(0, Math.min(1, item['surfaceU']));
+    }
+    out.push(placement);
+  }
+
+  // Linear integrity pass: demote orphan, self-referencing, or cross-floor surface children safely to floor
+  const byId = new Map<string, V6Placement>(out.map((p) => [p.instanceId, p]));
+  for (const p of out) {
+    if (p.layer !== 'surface') continue;
+    const parent = p.parentInstanceId ? byId.get(p.parentInstanceId) : undefined;
+    if (
+      !parent ||
+      parent.instanceId === p.instanceId ||
+      parent.floorId !== p.floorId ||
+      parent.layer === 'surface'
+    ) {
+      p.layer = 'floor';
+      p.yPct = Math.max(64, Math.min(95, p.yPct));
+      delete p.parentInstanceId;
+      delete p.surfaceSlotId;
+      delete p.surfaceU;
+    }
+  }
+
+  return out;
+}
+
+function sanitizeV6FloorThemes(
+  raw: unknown
+): Partial<Record<V6FloorId, V6FloorSurfaceTheme>> | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: Partial<Record<V6FloorId, V6FloorSurfaceTheme>> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!VALID_V6_FLOOR_IDS.has(k as V6FloorId) || !isPlainObject(v)) continue;
+    const wallpaperId =
+      typeof v['wallpaperId'] === 'string' ? v['wallpaperId'].trim() : '';
+    const flooringId =
+      typeof v['flooringId'] === 'string' ? v['flooringId'].trim() : '';
+    if (wallpaperId && flooringId) {
+      out[k as V6FloorId] = { wallpaperId, flooringId };
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function sanitizeDollOutfits(raw: unknown): Record<string, DollOutfitState> | undefined {
   if (!isPlainObject(raw)) return undefined;
   const out: Record<string, DollOutfitState> = {};
@@ -638,6 +745,23 @@ function sanitizeStarCabin(raw: unknown): StarCabinState {
   }
   if (isNonNegInt(raw['townLayoutVersion'])) {
     result.townLayoutVersion = raw['townLayoutVersion'];
+  }
+
+  const v6Placements = sanitizeV6Placements(raw['v6Placements']);
+  if (v6Placements !== undefined) {
+    result.v6Placements = v6Placements;
+  }
+  const legacyBackup = sanitizeTownPlacements(raw['legacyPlacementsV5Backup']);
+  if (legacyBackup !== undefined) {
+    result.legacyPlacementsV5Backup = legacyBackup;
+  }
+  const v6FloorThemes = sanitizeV6FloorThemes(raw['v6FloorThemes']);
+  if (v6FloorThemes !== undefined) {
+    result.v6FloorThemes = v6FloorThemes;
+  }
+  const rawActiveFloor = raw['v6ActiveFloorId'];
+  if (typeof rawActiveFloor === 'string' && VALID_V6_FLOOR_IDS.has(rawActiveFloor as V6FloorId)) {
+    result.v6ActiveFloorId = rawActiveFloor as V6FloorId;
   }
 
   return result;

@@ -871,6 +871,12 @@ function getSafeCabin(state: AppStateV1): StarCabinState {
     ...(raw.gachaPity4 !== undefined ? { gachaPity4: raw.gachaPity4 } : {}),
     ...(raw.gachaPity5 !== undefined ? { gachaPity5: raw.gachaPity5 } : {}),
     ...(raw.townLayoutVersion !== undefined ? { townLayoutVersion: raw.townLayoutVersion } : {}),
+    ...(raw.v6Placements !== undefined ? { v6Placements: raw.v6Placements } : {}),
+    ...(raw.legacyPlacementsV5Backup !== undefined
+      ? { legacyPlacementsV5Backup: raw.legacyPlacementsV5Backup }
+      : {}),
+    ...(raw.v6FloorThemes !== undefined ? { v6FloorThemes: raw.v6FloorThemes } : {}),
+    ...(raw.v6ActiveFloorId !== undefined ? { v6ActiveFloorId: raw.v6ActiveFloorId } : {}),
   };
 }
 

@@ -15,6 +15,7 @@ const TEXT_EXTS = new Set([
   '.webmanifest',
   '.svg',
   '.txt',
+  '.py',
 ]);
 
 /**

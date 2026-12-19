@@ -54,6 +54,8 @@ import { KnowledgeHub } from './KnowledgeHub';
 import { MathText } from './MathText';
 import { ReceiptView } from './ReceiptView';
 import { SettingsBackup, type BackupMetaSnapshot } from './SettingsBackup';
+import { rollbackV6ToV5Snapshot } from '../core/v6HouseMigration';
+import { resolveV6HouseEnabled, writeV6HouseEnabled } from './StarHouse';
 import { AppIcon } from './AppIcon';
 
 export type ParentSubTab = 'receipt' | 'wishes' | 'knowledge' | 'settings';
@@ -190,6 +192,7 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
   onExit,
 }) => {
   const [subTab, setSubTab] = useState<ParentSubTab>(initialSubTab);
+  const [v6HouseEnabled, setV6HouseEnabled] = useState<boolean>(() => resolveV6HouseEnabled());
 
   // New wish form state
   const [newTitle, setNewTitle] = useState('');
@@ -1000,6 +1003,53 @@ export const ParentCenter: React.FC<ParentCenterProps> = ({
                       {opt.label}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              <div className="setting-toggle-row" data-testid="parent-v6-house-row">
+                <div>
+                  <div className="setting-toggle-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span>V6 四层 3D 全景星屋（当前默认版，可随时切回旧版 V5 或一键恢复 V5 布局快照）</span>
+                  </div>
+                  <div className="setting-toggle-desc">
+                    默认直接开启 V6 四层 3D 实景全景大平层（C-V6-HOUSE）；如需紧急回退，可随时点击下方开关切回旧版 V5 四层八房（或通过 URL `?v6house=0` 强制回退），也可从不可变 V5 快照一键无损恢复旧版布局（保留所有已购物品与存档）。
+                  </div>
+                </div>
+                <div className="target-choice-group">
+                  <button
+                    type="button"
+                    className={`btn ${v6HouseEnabled ? 'btn-primary' : 'btn-ghost'}`}
+                    data-testid="btn-parent-toggle-v6-house"
+                    onClick={() => {
+                      const next = !v6HouseEnabled;
+                      writeV6HouseEnabled(next);
+                      setV6HouseEnabled(next);
+                      onUpdateSettings({});
+                    }}
+                  >
+                    {v6HouseEnabled
+                      ? '当前：V6 默认版（点此切回旧版 V5）'
+                      : '当前：已回退旧版 V5（点此恢复 V6 默认版）'}
+                  </button>
+                  {state.starCabin?.legacyPlacementsV5Backup !== undefined && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      data-testid="btn-parent-rollback-v5-snapshot"
+                      onClick={() => {
+                        if (!state.starCabin) return;
+                        writeV6HouseEnabled(false);
+                        setV6HouseEnabled(false);
+                        onRestoreState({
+                          ...state,
+                          updatedAt: new Date().toISOString(),
+                          starCabin: rollbackV6ToV5Snapshot(state.starCabin),
+                        });
+                      }}
+                    >
+                      恢复 V5 布局快照
+                    </button>
+                  )}
                 </div>
               </div>
 

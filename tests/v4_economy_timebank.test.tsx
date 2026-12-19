@@ -74,6 +74,7 @@ describe('[V4-ECONOMY-TIMEBANK] V4 经济闭环、5:1 时间银行、3D 黏土�
   beforeEach(() => {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
+    window.localStorage.removeItem('g8_v6_house_preview_v1');
     container = document.createElement('div');
     document.body.appendChild(container);
   });
@@ -82,6 +83,7 @@ describe('[V4-ECONOMY-TIMEBANK] V4 经济闭环、5:1 时间银行、3D 黏土�
     container.remove();
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
+    window.localStorage.removeItem('g8_v6_house_preview_v1');
   });
 
   it('1. 星级发币全矩阵（首通 6/8/12、升星仅补差额 1→2:+2 / 2→3:+4 / 1→3:+6、同星低星重玩=0、复仇每日限 1 次 +6 币 0 蛋）', () => {
@@ -466,7 +468,7 @@ describe('[V4-ECONOMY-TIMEBANK] V4 经济闭环、5:1 时间银行、3D 黏土�
       'room-garden',
     ]);
 
-    // Verify all 12 wardrobe layers render non-empty SVG visual children (including hair_front, hair_back, top, bottom, shoes, star_bandage)
+    // Verify all 12 wardrobe layers stay active: 5 garment/hair slots integrate cleanly into the 3D clay base (zero flat 2D SVG patches), while star_bandage keeps its glossy cheek sticker
     const dollRoot = createRoot(container);
     let berryOutfit: DollOutfitState = {
       ...DEFAULT_DOLL_OUTFITS['berry']!,
@@ -486,16 +488,34 @@ describe('[V4-ECONOMY-TIMEBANK] V4 经济闭环、5:1 时间银行、3D 黏土�
     act(() => {
       dollRoot.render(React.createElement(PaperDollRenderer, { dollId: 'berry', outfit: berryOutfit }));
     });
-    for (const layerName of ['hair_back', 'shoes', 'bottom', 'top', 'hair_front', 'eyewear']) {
-      const layerEl = container.querySelector(`g[data-layer="${layerName}"]`);
-      expect(layerEl, `Missing layer ${layerName}`).not.toBeNull();
-      expect(layerEl!.children.length, `Empty <g> for ${layerName}`).toBeGreaterThan(0);
+    const dollSvg = container.querySelector('[data-testid="paper-doll-renderer"]');
+    expect(dollSvg).not.toBeNull();
+    const activeLayersAttr = dollSvg!.getAttribute('data-active-layers') ?? '';
+    for (const expectedId of [
+      hairBackItem.id,
+      shoesItem.id,
+      bottomItem.id,
+      topItem.id,
+      hairFrontItem.id,
+      'dw-eye-star-bandage',
+    ]) {
+      expect(activeLayersAttr).toContain(expectedId);
     }
+    for (const layerName of ['hair_back', 'shoes', 'bottom', 'top', 'hair_front']) {
+      const layerEl = container.querySelector(`g[data-layer="${layerName}"]`);
+      expect(layerEl, `Missing metadata layer ${layerName}`).not.toBeNull();
+      expect(layerEl!.getAttribute('data-render-mode')).toBe('clay-base-integrated');
+      expect(layerEl!.children.length, `Unexpected 2D patch geometry in ${layerName}`).toBe(0);
+    }
+    const eyewearEl = container.querySelector('g[data-layer="eyewear"]');
+    expect(eyewearEl, 'Missing star_bandage eyewear layer').not.toBeNull();
+    expect(eyewearEl!.children.length, 'Empty <g> for star_bandage eyewear').toBeGreaterThan(0);
     act(() => {
       dollRoot.unmount();
     });
 
     // Regression test: clicking a furniture item in MigaTownHouse (pointerdown -> pointerup -> click) MUST preserve zIndex (> 2) and never vanish!
+    window.localStorage.setItem('g8_v6_house_preview_v1', '0');
     const houseState = createInitialState();
     saveState(houseState);
     const houseRoot = createRoot(container);
@@ -526,6 +546,7 @@ describe('[V4-ECONOMY-TIMEBANK] V4 经济闭环、5:1 时间银行、3D 黏土�
     act(() => {
       houseRoot.unmount();
     });
+    window.localStorage.removeItem('g8_v6_house_preview_v1');
 
     // Verify legacy acc-* twin deduplication in buyCabinItem / equipCabinItem when dw-* twin is owned
     const twinState = createInitialState();

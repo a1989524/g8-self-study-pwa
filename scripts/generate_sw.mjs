@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 
 const DIST_DIR = join(process.cwd(), 'dist');
 const EXCLUDED_FILES = new Set(['sw.js', '_redirects', '_headers']);
-const MEDIA_CACHE_NAME = 'g8-media-v1';
+const MEDIA_CACHE_NAME = 'g8-media-v2';
 
 function walk(dir) {
   const out = [];
@@ -79,7 +79,7 @@ const htmlCoreAssetSet = extractHtmlCoreAssets(readFileSync(indexHtmlPath, 'utf-
  * into persistent MEDIA_CACHE (g8-media-v1) on first fetch to keep iPadOS Safari fast and
  * well within offline storage quotas.
  */
-const ON_DEMAND_MEDIA_DIR_RE = /^\.\/art\/(?:maps|dolls|shop)\//i;
+const ON_DEMAND_MEDIA_DIR_RE = /^\.\/art\/(?:maps|dolls|shop|cabin-v6)\//i;
 const NEVER_SHELL_MEDIA_RE =
   /^(?:\.\/art\/|\.\/math-figs\/)|^\.\/[^/]+\.(?:webp|png|jpe?g|avif|gif|ico)$/i;
 
@@ -126,7 +126,7 @@ const MEDIA_CACHE = '${MEDIA_CACHE_NAME}';
 const CORE_PRECACHE_URLS = ${JSON.stringify(corePrecacheUrls, null, 2)};
 const VALID_MEDIA_URLS = ${JSON.stringify(validMediaUrls, null, 2)};
 const BACKGROUND_PRECACHE_URLS = ${JSON.stringify(backgroundPrecacheUrls, null, 2)};
-const ON_DEMAND_MEDIA_PREFIXES = ['./art/maps/', './art/dolls/', './art/shop/'];
+const ON_DEMAND_MEDIA_PREFIXES = ['./art/maps/', './art/dolls/', './art/shop/', './art/cabin-v6/'];
 const NAV_TIMEOUT_MS = 3500;
 const WARM_BATCH_SIZE = 6;
 

@@ -89,6 +89,33 @@ export interface TownPlacement {
   zBoost?: number;
 }
 
+export type V6FloorId = 'floor-1' | 'floor-2' | 'floor-3' | 'floor-4';
+
+export type V6PlacementLayer = 'rug' | 'floor' | 'surface' | 'wall' | 'ceiling';
+
+export interface V6FloorSurfaceTheme {
+  wallpaperId: string;
+  flooringId: string;
+}
+
+export interface V6Placement {
+  instanceId: string;
+  itemId: string;
+  floorId: V6FloorId;
+  /** Horizontal anchor across panoramic floor width (0..100%) */
+  xPct: number;
+  /** Ground/surface contact anchor along floor height (0..100%; floor/rug >= 60% baseboard) */
+  yPct: number;
+  layer: V6PlacementLayer;
+  scale?: number;
+  flipped?: boolean;
+  /** Parent furniture instanceId when stacked on a secondary surface (desk/vanity/bed/shelf) */
+  parentInstanceId?: string;
+  surfaceSlotId?: string;
+  /** Normalized horizontal position within parent surface slot span (0..1) */
+  surfaceU?: number;
+}
+
 export interface DollOutfitState {
   dollId: string;
   equippedLayers: Record<string, string>;
@@ -584,6 +611,14 @@ export interface StarCabinState {
   gachaPity4?: number;
   gachaPity5?: number;
   townLayoutVersion?: number;
+  /** V6 panoramic single-floor placements (kept cleanly isolated from V5 placements until cutover) */
+  v6Placements?: V6Placement[];
+  /** Immutable snapshot of V5 placements captured once prior to V6 migration for one-click rollback */
+  legacyPlacementsV5Backup?: TownPlacement[];
+  /** Per-floor modular wallpaper & flooring theme selections */
+  v6FloorThemes?: Partial<Record<V6FloorId, V6FloorSurfaceTheme>>;
+  /** Active V6 panoramic floor */
+  v6ActiveFloorId?: V6FloorId;
 }
 
 export interface AppStateV1 {

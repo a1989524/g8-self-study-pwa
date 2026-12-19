@@ -1,0 +1,282 @@
+/* ============================================================================
+ * V6 Shop Swatch Deduplicated Cards & 4-Floor 3D Atmosphere Strip
+ * - Strictly 0 Unicode Emoji (icons rendered via lucide-react / AppIcon)
+ * - Compact tactile swatch dots with owned indicator & search-hit highlight
+ * ============================================================================ */
+
+.csm-v6-atmosphere-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #f5f3ff 0%, #fdf2f8 52%, #ecfeff 100%);
+  border: 1.5px solid #ddd6fe;
+  color: #4c1d95;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.csm-v6-atmosphere-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.csm-v6-atmosphere-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(109, 40, 217, 0.12);
+  color: #5b21b6;
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* Segmented toggle: Swatch Curated vs Full 600 Flat View */
+.csm-view-toggle-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 11px;
+  background: #f1f5f9;
+  border: 1.5px solid #e2e8f0;
+  gap: 2px;
+}
+
+.csm-view-toggle-btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 0.73rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.csm-view-toggle-btn:hover {
+  color: #6d28d9;
+}
+
+.csm-view-toggle-btn.active {
+  background: linear-gradient(135deg, #6d28d9 0%, #ec4899 100%);
+  color: #fffdf9;
+  box-shadow: 0 2px 6px rgba(109, 40, 217, 0.22);
+}
+
+/* Swatch Card Enhancements */
+.csm-swatch-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.csm-swatch-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(76, 29, 149, 0.1);
+}
+
+.csm-swatch-top-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.csm-swatch-group-label {
+  width: 100%;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #475569;
+  line-height: 1.3;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.csm-swatch-progress-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  color: #5b21b6;
+  font-size: 0.69rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.csm-swatch-progress-pill.is-complete {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+
+.csm-swatch-preview-stage {
+  position: relative;
+  background: radial-gradient(circle at 50% 62%, rgba(245, 243, 255, 0.92) 0%, rgba(255, 253, 249, 0.85) 75%);
+  border-radius: 12px;
+  border: 1px solid rgba(221, 214, 254, 0.65);
+}
+
+.csm-swatch-preview-img {
+  max-width: 92%;
+  max-height: 92%;
+  object-fit: contain;
+  transition: filter 0.18s ease, transform 0.18s ease;
+}
+
+.csm-swatch-color-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 11px;
+  background: #faf8ff;
+  border: 1px solid #ede9fe;
+}
+
+.csm-swatch-color-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #5b21b6;
+}
+
+.csm-swatch-active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.csm-swatch-active-mini-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(30, 27, 46, 0.22);
+  flex-shrink: 0;
+}
+
+.csm-swatch-dots-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cabin-item-card .csm-swatch-dot {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  min-width: 0;
+  min-height: 0;
+  max-width: 24px;
+  max-height: 24px;
+  flex: 0 0 auto;
+  padding: 0;
+  box-sizing: border-box;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 0 0 1px rgba(100, 116, 139, 0.34), inset 0 1px 2px rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.cabin-item-card .csm-swatch-dot:hover {
+  transform: scale(1.12);
+}
+
+.cabin-item-card .csm-swatch-dot:focus-visible {
+  outline: 2px solid #7c3aed;
+  outline-offset: 2px;
+}
+
+.cabin-item-card .csm-swatch-dot.is-active {
+  transform: scale(1.14);
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #7c3aed;
+  z-index: 2;
+}
+
+.cabin-item-card .csm-swatch-dot.is-search-hit:not(.is-active) {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #f59e0b;
+}
+
+.cabin-item-card .csm-swatch-dot.is-search-hit.is-active {
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #7c3aed, 0 0 0 6px rgba(245, 158, 11, 0.45);
+}
+
+.csm-swatch-dot-owned {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: #10b981;
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.csm-swatch-search-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 0.66rem;
+  font-weight: 800;
+}
+
+.csm-swatch-summary-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #6d28d9;
+}
+
+@media (max-width: 620px) {
+  .csm-v6-atmosphere-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .cabin-item-card .csm-swatch-dot {
+    width: 24px;
+    height: 24px;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    flex: 0 0 auto;
+  }
+}

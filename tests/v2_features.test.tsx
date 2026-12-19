@@ -155,6 +155,7 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
   beforeEach(() => {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
+    window.localStorage.removeItem('g8_v6_house_preview_v1');
     container = document.createElement('div');
     document.body.appendChild(container);
   });
@@ -163,6 +164,7 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     container.remove();
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_SESSION_STORAGE_KEY);
+    window.localStorage.removeItem('g8_v6_house_preview_v1');
   });
 
   it('用例 1：全科错题本双入口（全局置顶数学红标专柜 + 错选快照持久化）+ 数学白天零答案渲染 + 家长 PIN 2026 解锁 15 分钟展开标答与 3 分钟讲题话术 + 一键重锁 + A4 打印模态门禁', async () => {
@@ -817,7 +819,10 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
     expect(await waitForEl(container, '[data-testid="star-house"]')).not.toBeNull();
 
     act(() => {
-      container.querySelector<HTMLButtonElement>('[data-testid="btn-open-wardrobe"]')!.click();
+      const wardrobeBtn =
+        container.querySelector<HTMLButtonElement>('[data-testid="v6-fab-wardrobe"]') ??
+        container.querySelector<HTMLButtonElement>('[data-testid="btn-open-wardrobe"]');
+      wardrobeBtn!.click();
     });
     expect(container.querySelector('[data-testid="wardrobe-modal"]')).not.toBeNull();
 
@@ -864,6 +869,8 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
   });
 
   it('用例 6：米加小镇双层 4 房联动大房子（4 间房间快切、多角色同屏、家具摆放与翻转缩放、床/书桌/甜品桌/魔镜/扭蛋机/奖杯柜互动与家长防分心闸门）', async () => {
+    // Explicitly opt into V5 compatibility channel to verify 100% zero-regression fallback
+    window.localStorage.setItem('g8_v6_house_preview_v1', '0');
     const seeded = createInitialState(new Date('2026-12-15T09:00:00+08:00'));
     seeded.starCabin = {
       ownedItemIds: [...STARTER_CABIN_ITEM_IDS, 'yuzu', 'bed-cream', 'table-dessert'],
@@ -1105,9 +1112,10 @@ describe('[V2-FEATURES] V2 终局核心能力全链路回归测试', () => {
       expect(CABIN_ITEM_BY_ID[ach.unlockItemId!]?.starTier).toBe(5);
     }
 
-    // Seed 30 consecutive historical days ending 2026-12-15, with day -12 bridged strictly by weeklyShield!
-    const endDateKey = '2026-12-15';
-    const state = createInitialState(new Date('2026-12-15T09:00:00+08:00'));
+    // Seed 30 consecutive historical days ending today (matching App's runtime dateKey), with day -12 bridged strictly by weeklyShield!
+    const now = new Date();
+    const endDateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const state = createInitialState(now);
     const dailyCleared: Record<string, string[]> = {};
     for (let offset = -29; offset <= 0; offset++) {
       const dk = buildDateKeyOffset(endDateKey, offset);

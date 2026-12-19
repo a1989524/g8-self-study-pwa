@@ -1,0 +1,1302 @@
+/* ============================================================================
+ * V6 G3 4-Floor 3D Clay Panoramic Dollhouse
+ * - Full-bleed 100dvh canvas (>= 90% viewport) breaking out of max-width: 880px
+ * - 1920x768 (2.5:1) real 3D clay panoramic room backdrops (0% stretch, 0px top crop)
+ * - Multi-foot Contact AO + soft cast shadow layer (z = 180, strictly above rugs z = 110..172)
+ * - Right-edge Starry-Moon Glass Elevator (width <= 56px), 4-floor Overview Minimap,
+ *   Nonmodal bottom decorate drawer, and Apple HIG iPadOS >= 48px touch ergonomics
+ * ============================================================================ */
+
+.v6-house-root {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 70;
+  overflow: hidden;
+  background: #f5eef8;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  font-family: inherit;
+}
+
+/* Main horizontal panoramic scroll container */
+.v6-pan-scroller {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  cursor: grab;
+}
+
+.v6-pan-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.v6-pan-scroller.is-panning {
+  cursor: grabbing;
+}
+
+/* Exact proportional world wrapper scaled by ResizeObserver (0% stretch) */
+.v6-world-sizer {
+  position: relative;
+  height: 100%;
+  flex-shrink: 0;
+}
+
+.v6-world-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1920px;
+  height: 768px;
+  transform-origin: top left;
+  overflow: hidden;
+  background: #efe6f6;
+}
+
+/* ==================== Real 3D Clay Panoramic Backdrop (0% Stretch) ==================== */
+
+.v6-backdrop-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  z-index: 1;
+  pointer-events: none;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Subtle optional pastel atmospheric light wash over the 3D backdrop */
+.v6-ambient-tint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  transition: background-color 0.35s ease, opacity 0.35s ease;
+}
+
+/* ==================== Multi-Foot Ground Contact Shadow Layer (z = 180) ==================== */
+
+.v6-shadow-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 180;
+  pointer-events: none;
+}
+
+.v6-contact-shadow-group {
+  position: absolute;
+  pointer-events: none;
+  transform-origin: center bottom;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+}
+
+.v6-contact-shadow-group.is-lifted {
+  transform: scale(1.06);
+  opacity: 0.46;
+}
+
+.v6-shadow-ellipse {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+/* ==================== Interactive Entities (NO whole-sprite filter: drop-shadow on floor!) ==================== */
+
+.v6-entity {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  touch-action: none;
+  cursor: grab;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v6-entity.is-ceiling {
+  transform: translate(-50%, 0);
+}
+
+.v6-entity.is-dragging {
+  cursor: grabbing;
+  will-change: transform;
+  z-index: 1600 !important;
+}
+
+.v6-entity-visual {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: center bottom;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Kersten shadow-separation lift while dragging (applied to both dragged parent and attached surface children) */
+.v6-entity.is-dragging .v6-entity-visual,
+.v6-entity.is-parent-dragging .v6-entity-visual {
+  transform: translate3d(0, -14px, 0) scale(1.06);
+}
+
+/* Tactile 160ms squash-and-settle landing bounce */
+@keyframes v6-settle-bounce {
+  0% {
+    transform: translate3d(0, -6px, 0) scale(0.98, 1.03);
+  }
+  45% {
+    transform: translate3d(0, 0, 0) scale(1.045, 0.955);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+}
+
+.v6-entity.is-just-settled .v6-entity-visual {
+  animation: v6-settle-bounce 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v6-entity-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  image-rendering: auto;
+  /* Explicitly ZERO drop-shadow on floor items to prevent floating-sticker illusion */
+}
+
+.v6-entity.is-wall .v6-entity-img {
+  /* Subtle wall-contact shade for 3D clay windows, frames, and floating wall shelves */
+  filter: drop-shadow(0 2px 3px rgba(48, 36, 68, 0.16));
+}
+
+.v6-entity.is-selected .v6-entity-img {
+  outline: 2.5px dashed rgba(139, 92, 246, 0.88);
+  outline-offset: 4px;
+  border-radius: 14px;
+}
+
+/* Tabletop child contact shadow (nested contact relation directly on parent desk/vanity) */
+.v6-surface-child-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 82%;
+  height: 12px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(56, 38, 26, 0.34) 0%,
+    rgba(56, 38, 26, 0.14) 55%,
+    rgba(56, 38, 26, 0) 82%
+  );
+  pointer-events: none;
+}
+
+/* Magnetic receiving surface slot highlight (shown ONLY while hovering a stackable prop!) */
+.v6-surface-drop-glow {
+  position: absolute;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(251, 191, 36, 0.24),
+    rgba(244, 114, 182, 0.34),
+    rgba(251, 191, 36, 0.24)
+  );
+  border: 2px dashed rgba(245, 158, 11, 0.92);
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.55);
+  pointer-events: none;
+  z-index: 1550;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.v6-surface-drop-label {
+  position: absolute;
+  left: 50%;
+  top: -26px;
+  transform: translateX(-50%);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(180, 83, 9, 0.32);
+}
+
+/* 3D Character Doll Wrapper (exact 6.05% foot-pad downward anchor compensation) */
+.v6-doll-entity {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  touch-action: none;
+  cursor: grab;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.v6-doll-entity.is-dragging {
+  cursor: grabbing;
+  will-change: transform;
+  z-index: 1620 !important;
+}
+
+.v6-doll-entity.is-selected .v6-doll-inner {
+  outline: 2.5px dashed rgba(139, 92, 246, 0.85);
+  outline-offset: 2px;
+  border-radius: 22px;
+}
+
+.v6-doll-inner {
+  width: 100%;
+  height: 100%;
+  /* Compensate exact 31px/512px (6.05%) transparent bottom pad of 3D clay dolls so feet touch shadow */
+  transform: translate3d(0, 6.05%, 0);
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v6-doll-entity.is-dragging .v6-doll-inner {
+  transform: translate3d(0, -10px, 0) scale(1.06);
+}
+
+.v6-doll-nameplate {
+  position: absolute;
+  left: 50%;
+  bottom: -22px;
+  transform: translateX(-50%);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(30, 27, 46, 0.74);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ==================== Separate Night Mood & Lamp Glow Overlay ==================== */
+
+.v6-night-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1450;
+  background: radial-gradient(
+    ellipse at 50% 20%,
+    rgba(49, 46, 129, 0.28) 0%,
+    rgba(24, 20, 56, 0.44) 100%
+  );
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+.v6-lamp-glow-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1460;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+.v6-lamp-glow-pool {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  transform: translate(-50%, -62%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 228, 158, 0.56) 0%,
+    rgba(253, 186, 116, 0.26) 42%,
+    rgba(253, 186, 116, 0) 74%
+  );
+  pointer-events: none;
+}
+
+/* ==================== Hoisted Contextual Item & Doll Popover ==================== */
+
+.v6-item-popover {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 18px;
+  background: rgba(30, 27, 46, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(196, 181, 253, 0.36);
+  box-shadow: 0 10px 26px rgba(20, 14, 40, 0.36);
+  z-index: 1700;
+  white-space: nowrap;
+}
+
+.v6-popover-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.v6-popover-elevator-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.v6-popover-elevator-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #e9d5ff;
+  font-size: 11px;
+  font-weight: 800;
+  margin-right: 2px;
+}
+
+.v6-popover-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.v6-popover-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.v6-popover-btn.danger {
+  background: rgba(244, 63, 94, 0.84);
+}
+
+.v6-popover-floor-btn {
+  height: 26px;
+  min-width: 32px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(196, 181, 253, 0.45);
+  background: rgba(139, 92, 246, 0.36);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.v6-popover-floor-btn:hover:not(:disabled) {
+  background: rgba(168, 85, 247, 0.72);
+}
+
+.v6-popover-floor-btn.is-current,
+.v6-popover-floor-btn:disabled {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.5);
+  cursor: default;
+}
+
+/* ==================== iPadOS Canvas-First Minimal Corner Chrome (Bottom <= 56px) ==================== */
+
+.v6-hud-top-bar {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  z-index: 1800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.v6-hud-top-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+.v6-hud-top-left::-webkit-scrollbar {
+  display: none;
+}
+
+.v6-hud-top-right {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.v6-glass-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(196, 181, 253, 0.58);
+  box-shadow: 0 4px 14px rgba(45, 32, 74, 0.12);
+  color: #2e2348;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.v6-glass-pill.active {
+  background: linear-gradient(135deg, #7c3aed 0%, #a855f7 100%);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.v6-glass-pill.static {
+  cursor: default;
+}
+
+.v6-glass-pill.is-subtle {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #475569;
+  font-size: 12px;
+  padding: 0 10px;
+}
+
+.v6-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #d97706;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.v6-zone-jump-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 38px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(196, 181, 253, 0.52);
+  box-shadow: 0 4px 14px rgba(45, 32, 74, 0.1);
+  flex-shrink: 0;
+}
+
+.v6-zone-jump-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #4c3b6e;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.v6-zone-jump-btn.active {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
+/* ==================== Right-Edge Starry-Moon Glass Elevator Switcher (width <= 56px) ==================== */
+
+.v6-elevator-rail {
+  position: fixed;
+  right: calc(10px + env(safe-area-inset-right, 0px));
+  top: 50%;
+  transform: translateY(-50%);
+  width: 52px;
+  z-index: 1855;
+  padding: 7px 5px;
+  border-radius: 26px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 253, 255, 0.86) 0%,
+    rgba(241, 232, 255, 0.84) 52%,
+    rgba(255, 246, 252, 0.86) 100%
+  );
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(196, 181, 253, 0.78);
+  box-shadow:
+    0 10px 26px rgba(46, 29, 84, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(167, 139, 250, 0.35);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transition: top 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v6-elevator-rail.drawer-open {
+  top: calc(50% - 76px);
+}
+
+.v6-house-root.is-night .v6-elevator-rail {
+  background: linear-gradient(
+    180deg,
+    rgba(36, 28, 72, 0.86) 0%,
+    rgba(50, 36, 98, 0.84) 100%
+  );
+  border-color: rgba(253, 230, 138, 0.48);
+  box-shadow: 0 10px 28px rgba(10, 8, 28, 0.45);
+}
+
+.v6-elevator-crest {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 20px;
+  border-radius: 999px;
+  color: #7c3aed;
+  background: rgba(237, 233, 254, 0.85);
+}
+
+.v6-house-root.is-night .v6-elevator-crest {
+  color: #fde68a;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.v6-elevator-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(196, 181, 253, 0.48);
+  background: rgba(255, 255, 255, 0.72);
+  color: #4c3b6e;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.14s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.v6-house-root.is-night .v6-elevator-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(196, 181, 253, 0.3);
+  color: #ede9fe;
+}
+
+.v6-elevator-btn:active {
+  transform: scale(0.92);
+}
+
+.v6-elevator-btn.active {
+  background: linear-gradient(135deg, #7c3aed 0%, #a855f7 65%, #ec4899 100%);
+  border-color: rgba(255, 255, 255, 0.92);
+  color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.28), 0 4px 12px rgba(109, 40, 217, 0.36);
+}
+
+.v6-elevator-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* ==================== Frosted-Glass Elevator Door Transition ==================== */
+
+.v6-elevator-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 1890;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v6-elevator-door {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 52%;
+  background: linear-gradient(
+    180deg,
+    rgba(246, 240, 255, 0.74) 0%,
+    rgba(232, 224, 252, 0.68) 50%,
+    rgba(252, 238, 248, 0.74) 100%
+  );
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.v6-elevator-door.left {
+  left: 0;
+  border-right: 2px solid rgba(196, 181, 253, 0.85);
+  animation: v6-door-slide-left 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.v6-elevator-door.right {
+  right: 0;
+  border-left: 2px solid rgba(196, 181, 253, 0.85);
+  animation: v6-door-slide-right 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes v6-door-slide-left {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0.35;
+  }
+  38% {
+    transform: translateX(0%);
+    opacity: 0.92;
+  }
+  62% {
+    transform: translateX(0%);
+    opacity: 0.92;
+  }
+  100% {
+    transform: translateX(-102%);
+    opacity: 0;
+  }
+}
+
+@keyframes v6-door-slide-right {
+  0% {
+    transform: translateX(100%);
+    opacity: 0.35;
+  }
+  38% {
+    transform: translateX(0%);
+    opacity: 0.92;
+  }
+  62% {
+    transform: translateX(0%);
+    opacity: 0.92;
+  }
+  100% {
+    transform: translateX(102%);
+    opacity: 0;
+  }
+}
+
+.v6-elevator-badge {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: rgba(46, 30, 82, 0.88);
+  color: #ffffff;
+  border: 1.5px solid rgba(221, 214, 254, 0.72);
+  box-shadow: 0 12px 32px rgba(24, 16, 48, 0.3);
+  font-size: 15px;
+  font-weight: 900;
+  animation: v6-elevator-badge-pop 0.44s ease forwards;
+}
+
+@keyframes v6-elevator-badge-pop {
+  0% {
+    transform: translateY(10px) scale(0.92);
+    opacity: 0;
+  }
+  35% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  75% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-8px) scale(0.96);
+    opacity: 0;
+  }
+}
+
+/* ==================== 4-Floor Overview Minimap Modal ==================== */
+
+.v6-overview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1910;
+  background: rgba(30, 22, 54, 0.5);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.v6-overview-modal {
+  width: min(760px, 100%);
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
+  border-radius: 26px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 244, 255, 0.96) 100%);
+  border: 1.5px solid rgba(196, 181, 253, 0.75);
+  box-shadow: 0 24px 56px rgba(24, 14, 52, 0.34);
+  padding: 16px 18px 18px;
+}
+
+.v6-overview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.v6-overview-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 900;
+  color: #2e2348;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.v6-overview-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.v6-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.v6-overview-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 2px solid rgba(196, 181, 253, 0.55);
+  background: #ffffff;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.14s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.v6-overview-card:hover {
+  transform: translateY(-2px);
+  border-color: #8b5cf6;
+  box-shadow: 0 10px 24px rgba(109, 40, 217, 0.16);
+}
+
+.v6-overview-card.active {
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.22), 0 10px 24px rgba(109, 40, 217, 0.2);
+}
+
+.v6-overview-thumb-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2.5 / 1;
+  background: #ede9fe;
+  overflow: hidden;
+}
+
+.v6-overview-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.v6-overview-floor-tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(30, 22, 54, 0.78);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.v6-overview-current-tag {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #7c3aed 0%, #a855f7 100%);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.v6-overview-body {
+  padding: 9px 11px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v6-overview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v6-overview-name {
+  font-size: 13px;
+  font-weight: 900;
+  color: #2e2348;
+}
+
+.v6-overview-count {
+  font-size: 11px;
+  font-weight: 800;
+  color: #6d28d9;
+  background: #f3e8ff;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.v6-overview-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 20px;
+}
+
+.v6-overview-char-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  background: #fdf2f8;
+  color: #9d174d;
+  border: 1px solid #fbcfe8;
+}
+
+.v6-overview-char-badge.is-pet {
+  background: #ecfeff;
+  color: #155e75;
+  border-color: #a5f3fc;
+}
+
+.v6-overview-char-badge.is-empty {
+  background: #f8fafc;
+  color: #64748b;
+  border-color: #e2e8f0;
+}
+
+/* ==================== Bottom-Right Minimal Floating Action Dock ==================== */
+
+.v6-fab-dock {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 1850;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v6-fab-dock.drawer-open {
+  transform: translateY(-218px);
+}
+
+.v6-fab-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 6px 18px rgba(34, 24, 62, 0.24);
+  transition: transform 0.12s ease;
+}
+
+.v6-fab-btn:active {
+  transform: scale(0.93);
+}
+
+.v6-fab-btn.decorate {
+  background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
+}
+
+.v6-fab-btn.decorate.active {
+  background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.35), 0 8px 20px rgba(30, 64, 175, 0.35);
+}
+
+.v6-fab-btn.wardrobe {
+  background: linear-gradient(135deg, #9333ea 0%, #ec4899 100%);
+}
+
+.v6-fab-btn.shop {
+  background: linear-gradient(135deg, #0d9488 0%, #10b981 100%);
+}
+
+.v6-fab-btn.mood {
+  background: linear-gradient(135deg, #f59e0b 0%, #f97316 100%);
+}
+
+.v6-fab-btn.mood.is-night {
+  background: linear-gradient(135deg, #4338ca 0%, #6366f1 100%);
+}
+
+/* Toast feedback bubble (brief & non-blocking, disappears automatically) */
+.v6-toast-pill {
+  position: fixed;
+  top: calc(58px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1860;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(30, 27, 46, 0.86);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 6px 20px rgba(20, 15, 38, 0.25);
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== Nonmodal Collapsible Bottom Decorate Drawer ==================== */
+
+.v6-drawer {
+  position: fixed;
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  height: 204px;
+  z-index: 1840;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.93);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(196, 181, 253, 0.6);
+  box-shadow: 0 12px 36px rgba(34, 24, 62, 0.22);
+  display: flex;
+  flex-direction: column;
+  padding: 8px 14px 12px;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.v6-drawer.is-collapsed {
+  transform: translateY(calc(100% + 24px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Automatically retracts semi-transparently when user lifts a furniture piece onto the stage */
+.v6-drawer.is-auto-retracted {
+  transform: translateY(72%);
+  opacity: 0.22;
+  pointer-events: none;
+}
+
+.v6-drawer-grabber {
+  width: 38px;
+  height: 5px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  margin: 0 auto 6px;
+}
+
+.v6-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.v6-drawer-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.v6-drawer-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.v6-drawer-tab {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1.5px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.v6-drawer-tab.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.v6-drawer-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+  flex: 1 1 auto;
+  touch-action: pan-x;
+}
+
+.v6-drawer-card {
+  flex: 0 0 104px;
+  border-radius: 16px;
+  border: 1.5px solid #e9e2f5;
+  background: linear-gradient(180deg, #ffffff 0%, #f8f5fd 100%);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  cursor: grab;
+  touch-action: pan-x;
+}
+
+.v6-drawer-card:active {
+  transform: scale(0.95);
+}
+
+.v6-drawer-card img {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.v6-drawer-card-name {
+  font-size: 11px;
+  font-weight: 800;
+  color: #33294d;
+  text-align: center;
+  line-height: 1.2;
+  max-width: 124px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v6-swatch-card {
+  flex: 0 0 148px;
+  border-radius: 16px;
+  border: 2px solid #e2e8f0;
+  background: #ffffff;
+  padding: 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.v6-swatch-card.is-ambient {
+  flex: 0 0 116px;
+}
+
+.v6-swatch-card.active {
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.18);
+}
+
+.v6-swatch-preview {
+  width: 100%;
+  height: 68px;
+  border-radius: 10px;
+  border: 1px solid rgba(100, 80, 120, 0.16);
+  overflow: hidden;
+  position: relative;
+}
+
+.v6-backdrop-swatch-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.v6-ambient-swatch-orb {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #4c3b6e;
+}
+
+.v6-drawer-divider {
+  width: 2px;
+  align-self: stretch;
+  margin: 8px 2px;
+  background: linear-gradient(180deg, transparent 0%, #ddd6fe 50%, transparent 100%);
+  flex-shrink: 0;
+}
+
+/* Gentle non-shaming time-bank pause sheet when remaining play seconds hit 0 */
+.v6-gentle-rest-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1920;
+  background: rgba(34, 24, 62, 0.48);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.v6-gentle-rest-card {
+  width: min(440px, 100%);
+  border-radius: 26px;
+  background: linear-gradient(180deg, #ffffff 0%, #faf5ff 100%);
+  border: 2px solid #ddd6fe;
+  padding: 24px;
+  text-align: center;
+  box-shadow: 0 20px 50px rgba(24, 16, 48, 0.28);
+}
+
+/* Portrait 768x1024 & compact viewport responsiveness: ZERO overflow */
+@media (max-width: 820px) {
+  .v6-hud-top-bar {
+    gap: 6px;
+  }
+  .v6-hud-top-left {
+    gap: 5px;
+  }
+  .v6-hud-top-right {
+    gap: 5px;
+  }
+  .v6-glass-pill {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .v6-zone-jump-btn {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .v6-fab-btn {
+    width: 48px;
+    height: 48px;
+  }
+  .v6-elevator-rail {
+    width: 48px;
+    right: calc(8px + env(safe-area-inset-right, 0px));
+  }
+  .v6-elevator-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 11px;
+  }
+  .v6-overview-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .v6-zone-jump-group {
+    display: none;
+  }
+  .v6-glass-pill {
+    height: 34px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+}
